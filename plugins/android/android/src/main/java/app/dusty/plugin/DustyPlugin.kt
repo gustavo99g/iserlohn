@@ -1,0 +1,165 @@
+package app.dusty.plugin
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import android.view.KeyEvent
+import android.webkit.WebView
+import androidx.appcompat.app.AppCompatActivity
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+
+// Os nomes dos campos batem com o JSON que vem do Rust (camelCase).
+@InvokeArg
+class LaunchArgs {
+    var packageName: String = "com.retroarch.aarch64"
+    lateinit var romPath: String
+    lateinit var core: String
+}
+
+@InvokeArg
+class StorageArgs {
+    var request: Boolean = false
+}
+
+private val KNOWN_EMULATORS = linkedMapOf(
+    "com.retroarch.aarch64" to "RetroArch (64 bits)",
+    "com.retroarch" to "RetroArch",
+    "org.ppsspp.ppsspp" to "PPSSPP",
+    "org.ppsspp.ppssppgold" to "PPSSPP Gold",
+    "com.github.stenzek.duckstation" to "DuckStation",
+    "xyz.aethersx2.android" to "NetherSX2",
+    "org.dolphinemu.dolphinemu" to "Dolphin",
+)
+
+private const val PREFS = "dusty"
+private const val KEY_ROM = "running_rom"
+private const val KEY_STARTED = "running_started_at"
+
+@TauriPlugin
+class DustyPlugin(private val activity: Activity) : Plugin(activity) {
+
+    // O jogo em andamento fica salvo em SharedPreferences: se o Android matar o Dusty
+    // enquanto o emulador roda, ainda sabemos qual jogo era quando ele voltar.
+    private val prefs by lazy { activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+
+    override fun load(webView: WebView) {
+        super.load(webView)
+        // Plano B do controle: repassa os botões para o JavaScript.
+        // Retorna false para a WebView continuar recebendo a tecla normalmente.
+        webView.setOnKeyListener { _, keyCode, event ->
+            if (KeyEvent.isGamepadButton(keyCode) || isDpad(keyCode)) {
+                val data = JSObject()
+                data.put("keyCode", keyCode)
+                data.put("name", KeyEvent.keyCodeToString(keyCode))
+                data.put("action", if (event.action == KeyEvent.ACTION_DOWN) "down" else "up")
+                trigger("gamepadKey", data)
+            }
+            false
+        }
+    }
+
+    @Command
+    fun launchRetroArch(invoke: Invoke) {
+        val args = invoke.parseArgs(LaunchArgs::class.java)
+        val pkg = args.packageName
+
+        // Os mesmos extras que o ES-DE usa (es_find_rules.xml).
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName(pkg, "com.retroarch.browser.retroactivity.RetroActivityFuture")
+            putExtra("ROM", args.romPath)
+            putExtra("LIBRETRO", "/data/data/$pkg/cores/${args.core}_libretro_android.so")
+            putExtra("CONFIGFILE", "/storage/emulated/0/Android/data/$pkg/files/retroarch.cfg")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+
+        try {
+            activity.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            invoke.reject("RetroArch não encontrado ($pkg)")
+            return
+        }
+
+        val startedAt = System.currentTimeMillis()
+        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt).apply()
+
+        val ret = JSObject()
+        ret.put("startedAt", startedAt)
+        invoke.resolve(ret)
+    }
+
+    // Chamado sempre que o Dusty volta ao primeiro plano. Se havia um jogo rodando,
+    // o usuário saiu do emulador: avisamos o JavaScript com o evento "gameExited".
+    override fun onResume(activity: AppCompatActivity) {
+        super.onResume(activity)
+        val rom = prefs.getString(KEY_ROM, null) ?: return
+        val startedAt = prefs.getLong(KEY_STARTED, 0L)
+        prefs.edit().remove(KEY_ROM).remove(KEY_STARTED).apply()
+
+        val endedAt = System.currentTimeMillis()
+        val data = JSObject()
+        data.put("romPath", rom)
+        data.put("startedAt", startedAt)
+        data.put("endedAt", endedAt)
+        data.put("durationMs", endedAt - startedAt)
+        trigger("gameExited", data)
+    }
+
+    @Command
+    fun listEmulators(invoke: Invoke) {
+        val pm = activity.packageManager
+        val list = JSArray()
+        for ((pkg, name) in KNOWN_EMULATORS) {
+            try {
+                val info = pm.getPackageInfo(pkg, 0)
+                val item = JSObject()
+                item.put("packageName", pkg)
+                item.put("name", name)
+                item.put("version", info.versionName ?: "")
+                list.put(item)
+            } catch (e: PackageManager.NameNotFoundException) {
+                // não instalado
+            }
+        }
+        val ret = JSObject()
+        ret.put("emulators", list)
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun storageAccess(invoke: Invoke) {
+        val args = invoke.parseArgs(StorageArgs::class.java)
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            true // Android 10 ou anterior: basta a permissão do manifesto
+        }
+        if (!granted && args.request && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${activity.packageName}")
+            )
+            activity.startActivity(intent)
+        }
+        val ret = JSObject()
+        ret.put("granted", granted)
+        invoke.resolve(ret)
+    }
+
+    private fun isDpad(keyCode: Int) = keyCode in listOf(
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER,
+    )
+}

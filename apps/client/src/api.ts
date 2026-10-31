@@ -1,0 +1,58 @@
+// Tipos e chamadas para o Rust. Os nomes batem com os structs do Rust (camelCase via serde).
+import { invoke, addPluginListener, PluginListener } from "@tauri-apps/api/core";
+
+export type FoundSave = { path: string; size: number; modified_ms: number; sha1: string };
+export type SaveVersion = {
+  game_id: string;
+  hash: string;
+  parent_hash: string | null;
+  size: number;
+  device: string;
+  emulator: string;
+  created_at: string;
+};
+export type UploadOutcome =
+  | { status: "uploaded"; save: SaveVersion }
+  | { status: "conflict"; current: SaveVersion };
+export type Emulator = { packageName: string; name: string; version: string };
+export type GameExited = { romPath: string; startedAt: number; endedAt: number; durationMs: number };
+export type GamepadKey = { keyCode: number; name: string; action: "down" | "up" };
+
+// Comandos do app (apps/client/src-tauri/src/commands.rs)
+export const pingServer = (server: string) => invoke<string>("ping_server", { server });
+export const findSaves = (romPath: string, extraDirs: string[] = []) =>
+  invoke<FoundSave[]>("find_saves", { romPath, extraDirs });
+export const uploadSave = (args: {
+  server: string;
+  gameId: string;
+  savePath: string;
+  baseHash: string | null;
+  device: string;
+  emulator: string;
+}) => invoke<UploadOutcome>("upload_save", args);
+export const launchDesktop = (retroarch: string, corePath: string, romPath: string) =>
+  invoke<{ durationMs: number; exitCode: number | null }>("launch_desktop", {
+    retroarch,
+    corePath,
+    romPath,
+  });
+
+// Comandos do plugin (plugins/android). O prefixo é "plugin:<nome>|".
+export const launchRetroArch = (packageName: string, romPath: string, core: string) =>
+  invoke<{ startedAt: number }>("plugin:dusty|launch_retroarch", {
+    payload: { packageName, romPath, core },
+  });
+export const listEmulators = () =>
+  invoke<{ emulators: Emulator[] }>("plugin:dusty|list_emulators").then((r) => r.emulators);
+export const storageAccess = (request: boolean) =>
+  invoke<{ granted: boolean }>("plugin:dusty|storage_access", { payload: { request } }).then(
+    (r) => r.granted,
+  );
+
+// Eventos que o Kotlin dispara com trigger(...)
+export const onGameExited = (cb: (e: GameExited) => void): Promise<PluginListener> =>
+  addPluginListener("dusty", "gameExited", cb);
+export const onGamepadKey = (cb: (e: GamepadKey) => void): Promise<PluginListener> =>
+  addPluginListener("dusty", "gamepadKey", cb);
+
+export const isAndroid = /android/i.test(navigator.userAgent);

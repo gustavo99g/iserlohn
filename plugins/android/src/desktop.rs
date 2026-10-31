@@ -1,0 +1,29 @@
+//! No desktop não há intents: o app lança o emulador como processo (veja o client).
+use serde::de::DeserializeOwned;
+use tauri::{AppHandle, Runtime, plugin::PluginApi};
+
+use crate::Error;
+use crate::models::*;
+
+pub fn init<R: Runtime, C: DeserializeOwned>(
+    app: &AppHandle<R>,
+    _api: PluginApi<R, C>,
+) -> crate::Result<Dusty<R>> {
+    Ok(Dusty(app.clone()))
+}
+
+pub struct Dusty<R: Runtime>(#[allow(dead_code)] AppHandle<R>);
+
+impl<R: Runtime> Dusty<R> {
+    pub fn launch_retroarch(&self, _payload: LaunchRequest) -> crate::Result<LaunchResponse> {
+        Err(Error::AndroidOnly)
+    }
+
+    pub fn list_emulators(&self) -> crate::Result<EmulatorList> {
+        Ok(EmulatorList::default())
+    }
+
+    pub fn storage_access(&self, _payload: StorageAccessRequest) -> crate::Result<StorageAccess> {
+        Ok(StorageAccess { granted: true })
+    }
+}

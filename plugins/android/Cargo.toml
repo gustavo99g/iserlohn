@@ -1,0 +1,14 @@
+[package]
+name = "tauri-plugin-dusty"
+version.workspace = true
+edition.workspace = true
+description = "Ponte do Dusty com o Android: emuladores, fim do jogo e controle"
+links = "tauri-plugin-dusty"
+
+[dependencies]
+tauri = "2"
+serde.workspace = true
+thiserror = "2"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

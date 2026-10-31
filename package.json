@@ -1,0 +1,8 @@
+{
+  "name": "dusty",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter dusty-client tauri dev",
+    "android": "pnpm --filter dusty-client tauri android dev"
+  }
+}

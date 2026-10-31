@@ -1,0 +1,44 @@
+use serde::{Deserialize, Serialize};
+
+/// `rename_all = "camelCase"`: `rom_path` no Rust vira `romPath` no JSON (JavaScript e Kotlin).
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchRequest {
+    /// Pacote do RetroArch, por exemplo `com.retroarch.aarch64`.
+    pub package_name: String,
+    /// Caminho completo da ROM, por exemplo `/storage/emulated/0/ROMs/snes/jogo.sfc`.
+    pub rom_path: String,
+    /// Nome do core sem o sufixo, por exemplo `snes9x`.
+    pub core: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchResponse {
+    /// Milissegundos desde 1970.
+    pub started_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Emulator {
+    pub package_name: String,
+    pub name: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct EmulatorList {
+    pub emulators: Vec<Emulator>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct StorageAccessRequest {
+    /// Se `true` e ainda sem acesso, abre a tela de permissão do Android.
+    pub request: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct StorageAccess {
+    pub granted: bool,
+}

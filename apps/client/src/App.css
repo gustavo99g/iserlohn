@@ -1,0 +1,27 @@
+/* Paleta "Cacau e grafite" do README */
+:root {
+  --bg: #121314;
+  --surface: #1c1e20;
+  --line: #2e3134;
+  --text: #eceeef;
+  --muted: #979ca1;
+  --accent: #8a5a3c;
+  --on-accent: #fbf5f0;
+  --ok: #7fb58a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 22px; margin: 0 0 8px; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; margin: 16px 0; }
+label { display: block; margin: 8px 0; color: var(--muted); }
+input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+button { margin: 8px 8px 0 0; padding: 8px 14px; background: var(--line); color: var(--text); border: 0; border-radius: 4px; font: inherit; }
+button.primary { background: var(--accent); color: var(--on-accent); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status { color: var(--ok); }
+.muted { color: var(--muted); }
+pre { white-space: pre-wrap; background: var(--bg); padding: 8px; border-radius: 4px; font-size: 13px; }
+code { font-size: 13px; }

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-launch-retroarch"
+description = "Enables the launch_retroarch command without any pre-configured scope."
+commands.allow = ["launch_retroarch"]
+
+[[permission]]
+identifier = "deny-launch-retroarch"
+description = "Denies the launch_retroarch command without any pre-configured scope."
+commands.deny = ["launch_retroarch"]

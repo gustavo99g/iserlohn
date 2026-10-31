@@ -1,0 +1,16 @@
+[package]
+name = "dusty-server"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dusty-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "migrate", "macros"] }
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

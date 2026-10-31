@@ -1,0 +1,53 @@
+# Sobe o Dusty no homelab. O servidor entra na sua Tailscale como a máquina "dusty"
+# e não abre nenhuma porta na rede de casa nem na internet.
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    hostname: dusty
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY}
+      TS_HOSTNAME: dusty
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+    volumes:
+      - tailscale:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: dusty
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: dusty
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dusty"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    # Usa a rede do container da Tailscale: fica acessível em http://dusty:8080 na tailnet.
+    network_mode: service:tailscale
+    environment:
+      DATABASE_URL: postgres://dusty:${POSTGRES_PASSWORD}@postgres/dusty
+    volumes:
+      - ./data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      tailscale:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  tailscale:

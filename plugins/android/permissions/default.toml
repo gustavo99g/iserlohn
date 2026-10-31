@@ -1,0 +1,9 @@
+[default]
+description = "Permissões padrão do plugin do Dusty"
+permissions = [
+    "allow-launch-retroarch",
+    "allow-list-emulators",
+    "allow-storage-access",
+    "allow-register-listener",
+    "allow-remove-listener",
+]

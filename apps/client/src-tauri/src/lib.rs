@@ -1,0 +1,15 @@
+mod commands;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dusty::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::ping_server,
+            commands::find_saves,
+            commands::upload_save,
+            commands::launch_desktop,
+        ])
+        .run(tauri::generate_context!())
+        .expect("erro ao iniciar o Dusty");
+}
