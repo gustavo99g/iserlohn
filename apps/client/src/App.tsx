@@ -45,7 +45,7 @@ export default function App() {
   };
 
   const afterGame = async (durationMs: number) => {
-    setLastExit(`Sessão de ${(durationMs / 1000).toFixed(0)} s`);
+    setLastExit(`${(durationMs / 1000).toFixed(0)} s`);
     setSaves(await api.findSaves(romPath));
   };
 
@@ -99,7 +99,8 @@ export default function App() {
 
   return (
     <main>
-      <h1>Dusty 0.1 · protótipo de risco</h1>
+      <span className="eyebrow">Protótipo de risco · 0.1</span>
+      <h1>Dusty</h1>
       <p className="status">{status || "Pronto."}</p>
 
       <section>
@@ -139,7 +140,8 @@ export default function App() {
           <ul>
             {emulators.map((e) => (
               <li key={e.packageName}>
-                {e.name} {e.version} <span className="muted">{e.packageName}</span>
+                {e.name} <span className="num">{e.version}</span>{" "}
+                <code className="muted">{e.packageName}</code>
               </li>
             ))}
           </ul>
@@ -184,11 +186,16 @@ export default function App() {
           Jogar
         </button>
         <button onClick={searchSaves}>Procurar save</button>
-        {lastExit && <p>{lastExit}</p>}
+        {lastExit && (
+          <p>
+            Sessão de <span className="num">{lastExit}</span>
+          </p>
+        )}
         <ul>
           {saves.map((s) => (
             <li key={s.path}>
-              <code>{s.path}</code> · {s.size} bytes · sha1 {s.sha1.slice(0, 10)}{" "}
+              <code>{s.path}</code> · <span className="num">{s.size} bytes</span> · sha1{" "}
+              <code>{s.sha1.slice(0, 10)}</code>{" "}
               <button onClick={() => upload(s)}>Enviar</button>
             </li>
           ))}

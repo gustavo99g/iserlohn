@@ -1,27 +1,75 @@
-/* Paleta "Cacau e grafite" do README */
+/* Visual Iserlohn: azul-marinho, botões azul-gelo, âmbar só em rótulos, cantos retos. */
 :root {
-  --bg: #121314;
-  --surface: #1c1e20;
-  --line: #2e3134;
-  --text: #eceeef;
-  --muted: #979ca1;
-  --accent: #8a5a3c;
-  --on-accent: #fbf5f0;
-  --ok: #7fb58a;
+  --bg: #0f1620;
+  --surface: #141e2a;
+  --raised: #243647;
+  --text: #e8f2fa;
+  --muted: #8aa6c0;
+  --ice: #c8e0f4; /* botões, foco, barra de rolagem */
+  --on-ice: #0f1620;
+  --amber: #e8a840; /* só rótulos pequenos */
+  --ok: #6ee7b7;
+  --title: "Rajdhani", sans-serif;
+  --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "JetBrains Mono", monospace;
   color-scheme: dark;
 }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+* { box-sizing: border-box; border-radius: 0; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 var(--body); }
 main { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
-h1 { font-size: 22px; margin: 0 0 8px; }
-h2 { font-size: 16px; margin: 0 0 12px; }
-section { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; margin: 16px 0; }
-label { display: block; margin: 8px 0; color: var(--muted); }
-input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: inherit; }
-button { margin: 8px 8px 0 0; padding: 8px 14px; background: var(--line); color: var(--text); border: 0; border-radius: 4px; font: inherit; }
-button.primary { background: var(--accent); color: var(--on-accent); }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.status { color: var(--ok); }
+h1, h2 { font-family: var(--title); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; line-height: 1.1; }
+h1 { font-size: 34px; margin: 0 0 8px; }
+h2 { font-size: 20px; margin: 0 0 12px; }
+section { background: var(--surface); border: 1px solid var(--raised); padding: 16px; margin: 16px 0; }
+label { display: block; margin: 8px 0; color: var(--muted); font-size: 14px; }
+input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--raised); font: 15px var(--body); }
+input:focus-visible { outline: none; border-color: var(--ice); }
+
+/* Botões: caixa alta em Rajdhani; o principal é azul-gelo. */
+button {
+  position: relative;
+  margin: 8px 12px 0 0;
+  height: 44px;
+  padding: 0 18px;
+  background: var(--raised);
+  color: var(--text);
+  border: 0;
+  font: 700 16px var(--title);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+button.primary { background: var(--ice); color: var(--on-ice); }
+button:focus-visible { outline: none; }
+
+/* Marcas de canto no que está em foco (a assinatura do Iserlohn). */
+button:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  pointer-events: none;
+  --c: var(--ice);
+  background:
+    linear-gradient(var(--c), var(--c)) top left / 12px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top left / 2px 12px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 12px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 2px 12px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 12px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 2px 12px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 12px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 2px 12px no-repeat;
+}
+
+/* Rótulos em âmbar, números e caminhos em mono. */
+.eyebrow { color: var(--amber); font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.status { color: var(--ok); font-family: var(--mono); font-size: 14px; }
 .muted { color: var(--muted); }
-pre { white-space: pre-wrap; background: var(--bg); padding: 8px; border-radius: 4px; font-size: 13px; }
+code, pre, .num { font-family: var(--mono); }
 code { font-size: 13px; }
+pre { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--raised); padding: 8px; font-size: 13px; }
+
+/* Barra de rolagem fina, como no protótipo. */
+html { scrollbar-width: thin; scrollbar-color: var(--muted) var(--surface); }
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--surface); }
+::-webkit-scrollbar-thumb { background: var(--muted); }
+::-webkit-scrollbar-thumb:hover { background: var(--ice); }
