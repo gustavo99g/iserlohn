@@ -8,13 +8,13 @@ use crate::models::*;
 pub fn init<R: Runtime, C: DeserializeOwned>(
     app: &AppHandle<R>,
     _api: PluginApi<R, C>,
-) -> crate::Result<Dusty<R>> {
-    Ok(Dusty(app.clone()))
+) -> crate::Result<Iserlohn<R>> {
+    Ok(Iserlohn(app.clone()))
 }
 
-pub struct Dusty<R: Runtime>(#[allow(dead_code)] AppHandle<R>);
+pub struct Iserlohn<R: Runtime>(#[allow(dead_code)] AppHandle<R>);
 
-impl<R: Runtime> Dusty<R> {
+impl<R: Runtime> Iserlohn<R> {
     pub fn launch_retroarch(&self, _payload: LaunchRequest) -> crate::Result<LaunchResponse> {
         Err(Error::AndroidOnly)
     }

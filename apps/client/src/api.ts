@@ -39,20 +39,20 @@ export const launchDesktop = (retroarch: string, corePath: string, romPath: stri
 
 // Comandos do plugin (plugins/android). O prefixo é "plugin:<nome>|".
 export const launchRetroArch = (packageName: string, romPath: string, core: string) =>
-  invoke<{ startedAt: number }>("plugin:dusty|launch_retroarch", {
+  invoke<{ startedAt: number }>("plugin:iserlohn|launch_retroarch", {
     payload: { packageName, romPath, core },
   });
 export const listEmulators = () =>
-  invoke<{ emulators: Emulator[] }>("plugin:dusty|list_emulators").then((r) => r.emulators);
+  invoke<{ emulators: Emulator[] }>("plugin:iserlohn|list_emulators").then((r) => r.emulators);
 export const storageAccess = (request: boolean) =>
-  invoke<{ granted: boolean }>("plugin:dusty|storage_access", { payload: { request } }).then(
+  invoke<{ granted: boolean }>("plugin:iserlohn|storage_access", { payload: { request } }).then(
     (r) => r.granted,
   );
 
 // Eventos que o Kotlin dispara com trigger(...)
 export const onGameExited = (cb: (e: GameExited) => void): Promise<PluginListener> =>
-  addPluginListener("dusty", "gameExited", cb);
+  addPluginListener("iserlohn", "gameExited", cb);
 export const onGamepadKey = (cb: (e: GamepadKey) => void): Promise<PluginListener> =>
-  addPluginListener("dusty", "gamepadKey", cb);
+  addPluginListener("iserlohn", "gamepadKey", cb);
 
 export const isAndroid = /android/i.test(navigator.userAgent);

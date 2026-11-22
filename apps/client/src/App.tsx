@@ -18,7 +18,7 @@ function gameIdFrom(system: string, romPath: string) {
 }
 
 export default function App() {
-  const [server, setServer] = useStored("server", "http://dusty:8080");
+  const [server, setServer] = useStored("server", "http://iserlohn:8080");
   const [device, setDevice] = useStored("device", api.isAndroid ? "odin3" : "pc");
   const [system, setSystem] = useStored("system", "snes");
   const [core, setCore] = useStored("core", "snes9x");
@@ -100,7 +100,7 @@ export default function App() {
   return (
     <main>
       <span className="eyebrow">Protótipo de risco · 0.1</span>
-      <h1>Dusty</h1>
+      <h1>Iserlohn</h1>
       <p className="status">{status || "Pronto."}</p>
 
       <section>
@@ -120,7 +120,7 @@ export default function App() {
           <button
             onClick={() =>
               run("Acesso aos arquivos", async () =>
-                (await api.storageAccess(true)) ? "liberado" : "abra a tela e libere o Dusty",
+                (await api.storageAccess(true)) ? "liberado" : "abra a tela e libere o Iserlohn",
               )
             }
           >

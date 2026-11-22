@@ -1,4 +1,4 @@
-package app.dusty.plugin
+package app.iserlohn.plugin
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -44,14 +44,14 @@ private val KNOWN_EMULATORS = linkedMapOf(
     "org.dolphinemu.dolphinemu" to "Dolphin",
 )
 
-private const val PREFS = "dusty"
+private const val PREFS = "iserlohn"
 private const val KEY_ROM = "running_rom"
 private const val KEY_STARTED = "running_started_at"
 
 @TauriPlugin
-class DustyPlugin(private val activity: Activity) : Plugin(activity) {
+class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
 
-    // O jogo em andamento fica salvo em SharedPreferences: se o Android matar o Dusty
+    // O jogo em andamento fica salvo em SharedPreferences: se o Android matar o Iserlohn
     // enquanto o emulador roda, ainda sabemos qual jogo era quando ele voltar.
     private val prefs by lazy { activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
@@ -100,7 +100,7 @@ class DustyPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(ret)
     }
 
-    // Chamado sempre que o Dusty volta ao primeiro plano. Se havia um jogo rodando,
+    // Chamado sempre que o Iserlohn volta ao primeiro plano. Se havia um jogo rodando,
     // o usuário saiu do emulador: avisamos o JavaScript com o evento "gameExited".
     override fun onResume(activity: AppCompatActivity) {
         super.onResume(activity)

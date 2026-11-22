@@ -813,46 +813,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
-name = "dusty-client"
-version = "0.1.0"
-dependencies = [
- "dusty-core",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dusty",
-]
-
-[[package]]
-name = "dusty-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "hex",
- "serde",
- "sha1",
- "tempfile",
-]
-
-[[package]]
-name = "dusty-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "chrono",
- "dusty-core",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1773,6 +1733,46 @@ name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
+
+[[package]]
+name = "iserlohn-client"
+version = "0.1.0"
+dependencies = [
+ "iserlohn-core",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-iserlohn",
+]
+
+[[package]]
+name = "iserlohn-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "hex",
+ "serde",
+ "sha1",
+ "tempfile",
+]
+
+[[package]]
+name = "iserlohn-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "iserlohn-core",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
 
 [[package]]
 name = "itoa"
@@ -4009,7 +4009,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tauri-plugin-dusty"
+name = "tauri-plugin-iserlohn"
 version = "0.1.0"
 dependencies = [
  "serde",

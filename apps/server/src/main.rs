@@ -17,7 +17,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "dusty_server=info".into()),
+                .unwrap_or_else(|_| "iserlohn_server=info".into()),
         )
         .init();
 
@@ -38,7 +38,7 @@ async fn main() -> anyhow::Result<()> {
     let app = routes::router(state);
 
     let listener = tokio::net::TcpListener::bind(&bind).await?;
-    tracing::info!("dusty-server ouvindo em {bind}");
+    tracing::info!("iserlohn-server ouvindo em {bind}");
     axum::serve(listener, app).await?;
     Ok(())
 }

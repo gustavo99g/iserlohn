@@ -1,5 +1,5 @@
 [default]
-description = "Permissões padrão do plugin do Dusty"
+description = "Permissões padrão do plugin do Iserlohn"
 permissions = [
     "allow-launch-retroarch",
     "allow-list-emulators",

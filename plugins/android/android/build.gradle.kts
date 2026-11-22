@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.dusty.plugin"
+    namespace = "app.iserlohn.plugin"
     compileSdk = 37
 
     defaultConfig {

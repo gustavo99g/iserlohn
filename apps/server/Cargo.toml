@@ -1,10 +1,10 @@
 [package]
-name = "dusty-server"
+name = "iserlohn-server"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-dusty-core.workspace = true
+iserlohn-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true

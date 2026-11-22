@@ -355,10 +355,10 @@
           "markdownDescription": "Denies the storage_access command without any pre-configured scope."
         },
         {
-          "description": "Permissões padrão do plugin do Dusty\n#### This default permission set includes:\n\n- `allow-launch-retroarch`\n- `allow-list-emulators`\n- `allow-storage-access`\n- `allow-register-listener`\n- `allow-remove-listener`",
+          "description": "Permissões padrão do plugin do Iserlohn\n#### This default permission set includes:\n\n- `allow-launch-retroarch`\n- `allow-list-emulators`\n- `allow-storage-access`\n- `allow-register-listener`\n- `allow-remove-listener`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Permissões padrão do plugin do Dusty\n#### This default permission set includes:\n\n- `allow-launch-retroarch`\n- `allow-list-emulators`\n- `allow-storage-access`\n- `allow-register-listener`\n- `allow-remove-listener`"
+          "markdownDescription": "Permissões padrão do plugin do Iserlohn\n#### This default permission set includes:\n\n- `allow-launch-retroarch`\n- `allow-list-emulators`\n- `allow-storage-access`\n- `allow-register-listener`\n- `allow-remove-listener`"
         }
       ]
     }

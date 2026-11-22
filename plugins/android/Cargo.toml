@@ -1,9 +1,9 @@
 [package]
-name = "tauri-plugin-dusty"
+name = "tauri-plugin-iserlohn"
 version.workspace = true
 edition.workspace = true
-description = "Ponte do Dusty com o Android: emuladores, fim do jogo e controle"
-links = "tauri-plugin-dusty"
+description = "Ponte do Iserlohn com o Android: emuladores, fim do jogo e controle"
+links = "tauri-plugin-iserlohn"
 
 [dependencies]
 tauri = "2"

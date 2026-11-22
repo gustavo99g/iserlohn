@@ -17,23 +17,23 @@ pub use error::{Error, Result};
 pub use models::*;
 
 #[cfg(desktop)]
-use desktop::Dusty;
+use desktop::Iserlohn;
 #[cfg(mobile)]
-use mobile::Dusty;
+use mobile::Iserlohn;
 
-/// Dá acesso ao plugin a partir de qualquer coisa que tenha o `AppHandle`: `app.dusty()`.
-pub trait DustyExt<R: Runtime> {
-    fn dusty(&self) -> &Dusty<R>;
+/// Dá acesso ao plugin a partir de qualquer coisa que tenha o `AppHandle`: `app.iserlohn()`.
+pub trait IserlohnExt<R: Runtime> {
+    fn iserlohn(&self) -> &Iserlohn<R>;
 }
 
-impl<R: Runtime, T: Manager<R>> DustyExt<R> for T {
-    fn dusty(&self) -> &Dusty<R> {
-        self.state::<Dusty<R>>().inner()
+impl<R: Runtime, T: Manager<R>> IserlohnExt<R> for T {
+    fn iserlohn(&self) -> &Iserlohn<R> {
+        self.state::<Iserlohn<R>>().inner()
     }
 }
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("dusty")
+    Builder::new("iserlohn")
         .invoke_handler(tauri::generate_handler![
             commands::launch_retroarch,
             commands::list_emulators,
@@ -41,10 +41,10 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         ])
         .setup(|app, api| {
             #[cfg(mobile)]
-            let dusty = mobile::init(app, api)?;
+            let iserlohn = mobile::init(app, api)?;
             #[cfg(desktop)]
-            let dusty = desktop::init(app, api)?;
-            app.manage(dusty);
+            let iserlohn = desktop::init(app, api)?;
+            app.manage(iserlohn);
             Ok(())
         })
         .build()

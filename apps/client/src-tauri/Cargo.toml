@@ -1,11 +1,11 @@
 [package]
-name = "dusty-client"
+name = "iserlohn-client"
 version.workspace = true
 edition.workspace = true
 
 [lib]
 # O sufixo _lib evita conflito de nome entre a biblioteca e o binário no Windows.
-name = "dusty_client_lib"
+name = "iserlohn_client_lib"
 # cdylib/staticlib: o Android carrega o app como biblioteca nativa (.so).
 crate-type = ["staticlib", "cdylib", "rlib"]
 
@@ -13,10 +13,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-dusty-core.workspace = true
+iserlohn-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
-tauri-plugin-dusty = { path = "../../../plugins/android" }
+tauri-plugin-iserlohn = { path = "../../../plugins/android" }
 # Sem TLS: o servidor só é acessado por http dentro da Tailscale.
 reqwest = { version = "0.12", default-features = false, features = ["json"] }

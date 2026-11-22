@@ -1,6 +1,6 @@
 ## Default Permission
 
-Permissões padrão do plugin do Dusty
+Permissões padrão do plugin do Iserlohn
 
 #### This default permission set includes the following:
 
@@ -22,7 +22,7 @@ Permissões padrão do plugin do Dusty
 <tr>
 <td>
 
-`dusty:allow-launch-retroarch`
+`iserlohn:allow-launch-retroarch`
 
 </td>
 <td>
@@ -35,7 +35,7 @@ Enables the launch_retroarch command without any pre-configured scope.
 <tr>
 <td>
 
-`dusty:deny-launch-retroarch`
+`iserlohn:deny-launch-retroarch`
 
 </td>
 <td>
@@ -48,7 +48,7 @@ Denies the launch_retroarch command without any pre-configured scope.
 <tr>
 <td>
 
-`dusty:allow-list-emulators`
+`iserlohn:allow-list-emulators`
 
 </td>
 <td>
@@ -61,7 +61,7 @@ Enables the list_emulators command without any pre-configured scope.
 <tr>
 <td>
 
-`dusty:deny-list-emulators`
+`iserlohn:deny-list-emulators`
 
 </td>
 <td>
@@ -74,7 +74,7 @@ Denies the list_emulators command without any pre-configured scope.
 <tr>
 <td>
 
-`dusty:allow-register-listener`
+`iserlohn:allow-register-listener`
 
 </td>
 <td>
@@ -87,7 +87,7 @@ Enables the register_listener command without any pre-configured scope.
 <tr>
 <td>
 
-`dusty:deny-register-listener`
+`iserlohn:deny-register-listener`
 
 </td>
 <td>
@@ -100,7 +100,7 @@ Denies the register_listener command without any pre-configured scope.
 <tr>
 <td>
 
-`dusty:allow-remove-listener`
+`iserlohn:allow-remove-listener`
 
 </td>
 <td>
@@ -113,7 +113,7 @@ Enables the remove_listener command without any pre-configured scope.
 <tr>
 <td>
 
-`dusty:deny-remove-listener`
+`iserlohn:deny-remove-listener`
 
 </td>
 <td>
@@ -126,7 +126,7 @@ Denies the remove_listener command without any pre-configured scope.
 <tr>
 <td>
 
-`dusty:allow-storage-access`
+`iserlohn:allow-storage-access`
 
 </td>
 <td>
@@ -139,7 +139,7 @@ Enables the storage_access command without any pre-configured scope.
 <tr>
 <td>
 
-`dusty:deny-storage-access`
+`iserlohn:deny-storage-access`
 
 </td>
 <td>

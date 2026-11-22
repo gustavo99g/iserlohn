@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    dusty_client_lib::run()
+    iserlohn_client_lib::run()
 }

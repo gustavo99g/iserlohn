@@ -1,5 +1,5 @@
-use dusty_core::models::SaveVersion;
-use dusty_core::saves::FoundSave;
+use iserlohn_core::models::SaveVersion;
+use iserlohn_core::saves::FoundSave;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -36,7 +36,7 @@ pub fn find_saves(rom_path: String, extra_dirs: Vec<String>) -> Vec<FoundSave> {
     let rom = PathBuf::from(&rom_path);
     let mut dirs = default_save_dirs(&rom);
     dirs.extend(extra_dirs.into_iter().map(PathBuf::from));
-    dusty_core::saves::find_saves(&rom, &dirs)
+    iserlohn_core::saves::find_saves(&rom, &dirs)
 }
 
 /// Resultado do envio, no formato `{ "status": "uploaded", "save": {...} }`.

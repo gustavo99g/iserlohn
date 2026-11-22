@@ -1,12 +1,12 @@
-# Sobe o Dusty no homelab. O servidor entra na sua Tailscale como a máquina "dusty"
+# Sobe o Iserlohn no homelab. O servidor entra na sua Tailscale como a máquina "iserlohn"
 # e não abre nenhuma porta na rede de casa nem na internet.
 services:
   tailscale:
     image: tailscale/tailscale:stable
-    hostname: dusty
+    hostname: iserlohn
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY}
-      TS_HOSTNAME: dusty
+      TS_HOSTNAME: iserlohn
       TS_STATE_DIR: /var/lib/tailscale
       TS_USERSPACE: "false"
     volumes:
@@ -20,13 +20,13 @@ services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_USER: dusty
+      POSTGRES_USER: iserlohn
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
-      POSTGRES_DB: dusty
+      POSTGRES_DB: iserlohn
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dusty"]
+      test: ["CMD-SHELL", "pg_isready -U iserlohn"]
       interval: 5s
       retries: 10
     restart: unless-stopped
@@ -35,10 +35,10 @@ services:
     build:
       context: .
       dockerfile: apps/server/Dockerfile
-    # Usa a rede do container da Tailscale: fica acessível em http://dusty:8080 na tailnet.
+    # Usa a rede do container da Tailscale: fica acessível em http://iserlohn:8080 na tailnet.
     network_mode: service:tailscale
     environment:
-      DATABASE_URL: postgres://dusty:${POSTGRES_PASSWORD}@postgres/dusty
+      DATABASE_URL: postgres://iserlohn:${POSTGRES_PASSWORD}@postgres/iserlohn
     volumes:
       - ./data:/data
     depends_on:

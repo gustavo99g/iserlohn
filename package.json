@@ -1,8 +1,8 @@
 {
-  "name": "dusty",
+  "name": "iserlohn",
   "private": true,
   "scripts": {
-    "dev": "pnpm --filter dusty-client tauri dev",
-    "android": "pnpm --filter dusty-client tauri android dev"
+    "dev": "pnpm --filter iserlohn-client tauri dev",
+    "android": "pnpm --filter iserlohn-client tauri android dev"
   }
 }
