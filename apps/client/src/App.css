@@ -4,7 +4,7 @@
   --surface: #141e2a;
   --raised: #243647;
   --text: #e8f2fa;
-  --muted: #8aa6c0;
+  --muted: #9fb7cc;
   --ice: #c8e0f4; /* botões, foco, barra de rolagem */
   --on-ice: #0f1620;
   --amber: #e8a840; /* só rótulos pequenos */
@@ -29,8 +29,8 @@ input:focus-visible { outline: none; border-color: var(--ice); }
 button {
   position: relative;
   margin: 8px 12px 0 0;
-  height: 44px;
-  padding: 0 18px;
+  height: 46px;
+  padding: 0 22px;
   background: var(--raised);
   color: var(--text);
   border: 0;
@@ -39,24 +39,24 @@ button {
   text-transform: uppercase;
 }
 button.primary { background: var(--ice); color: var(--on-ice); }
-button:focus-visible { outline: none; }
+button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--ice); }
 
 /* Marcas de canto no que está em foco (a assinatura do Iserlohn). */
 button:focus-visible::before {
   content: "";
   position: absolute;
-  inset: -7px;
+  inset: -9px;
   pointer-events: none;
   --c: var(--ice);
   background:
-    linear-gradient(var(--c), var(--c)) top left / 12px 2px no-repeat,
-    linear-gradient(var(--c), var(--c)) top left / 2px 12px no-repeat,
-    linear-gradient(var(--c), var(--c)) top right / 12px 2px no-repeat,
-    linear-gradient(var(--c), var(--c)) top right / 2px 12px no-repeat,
-    linear-gradient(var(--c), var(--c)) bottom left / 12px 2px no-repeat,
-    linear-gradient(var(--c), var(--c)) bottom left / 2px 12px no-repeat,
-    linear-gradient(var(--c), var(--c)) bottom right / 12px 2px no-repeat,
-    linear-gradient(var(--c), var(--c)) bottom right / 2px 12px no-repeat;
+    linear-gradient(var(--c), var(--c)) top left / 14px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top left / 2px 14px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 14px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 2px 14px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 14px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 2px 14px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 14px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 2px 14px no-repeat;
 }
 
 /* Rótulos em âmbar, números e caminhos em mono. */
