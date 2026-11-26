@@ -3,6 +3,7 @@ const COMMANDS: &[&str] = &[
     "launch_retroarch",
     "list_emulators",
     "storage_access",
+    "haptic_tick",
     // Necessários para o JavaScript ouvir os eventos do Kotlin (addPluginListener).
     "register_listener",
     "remove_listener",

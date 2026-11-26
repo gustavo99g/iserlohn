@@ -42,3 +42,10 @@ pub struct StorageAccessRequest {
 pub struct StorageAccess {
     pub granted: bool,
 }
+
+/// Resposta do toque de vibração: `vibrated` é falso se o aparelho não tem motor.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Haptic {
+    pub vibrated: bool,
+}

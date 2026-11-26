@@ -30,4 +30,9 @@ impl<R: Runtime> Iserlohn<R> {
     pub fn storage_access(&self, payload: StorageAccessRequest) -> crate::Result<StorageAccess> {
         Ok(self.0.run_mobile_plugin("storageAccess", payload)?)
     }
+
+    /// Um toque curto do motor de vibração, para a navegação por foco.
+    pub fn haptic_tick(&self) -> crate::Result<Haptic> {
+        Ok(self.0.run_mobile_plugin("hapticTick", ())?)
+    }
 }

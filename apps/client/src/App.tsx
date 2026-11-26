@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "./api";
 import { GamepadTester } from "./GamepadTester";
 import { useStored } from "./useStored";
+import { useFocusHaptics } from "./useFocusHaptics";
 import "./App.css";
 
 /** "Chrono Trigger (USA).sfc" + "snes" -> "snes-chrono-trigger-usa" */
@@ -26,6 +27,8 @@ export default function App() {
   const [raPackage, setRaPackage] = useStored("raPackage", "com.retroarch.aarch64");
   const [raDesktop, setRaDesktop] = useStored("raDesktop", "retroarch");
   const [coreDesktop, setCoreDesktop] = useStored("coreDesktop", "");
+  const [haptics, setHaptics] = useStored("haptics", "on");
+  useFocusHaptics(haptics === "on");
 
   const [status, setStatus] = useState("");
   const [emulators, setEmulators] = useState<api.Emulator[]>([]);
@@ -117,6 +120,9 @@ export default function App() {
       {api.isAndroid && (
         <section>
           <h2>Android</h2>
+          <button onClick={() => setHaptics(haptics === "on" ? "off" : "on")}>
+            Vibração ao navegar: {haptics === "on" ? "ligada" : "desligada"}
+          </button>
           <button
             onClick={() =>
               run("Acesso aos arquivos", async () =>

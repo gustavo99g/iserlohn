@@ -26,4 +26,9 @@ impl<R: Runtime> Iserlohn<R> {
     pub fn storage_access(&self, _payload: StorageAccessRequest) -> crate::Result<StorageAccess> {
         Ok(StorageAccess { granted: true })
     }
+
+    /// No desktop não há motor de vibração: responde sem vibrar.
+    pub fn haptic_tick(&self) -> crate::Result<Haptic> {
+        Ok(Haptic { vibrated: false })
+    }
 }

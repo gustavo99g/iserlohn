@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the haptic_tick command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-haptic-tick",
+          "markdownDescription": "Enables the haptic_tick command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the haptic_tick command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-haptic-tick",
+          "markdownDescription": "Denies the haptic_tick command without any pre-configured scope."
+        },
+        {
           "description": "Enables the launch_retroarch command without any pre-configured scope.",
           "type": "string",
           "const": "allow-launch-retroarch",
@@ -355,10 +367,10 @@
           "markdownDescription": "Denies the storage_access command without any pre-configured scope."
         },
         {
-          "description": "Permissões padrão do plugin do Iserlohn\n#### This default permission set includes:\n\n- `allow-launch-retroarch`\n- `allow-list-emulators`\n- `allow-storage-access`\n- `allow-register-listener`\n- `allow-remove-listener`",
+          "description": "Permissões padrão do plugin do Iserlohn\n#### This default permission set includes:\n\n- `allow-launch-retroarch`\n- `allow-list-emulators`\n- `allow-storage-access`\n- `allow-haptic-tick`\n- `allow-register-listener`\n- `allow-remove-listener`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Permissões padrão do plugin do Iserlohn\n#### This default permission set includes:\n\n- `allow-launch-retroarch`\n- `allow-list-emulators`\n- `allow-storage-access`\n- `allow-register-listener`\n- `allow-remove-listener`"
+          "markdownDescription": "Permissões padrão do plugin do Iserlohn\n#### This default permission set includes:\n\n- `allow-launch-retroarch`\n- `allow-list-emulators`\n- `allow-storage-access`\n- `allow-haptic-tick`\n- `allow-register-listener`\n- `allow-remove-listener`"
         }
       ]
     }

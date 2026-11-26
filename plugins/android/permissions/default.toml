@@ -4,6 +4,7 @@ permissions = [
     "allow-launch-retroarch",
     "allow-list-emulators",
     "allow-storage-access",
+    "allow-haptic-tick",
     "allow-register-listener",
     "allow-remove-listener",
 ]

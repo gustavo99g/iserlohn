@@ -7,6 +7,7 @@ Permissões padrão do plugin do Iserlohn
 - `allow-launch-retroarch`
 - `allow-list-emulators`
 - `allow-storage-access`
+- `allow-haptic-tick`
 - `allow-register-listener`
 - `allow-remove-listener`
 
@@ -18,6 +19,32 @@ Permissões padrão do plugin do Iserlohn
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`iserlohn:allow-haptic-tick`
+
+</td>
+<td>
+
+Enables the haptic_tick command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`iserlohn:deny-haptic-tick`
+
+</td>
+<td>
+
+Denies the haptic_tick command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>

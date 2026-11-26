@@ -23,3 +23,8 @@ pub(crate) async fn storage_access<R: Runtime>(
 ) -> Result<StorageAccess> {
     app.iserlohn().storage_access(payload)
 }
+
+#[command]
+pub(crate) async fn haptic_tick<R: Runtime>(app: AppHandle<R>) -> Result<Haptic> {
+    app.iserlohn().haptic_tick()
+}

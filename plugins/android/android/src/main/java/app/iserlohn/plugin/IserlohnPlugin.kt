@@ -9,6 +9,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.view.KeyEvent
 import android.webkit.WebView
@@ -69,6 +72,36 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
             }
             false
         }
+    }
+
+    private val vibrator: Vibrator? by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (activity.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            activity.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
+    // Um "tique" curto e fraco, como o do DroidDeck ao trocar de aba.
+    @Command
+    fun hapticTick(invoke: Invoke) {
+        val v = vibrator
+        val ret = JSObject()
+        if (v == null || !v.hasVibrator()) {
+            ret.put("vibrated", false)
+            invoke.resolve(ret)
+            return
+        }
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
+                v.vibrate(VibrationEffect.createOneShot(12, 60))
+            else -> @Suppress("DEPRECATION") v.vibrate(12)
+        }
+        ret.put("vibrated", true)
+        invoke.resolve(ret)
     }
 
     @Command

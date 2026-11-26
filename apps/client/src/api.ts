@@ -49,6 +49,9 @@ export const storageAccess = (request: boolean) =>
     (r) => r.granted,
   );
 
+export const hapticTick = () =>
+  invoke<{ vibrated: boolean }>("plugin:iserlohn|haptic_tick").then((r) => r.vibrated);
+
 // Eventos que o Kotlin dispara com trigger(...)
 export const onGameExited = (cb: (e: GameExited) => void): Promise<PluginListener> =>
   addPluginListener("iserlohn", "gameExited", cb);
