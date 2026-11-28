@@ -19,4 +19,4 @@ serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-iserlohn = { path = "../../../plugins/android" }
 # Sem TLS: o servidor só é acessado por http dentro da Tailscale.
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

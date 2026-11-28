@@ -7,12 +7,28 @@ use std::time::Instant;
 /// Erros dos comandos chegam ao JavaScript como texto (o `catch` da Promise).
 type CmdResult<T> = Result<T, String>;
 
-/// GET /health no servidor. Retorna o texto da resposta ("ok").
+/// Monta o cliente HTTP com o token, se houver (`Authorization: Bearer ...`).
+fn authed(req: reqwest::RequestBuilder, token: &str) -> reqwest::RequestBuilder {
+    if token.is_empty() {
+        req
+    } else {
+        req.bearer_auth(token)
+    }
+}
+
+/// GET /auth/check no servidor: confere a URL e o token de uma vez. Retorna "ok".
 #[tauri::command]
-pub async fn ping_server(server: String) -> CmdResult<String> {
-    let url = format!("{}/health", server.trim_end_matches('/'));
-    let resp = reqwest::get(&url).await.map_err(|e| e.to_string())?;
-    resp.text().await.map_err(|e| e.to_string())
+pub async fn ping_server(server: String, token: String) -> CmdResult<String> {
+    let url = format!("{}/auth/check", server.trim_end_matches('/'));
+    let resp = authed(reqwest::Client::new().get(&url), &token)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    match resp.status().as_u16() {
+        200 => resp.text().await.map_err(|e| e.to_string()),
+        401 => Err("token errado ou faltando".into()),
+        code => Err(format!("servidor respondeu {code}")),
+    }
 }
 
 /// Pastas onde o RetroArch costuma gravar saves neste sistema operacional.
@@ -55,6 +71,7 @@ pub enum UploadOutcome {
 #[tauri::command]
 pub async fn upload_save(
     server: String,
+    token: String,
     game_id: String,
     save_path: String,
     base_hash: Option<String>,
@@ -69,8 +86,7 @@ pub async fn upload_save(
         query.push(("base_hash", base));
     }
 
-    let resp = reqwest::Client::new()
-        .post(&url)
+    let resp = authed(reqwest::Client::new().post(&url), &token)
         .query(&query)
         .body(bytes)
         .send()
@@ -86,6 +102,7 @@ pub async fn upload_save(
             let current = resp.json().await.map_err(|e| e.to_string())?;
             Ok(UploadOutcome::Conflict { current })
         }
+        401 => Err("token errado ou faltando".into()),
         code => Err(format!(
             "servidor respondeu {code}: {}",
             resp.text().await.unwrap_or_default()

@@ -19,11 +19,13 @@ export type GameExited = { romPath: string; startedAt: number; endedAt: number; 
 export type GamepadKey = { keyCode: number; name: string; action: "down" | "up" };
 
 // Comandos do app (apps/client/src-tauri/src/commands.rs)
-export const pingServer = (server: string) => invoke<string>("ping_server", { server });
+export const pingServer = (server: string, token: string) =>
+  invoke<string>("ping_server", { server, token });
 export const findSaves = (romPath: string, extraDirs: string[] = []) =>
   invoke<FoundSave[]>("find_saves", { romPath, extraDirs });
 export const uploadSave = (args: {
   server: string;
+  token: string;
   gameId: string;
   savePath: string;
   baseHash: string | null;

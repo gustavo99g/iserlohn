@@ -1,7 +1,9 @@
 use crate::AppState;
 use crate::error::AppError;
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, Request, State};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
@@ -10,16 +12,47 @@ use iserlohn_core::models::SaveVersion;
 use serde::Deserialize;
 
 pub fn router(state: AppState) -> Router {
-    Router::new()
-        .route("/health", get(health))
+    // Tudo que mexe em saves passa pelo `require_token`; o /health fica aberto.
+    let protected = Router::new()
+        .route("/auth/check", get(health))
         .route("/games/{game_id}/saves", get(list_saves).post(upload_save))
         .route("/games/{game_id}/saves/latest", get(latest_save))
         .route("/games/{game_id}/saves/{hash}/file", get(download_save))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
+
+    Router::new()
+        .route("/health", get(health))
+        .merge(protected)
         .with_state(state)
 }
 
 async fn health() -> &'static str {
     "ok"
+}
+
+/// Exige `Authorization: Bearer <API_TOKEN>` quando o servidor tem um token configurado.
+async fn require_token(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Result<Response, AppError> {
+    if let Some(expected) = &state.api_token {
+        let sent = req
+            .headers()
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .unwrap_or("");
+        if !same_secret(sent.as_bytes(), expected.as_bytes()) {
+            return Err(AppError::Unauthorized);
+        }
+    }
+    Ok(next.run(req).await)
+}
+
+/// Compara sem parar no primeiro byte diferente, para o tempo de resposta não revelar o token.
+fn same_secret(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// Ids de jogo só com letras minúsculas, números e hífen, como `snes-chrono-trigger`.

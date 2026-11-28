@@ -20,6 +20,7 @@ function gameIdFrom(system: string, romPath: string) {
 
 export default function App() {
   const [server, setServer] = useStored("server", "http://iserlohn:8080");
+  const [token, setToken] = useStored("token", "");
   const [device, setDevice] = useStored("device", api.isAndroid ? "odin3" : "pc");
   const [system, setSystem] = useStored("system", "snes");
   const [core, setCore] = useStored("core", "snes9x");
@@ -87,6 +88,7 @@ export default function App() {
       const base = localStorage.getItem(baseKey);
       const out = await api.uploadSave({
         server,
+        token,
         gameId,
         savePath: save.path,
         baseHash: base,
@@ -112,9 +114,12 @@ export default function App() {
           URL <input value={server} onChange={(e) => setServer(e.target.value)} />
         </label>
         <label>
+          Token <input type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+        </label>
+        <label>
           Nome do aparelho <input value={device} onChange={(e) => setDevice(e.target.value)} />
         </label>
-        <button onClick={() => run("Servidor", () => api.pingServer(server))}>Testar conexão</button>
+        <button onClick={() => run("Servidor", () => api.pingServer(server, token))}>Testar conexão</button>
       </section>
 
       {api.isAndroid && (

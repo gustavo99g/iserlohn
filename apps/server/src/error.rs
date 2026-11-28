@@ -7,6 +7,8 @@ use iserlohn_core::models::SaveVersion;
 pub enum AppError {
     BadRequest(&'static str),
     NotFound,
+    /// Token ausente ou errado.
+    Unauthorized,
     /// O `base_hash` enviado não é o save atual. Devolve o save atual.
     Conflict(Box<SaveVersion>),
     Internal(anyhow::Error),
@@ -17,6 +19,7 @@ impl IntoResponse for AppError {
         match self {
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg).into_response(),
             AppError::NotFound => StatusCode::NOT_FOUND.into_response(),
+            AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "token inválido").into_response(),
             AppError::Conflict(current) => (StatusCode::CONFLICT, Json(current)).into_response(),
             AppError::Internal(err) => {
                 tracing::error!("{err:#}");
