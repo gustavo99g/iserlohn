@@ -1,22 +1,7 @@
-# Sobe o Iserlohn no homelab. O servidor entra na sua Tailscale como a máquina "iserlohn"
-# e não abre nenhuma porta na rede de casa nem na internet.
+# Sobe o Iserlohn no homelab. O servidor fica na porta 8080 da rede de casa:
+# no Odin, use http://<IP do homelab>:8080. Não abra essa porta no roteador.
+# A Tailscale (acesso fora de casa) fica para uma versão futura.
 services:
-  tailscale:
-    image: tailscale/tailscale:stable
-    hostname: iserlohn
-    environment:
-      TS_AUTHKEY: ${TS_AUTHKEY}
-      TS_HOSTNAME: iserlohn
-      TS_STATE_DIR: /var/lib/tailscale
-      TS_USERSPACE: "false"
-    volumes:
-      - tailscale:/var/lib/tailscale
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    cap_add:
-      - NET_ADMIN
-    restart: unless-stopped
-
   postgres:
     image: postgres:17
     environment:
@@ -35,8 +20,8 @@ services:
     build:
       context: .
       dockerfile: apps/server/Dockerfile
-    # Usa a rede do container da Tailscale: fica acessível em http://iserlohn:8080 na tailnet.
-    network_mode: service:tailscale
+    ports:
+      - "8080:8080"
     environment:
       DATABASE_URL: postgres://iserlohn:${POSTGRES_PASSWORD}@postgres/iserlohn
     volumes:
@@ -44,10 +29,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      tailscale:
-        condition: service_started
     restart: unless-stopped
 
 volumes:
   pgdata:
-  tailscale:
