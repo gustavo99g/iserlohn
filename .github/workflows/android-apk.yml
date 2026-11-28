@@ -1,0 +1,78 @@
+# Gera o APK de teste do Iserlohn a cada push na main (ou manualmente, em Actions > Run workflow).
+# O APK sai em dois lugares: no artefato da execução e na release "teste-android".
+name: APK Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Dependências JavaScript
+        run: pnpm install --frozen-lockfile
+
+      # O projeto Android (src-tauri/gen/android) não vai para o Git: é gerado aqui.
+      - name: Gerar o projeto Android
+        working-directory: apps/client
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: pnpm tauri android init --ci
+
+      # --debug: o APK sai assinado com a chave de depuração e instala direto no Odin.
+      - name: Compilar o APK (arm64)
+        working-directory: apps/client
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: pnpm tauri android build --debug --apk --target aarch64 --ci
+
+      - name: Separar o APK
+        run: |
+          apk=$(find apps/client/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)
+          echo "APK: $apk"
+          mkdir -p out && cp "$apk" out/iserlohn-0.1-teste.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iserlohn-apk
+          path: out/iserlohn-0.1-teste.apk
+
+      - name: Publicar na release teste-android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete teste-android --yes --cleanup-tag || true
+          gh release create teste-android out/iserlohn-0.1-teste.apk \
+            --prerelease --title "Iserlohn 0.1 (APK de teste)" \
+            --notes "Gerado do commit ${GITHUB_SHA::7}. Instale no Odin 3."
