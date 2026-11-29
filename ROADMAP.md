@@ -11,21 +11,25 @@ A prioridade é ter um launcher local no Odin que substitua o ES-DE no dia a dia
 - [x] Servidor com envio de saves, hash base e resposta `409` em conflito
 - [x] APK de teste gerado pelo GitHub Actions
 
-## 0.2: launcher local no Odin (em andamento)
+## 0.2: launcher local no Odin (concluída)
 
 Pronta quando dá para deixar o ES-DE de lado: escolher um jogo do SD no controle e abrir em poucos segundos.
 
 As ROMs ficam no cartão SD na pasta `games`, com uma subpasta por sistema nos nomes do ES-DE (`games/snes`, `games/psx`...), e as mídias que o ES-DE já baixou ficam na memória interna, em `ES-DE/downloaded_media`.
 
 1. [x] Teste de risco: ler o SD, ler as mídias do ES-DE e abrir um jogo de PS1 no DuckStation ([resultado](docs/android.md#resultado-do-teste-no-odin-3-28112026))
-2. [ ] Scanner local: varrer `games/<sistema>` e guardar a biblioteca num SQLite no aparelho
-3. [ ] Ligar cada ROM à capa, ao print e ao fanart do ES-DE (sem mídia, um cartão com o nome)
-4. [ ] Telas do protótipo: carrossel de sistemas, grade do sistema e detalhes do jogo, todas no controle
-5. [ ] Lançamento: RetroArch com o core certo para snes, gb, gba, segacd, saturn, wonderswancolor e dreamcast, e DuckStation para psx
-6. [ ] Volta ao app no jogo em foco, com último jogado e tempo de sessão
-7. [ ] Coleções automáticas: Continuar jogando e Todos os jogos
+2. [x] Scanner local: varrer `games/<sistema>`, juntar discos (`.m3u` e `(Disc N)`) e guardar a última leitura para abrir na hora
+3. [x] Ligar cada ROM à capa, ao print, ao fanart, ao vídeo e ao gamelist do ES-DE (sem mídia, um cartão com o nome)
+4. [x] Telas do protótipo: carrossel de sistemas e grade com o painel do jogo, tudo no controle, com fotos dos consoles
+5. [x] Lançamento: RetroArch com o core certo (trocável nas configurações) e DuckStation para psx
+6. [x] Volta ao app no jogo em foco, com último jogado e tempo de sessão
+7. [x] Favoritos, ordem, filtros de gênero e década, jogos escondidos e pulo por letra
+8. [x] Extras do jogo (manual, artes e pasta própria), prévia em vídeo com som, proteção de tela e sons de navegação
+9. [x] Iserlohn como tela inicial do Android
 
 Fora da 0.2: servidor, sync, download de jogos, scraper próprio e Explorar.
+
+Faltam só confirmar no Odin: a tela inicial (HOME) e os cores alternativos das configurações.
 
 ## 0.3: artes próprias e coleções
 
