@@ -61,8 +61,19 @@ export type Media = {
   screenshot?: string;
   marquee?: string;
   titlescreen?: string;
+  video?: string;
 };
-export type Game = { path: string; stem: string; media: Media };
+export type Meta = {
+  name?: string;
+  desc?: string;
+  year?: string;
+  genre?: string;
+  developer?: string;
+  publisher?: string;
+  players?: string;
+  rating?: number;
+};
+export type Game = { path: string; stem: string; media: Media; meta?: Meta | null };
 export type SystemGames = { id: string; games: Game[] };
 export const scanLibrary = (romsDir: string, mediaDir: string, systems: { id: string; extensions: string[] }[]) =>
   invoke<SystemGames[]>("scan_library", { romsDir, mediaDir, systems });

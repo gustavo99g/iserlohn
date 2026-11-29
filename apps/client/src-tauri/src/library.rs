@@ -20,6 +20,22 @@ pub struct Media {
     pub screenshot: Option<String>,
     pub marquee: Option<String>,
     pub titlescreen: Option<String>,
+    pub video: Option<String>,
+}
+
+/// Dados do jogo que o ES-DE guardou no `gamelist.xml` ao raspar.
+#[derive(Debug, Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Meta {
+    pub name: Option<String>,
+    pub desc: Option<String>,
+    pub year: Option<String>,
+    pub genre: Option<String>,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub players: Option<String>,
+    /// De 0 a 1, como o ES-DE grava.
+    pub rating: Option<f32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -30,6 +46,7 @@ pub struct Game {
     /// Nome do arquivo sem extensão, como o ES-DE usa nas mídias.
     pub stem: String,
     pub media: Media,
+    pub meta: Option<Meta>,
 }
 
 #[derive(Debug, Serialize)]
@@ -39,10 +56,54 @@ pub struct SystemGames {
     pub games: Vec<Game>,
 }
 
-const MEDIA_EXT: &[&str] = &["png", "jpg", "jpeg", "webp"];
+const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp"];
+const VIDEO_EXT: &[&str] = &["mp4", "webm", "mkv"];
+
+/// Lê `gamelist.xml` e devolve os dados por nome de arquivo da ROM (em minúsculas).
+fn read_gamelist(file: &Path) -> HashMap<String, Meta> {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return HashMap::new();
+    };
+    parse_gamelist(&text)
+}
+
+pub fn parse_gamelist(text: &str) -> HashMap<String, Meta> {
+    let mut out = HashMap::new();
+    let Ok(doc) = roxmltree::Document::parse(text) else {
+        return out;
+    };
+    for game in doc.descendants().filter(|n| n.has_tag_name("game")) {
+        let field = |tag: &str| {
+            game.children()
+                .find(|c| c.has_tag_name(tag))
+                .and_then(|c| c.text())
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+        };
+        let Some(path) = field("path") else { continue };
+        let Some(file) = Path::new(&path).file_name() else { continue };
+        let meta = Meta {
+            name: field("name"),
+            desc: field("desc"),
+            // "19950311T000000" -> "1995"
+            year: field("releasedate").map(|d| d.chars().take(4).collect()),
+            genre: field("genre"),
+            developer: field("developer"),
+            publisher: field("publisher"),
+            players: field("players"),
+            rating: field("rating").and_then(|r| r.parse().ok()),
+        };
+        out.insert(file.to_string_lossy().to_lowercase(), meta);
+    }
+    out
+}
 
 /// Mapa "nome sem extensão" -> caminho, para uma pasta de mídia (por exemplo `snes/covers`).
 fn media_index(dir: &Path) -> HashMap<String, String> {
+    index_with(dir, IMAGE_EXT)
+}
+
+fn index_with(dir: &Path, exts: &[&str]) -> HashMap<String, String> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return HashMap::new();
     };
@@ -50,7 +111,7 @@ fn media_index(dir: &Path) -> HashMap<String, String> {
         .filter_map(|e| {
             let p = e.path();
             let ext = p.extension()?.to_str()?.to_lowercase();
-            if !MEDIA_EXT.contains(&ext.as_str()) {
+            if !exts.contains(&ext.as_str()) {
                 return None;
             }
             Some((p.file_stem()?.to_string_lossy().into_owned(), p.to_string_lossy().into_owned()))
@@ -79,6 +140,16 @@ fn m3u_members(dir: &Path, m3us: &[String]) -> HashSet<String> {
 }
 
 fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
+    // O ES-DE guarda o gamelist em ES-DE/gamelists/<sistema>, ao lado de downloaded_media.
+    // Versões antigas deixavam na própria pasta de ROMs.
+    let mut gamelist = media
+        .parent()
+        .map(|esde| read_gamelist(&esde.join("gamelists").join(&spec.id).join("gamelist.xml")))
+        .unwrap_or_default();
+    if gamelist.is_empty() {
+        gamelist = read_gamelist(&roms.join(&spec.id).join("gamelist.xml"));
+    }
+
     let dir = roms.join(&spec.id);
     let exts: HashSet<String> = spec.extensions.iter().map(|e| e.to_lowercase()).collect();
 
@@ -109,6 +180,7 @@ fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
     let shots = media_index(&mdir.join("screenshots"));
     let marquees = media_index(&mdir.join("marquees"));
     let titles = media_index(&mdir.join("titlescreens"));
+    let videos = index_with(&mdir.join("videos"), VIDEO_EXT);
 
     let mut games = Vec::new();
     for name in files {
@@ -126,8 +198,10 @@ fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
             screenshot: shots.get(&stem).cloned(),
             marquee: marquees.get(&stem).cloned(),
             titlescreen: titles.get(&stem).cloned(),
+            video: videos.get(&stem).cloned(),
         };
-        games.push(Game { path: path.to_string_lossy().into_owned(), stem, media });
+        let meta = gamelist.get(&name.to_lowercase()).cloned();
+        games.push(Game { path: path.to_string_lossy().into_owned(), stem, media, meta });
     }
     SystemGames { id: spec.id.clone(), games }
 }
@@ -170,5 +244,27 @@ mod tests {
         assert!(out[0].games[0].media.cover.is_some());
         assert!(out[0].games[1].media.cover.is_none());
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn le_gamelist_do_esde() {
+        let xml = r#"<?xml version="1.0"?>
+<gameList>
+  <game>
+    <path>./Breath of Fire II (USA).sfc</path>
+    <name>Breath of Fire II</name>
+    <desc>Ryu parte numa jornada.</desc>
+    <rating>0.8</rating>
+    <releasedate>19941202T000000</releasedate>
+    <developer>Capcom</developer>
+    <genre>RPG</genre>
+    <players>1</players>
+  </game>
+</gameList>"#;
+        let m = parse_gamelist(xml);
+        let g = &m["breath of fire ii (usa).sfc"];
+        assert_eq!(g.year.as_deref(), Some("1994"));
+        assert_eq!(g.developer.as_deref(), Some("Capcom"));
+        assert_eq!(g.rating, Some(0.8));
     }
 }

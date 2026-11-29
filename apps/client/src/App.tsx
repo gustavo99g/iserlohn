@@ -13,6 +13,9 @@ type Entry = api.Game & { system: string };
 type Shelf = { id: string; name: string; subtitle: string; def?: SystemDef; games: Entry[] };
 
 const RECENT = "recent";
+
+/** Nome do jogo: o do gamelist do ES-DE, se houver; senão, o nome do arquivo limpo. */
+const titleOf = (g: api.Game) => g.meta?.name ?? displayTitle(g.stem);
 const COLS = 5;
 
 export default function App() {
@@ -421,7 +424,7 @@ function Systems({
                     <span className="v">
                       {last ? (
                         <>
-                          {displayTitle(last.stem)} <span className="dim">· {store.formatWhen(plays[last.path].lastAt)}</span>
+                          {titleOf(last)} <span className="dim">· {store.formatWhen(plays[last.path].lastAt)}</span>
                         </>
                       ) : (
                         <span className="dim">Nenhum ainda</span>
@@ -487,6 +490,7 @@ function Games({
   const file = g.path.split("/").pop() ?? "";
   const ext = file.includes(".") ? file.split(".").pop()!.toUpperCase() : "";
   const soon = def?.launcher.kind === "soon";
+  const meta = g.meta ?? undefined;
 
   return (
     <div className="screen">
@@ -514,14 +518,24 @@ function Games({
 
       <div className="games-body">
         <aside className="panel" aria-label="Jogo selecionado">
-          <div className="snap">{shot ? <img src={api.fileUrl(shot)} alt={`Tela de ${displayTitle(g.stem)}`} /> : <span className="dim">Sem imagem</span>}</div>
+          <Snap game={g} shot={shot} />
 
           <div className="title-block">
-            {g.media.marquee ? <img className="marquee" src={api.fileUrl(g.media.marquee)} alt={displayTitle(g.stem)} /> : <h2>{displayTitle(g.stem)}</h2>}
-            <span className="amber-line">{[def?.short, ...tags].filter(Boolean).join(" · ")}</span>
+            {g.media.marquee ? <img className="marquee" src={api.fileUrl(g.media.marquee)} alt={titleOf(g)} /> : <h2>{titleOf(g)}</h2>}
+            <span className="amber-line">{[def?.short, meta?.year, meta?.genre, ...(meta ? [] : tags)].filter(Boolean).join(" · ")}</span>
           </div>
 
+          {meta?.desc && <p className="synopsis">{meta.desc}</p>}
+
           <div className="facts-grid">
+            <span>
+              <span className="k">Desenvolvedora</span>
+              <span className="v">{meta?.developer ?? meta?.publisher ?? "—"}</span>
+            </span>
+            <span>
+              <span className="k">Jogadores</span>
+              <span className="v">{meta?.players ?? "—"}</span>
+            </span>
             <span>
               <span className="k">Emulador</span>
               <span className={`v${soon ? " warn" : ""}`}>{def ? launcherLabel(def.launcher) : "?"}</span>
@@ -536,7 +550,7 @@ function Games({
             </span>
             <span>
               <span className="k">Arquivo</span>
-              <span className="v">{ext || "?"} · cartão SD</span>
+              <span className="v">{ext || "?"} · {tags.length ? tags.join(", ") : "cartão SD"}</span>
             </span>
           </div>
 
@@ -557,9 +571,9 @@ function Games({
               const on = i === index;
               const ratio = systemById(x.system)?.coverRatio ?? 1;
               return (
-                <button key={x.path} type="button" className={`tile${on ? " on" : ""}`} style={{ aspectRatio: String(ratio) }} onClick={() => onPick(i)} aria-label={displayTitle(x.stem)} aria-pressed={on}>
+                <button key={x.path} type="button" className={`tile${on ? " on" : ""}`} style={{ aspectRatio: String(ratio) }} onClick={() => onPick(i)} aria-label={titleOf(x)} aria-pressed={on}>
                   {on && <Corners />}
-                  {x.media.cover ? <img src={api.fileUrl(x.media.cover)} alt="" loading="lazy" /> : <span className="tile-name">{displayTitle(x.stem)}</span>}
+                  {x.media.cover ? <img src={api.fileUrl(x.media.cover)} alt="" loading="lazy" /> : <span className="tile-name">{titleOf(x)}</span>}
                 </button>
               );
             })}
@@ -577,6 +591,43 @@ function Games({
         </Hint>
         <Hint b="SELECT">Ferramentas</Hint>
       </footer>
+    </div>
+  );
+}
+
+/**
+ * Print do jogo. Parado 1 segundo no mesmo jogo, troca pelo vídeo de prévia do ES-DE (sem som).
+ */
+function Snap({ game, shot }: { game: api.Game; shot?: string }) {
+  const [playing, setPlaying] = useState(false);
+  const video = game.media.video;
+  useEffect(() => {
+    setPlaying(false);
+    if (!video) return;
+    const t = window.setTimeout(() => setPlaying(true), 1000);
+    return () => window.clearTimeout(t);
+  }, [game.path, video]);
+
+  return (
+    <div className="snap">
+      {playing && video ? (
+        <video key={video} src={api.fileUrl(video)} autoPlay muted loop playsInline onError={() => setPlaying(false)} />
+      ) : shot ? (
+        <img src={api.fileUrl(shot)} alt={`Tela de ${titleOf(game)}`} />
+      ) : (
+        <span className="dim">Sem imagem</span>
+      )}
+      <span className="snap-tags">
+        {video && !playing && (
+          <span>
+            <svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M6 4v16l14-8z" />
+            </svg>
+            Vídeo começa em 1 s
+          </span>
+        )}
+        <span className="push">{playing ? "Vídeo" : "Print do jogo"}</span>
+      </span>
     </div>
   );
 }
