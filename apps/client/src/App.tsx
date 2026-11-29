@@ -33,6 +33,7 @@ export default function App() {
 
   const [status, setStatus] = useState("");
   const [emulators, setEmulators] = useState<api.Emulator[]>([]);
+  const [installed, setInstalled] = useState<api.Emulator[]>([]);
   const [lastExit, setLastExit] = useState<string>("");
   const [saves, setSaves] = useState<api.FoundSave[]>([]);
 
@@ -156,6 +157,33 @@ export default function App() {
               </li>
             ))}
           </ul>
+          <button
+            onClick={() =>
+              run("Apps", async () => {
+                const list = await api.listInstalledApps();
+                setInstalled(list);
+                return `${list.length} app(s) instalado(s)`;
+              })
+            }
+          >
+            Listar todos os apps
+          </button>
+          {installed.length > 0 && (
+            <>
+              <button
+                onClick={() =>
+                  run("Copiar", async () => {
+                    const text = installed.map((a) => `${a.name}\t${a.packageName}`).join("\n");
+                    await navigator.clipboard.writeText(text);
+                    return "lista copiada, cole na conversa";
+                  })
+                }
+              >
+                Copiar lista
+              </button>
+              <pre>{installed.map((a) => `${a.name}  ${a.packageName}`).join("\n")}</pre>
+            </>
+          )}
         </section>
       )}
 

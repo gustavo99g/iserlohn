@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -165,6 +166,35 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
             } catch (e: PackageManager.NameNotFoundException) {
                 // não instalado
             }
+        }
+        val ret = JSObject()
+        ret.put("emulators", list)
+        invoke.resolve(ret)
+    }
+
+    // Todos os apps com ícone na gaveta que não vêm de fábrica, em ordem alfabética.
+    @Command
+    fun listInstalledApps(invoke: Invoke) {
+        val pm = activity.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        val apps = pm.queryIntentActivities(launcher, 0)
+            .map { it.activityInfo.applicationInfo }
+            .filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 }
+            .distinctBy { it.packageName }
+            .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
+        val list = JSArray()
+        for (app in apps) {
+            val item = JSObject()
+            item.put("packageName", app.packageName)
+            item.put("name", pm.getApplicationLabel(app).toString())
+            val version = try {
+                pm.getPackageInfo(app.packageName, 0).versionName ?: ""
+            } catch (e: PackageManager.NameNotFoundException) {
+                ""
+            }
+            item.put("version", version)
+            list.put(item)
         }
         val ret = JSObject()
         ret.put("emulators", list)

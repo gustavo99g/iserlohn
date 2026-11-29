@@ -31,6 +31,10 @@ impl<R: Runtime> Iserlohn<R> {
         Ok(self.0.run_mobile_plugin("storageAccess", payload)?)
     }
 
+    pub fn list_installed_apps(&self) -> crate::Result<EmulatorList> {
+        Ok(self.0.run_mobile_plugin("listInstalledApps", ())?)
+    }
+
     /// Um toque curto do motor de vibração, para a navegação por foco.
     pub fn haptic_tick(&self) -> crate::Result<Haptic> {
         Ok(self.0.run_mobile_plugin("hapticTick", ())?)

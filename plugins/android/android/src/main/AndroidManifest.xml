@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Toque curto ao navegar entre botões. Permissão normal: o Android concede na instalação. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Ver todos os apps instalados, para achar emuladores que ainda não estão na lista. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <!-- Android 11+: sem isto, o PackageManager não enxerga os emuladores instalados. -->
     <queries>

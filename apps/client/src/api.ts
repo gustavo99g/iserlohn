@@ -46,6 +46,8 @@ export const launchRetroArch = (packageName: string, romPath: string, core: stri
   });
 export const listEmulators = () =>
   invoke<{ emulators: Emulator[] }>("plugin:iserlohn|list_emulators").then((r) => r.emulators);
+export const listInstalledApps = () =>
+  invoke<{ emulators: Emulator[] }>("plugin:iserlohn|list_installed_apps").then((r) => r.emulators);
 export const storageAccess = (request: boolean) =>
   invoke<{ granted: boolean }>("plugin:iserlohn|storage_access", { payload: { request } }).then(
     (r) => r.granted,

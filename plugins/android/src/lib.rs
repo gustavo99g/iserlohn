@@ -39,6 +39,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::list_emulators,
             commands::storage_access,
             commands::haptic_tick,
+            commands::list_installed_apps,
         ])
         .setup(|app, api| {
             #[cfg(mobile)]

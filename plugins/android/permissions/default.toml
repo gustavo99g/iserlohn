@@ -5,6 +5,7 @@ permissions = [
     "allow-list-emulators",
     "allow-storage-access",
     "allow-haptic-tick",
+    "allow-list-installed-apps",
     "allow-register-listener",
     "allow-remove-listener",
 ]

@@ -27,6 +27,10 @@ impl<R: Runtime> Iserlohn<R> {
         Ok(StorageAccess { granted: true })
     }
 
+    pub fn list_installed_apps(&self) -> crate::Result<EmulatorList> {
+        Ok(EmulatorList::default())
+    }
+
     /// No desktop não há motor de vibração: responde sem vibrar.
     pub fn haptic_tick(&self) -> crate::Result<Haptic> {
         Ok(Haptic { vibrated: false })

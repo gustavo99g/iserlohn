@@ -24,6 +24,12 @@ pub(crate) async fn storage_access<R: Runtime>(
     app.iserlohn().storage_access(payload)
 }
 
+/// Todos os apps instalados pelo usuário (para descobrir o nome do pacote de um emulador).
+#[command]
+pub(crate) async fn list_installed_apps<R: Runtime>(app: AppHandle<R>) -> Result<EmulatorList> {
+    app.iserlohn().list_installed_apps()
+}
+
 #[command]
 pub(crate) async fn haptic_tick<R: Runtime>(app: AppHandle<R>) -> Result<Haptic> {
     app.iserlohn().haptic_tick()

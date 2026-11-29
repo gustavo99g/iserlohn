@@ -4,6 +4,7 @@ const COMMANDS: &[&str] = &[
     "list_emulators",
     "storage_access",
     "haptic_tick",
+    "list_installed_apps",
     // Necessários para o JavaScript ouvir os eventos do Kotlin (addPluginListener).
     "register_listener",
     "remove_listener",
