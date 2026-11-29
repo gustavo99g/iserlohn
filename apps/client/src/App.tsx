@@ -7,12 +7,13 @@ import { Action, useInput } from "./useInput";
 import "./App.css";
 import "./Library.css";
 
+
 /** Um jogo já com o sistema, para a lista "Jogados recentemente" misturar consoles. */
 type Entry = api.Game & { system: string };
 type Shelf = { id: string; name: string; subtitle: string; def?: SystemDef; games: Entry[] };
 
 const RECENT = "recent";
-const COLS = 6;
+const COLS = 5;
 
 export default function App() {
   const [debug, setDebug] = useState(false);
@@ -206,38 +207,53 @@ export default function App() {
     );
   }
 
+  const toSystems = () => setNav({ ...nav, screen: "systems" });
   return (
-    <div className="lib">
+    <Stage>
       {nav.screen === "systems" ? (
-        <Systems shelves={shelves} index={shelfIndex} plays={plays} onOpen={(i) => setNav({ screen: "games", system: shelves[i].id, game: 0 })} />
+        <Systems
+          shelves={shelves}
+          index={shelfIndex}
+          plays={plays}
+          onPick={(i) => (i === shelfIndex ? setNav({ screen: "games", system: shelves[i].id, game: 0 }) : setNav({ ...nav, system: shelves[i].id, game: 0 }))}
+          onMove={moveShelf}
+        />
       ) : (
-        <Games shelf={shelf} index={gameIndex} plays={plays} onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))} />
+        <Games
+          shelf={shelf}
+          shelfPos={shelfIndex}
+          shelfCount={shelves.length}
+          index={gameIndex}
+          plays={plays}
+          onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))}
+          onPlay={() => game && play(game)}
+          onBack={toSystems}
+          onMove={(d) => moveShelf(d, "games")}
+        />
       )}
-      <footer className="hints">
-        {nav.screen === "systems" ? (
-          <>
-            <Hint b="◀ ▶">Sistema</Hint>
-            <Hint b="A">Abrir</Hint>
-          </>
-        ) : (
-          <>
-            <Hint b="A">Jogar</Hint>
-            <Hint b="B">Sistemas</Hint>
-            <Hint b="L1 R1">Trocar sistema</Hint>
-          </>
-        )}
-        <Hint b="Select">Ferramentas</Hint>
-      </footer>
       {toast && <div className="toast">{toast}</div>}
-    </div>
+    </Stage>
   );
 }
 
-function Hint({ b, children }: { b: string; children: React.ReactNode }) {
+/**
+ * As telas são desenhadas em 1280x720, como no protótipo, e escaladas para a tela do aparelho.
+ * No Odin 3 (1920x1080 com densidade 2) a WebView tem 960x540, e tudo fica proporcional.
+ */
+function Stage({ children }: { children: React.ReactNode }) {
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const fit = () => setScale(Math.min(window.innerWidth / 1280, window.innerHeight / 720));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
   return (
-    <span className="hint">
-      <kbd>{b}</kbd> {children}
-    </span>
+    <div className="stage-wrap">
+      <div className="stage" style={{ transform: `scale(${scale})` }}>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -268,70 +284,195 @@ function FolderForm({ folders, onSave }: { folders: store.Folders; onSave: (f: s
   );
 }
 
+/** O símbolo do Iserlohn: esfera com o equador e um ponto âmbar no centro. */
+function Logo({ size = 28 }: { size?: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#c8e0f4" strokeWidth="1.8">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18" />
+      <path d="M6.5 12a5.5 5.5 0 0 1 11 0" />
+      <circle cx="12" cy="12" r="1.7" fill="#e8a840" stroke="none" />
+    </svg>
+  );
+}
+
+const Corners = () => <span className="isl-corners" aria-hidden="true" />;
+
+function Hint({ b, round, primary, children }: { b: string; round?: boolean; primary?: boolean; children: React.ReactNode }) {
+  return (
+    <span className="hint">
+      <span className={`key${round ? " round" : ""}${primary ? " primary" : ""}`}>{b}</span>
+      {children}
+    </span>
+  );
+}
+
+const Chevron = ({ dir }: { dir: "left" | "right" }) => (
+  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d={dir === "left" ? "M15 18l-6-6 6-6" : "M9 18l6-6-6-6"} />
+  </svg>
+);
+
 /** Fundo do sistema: o fanart do último jogado, ou o primeiro jogo que tiver fanart. */
 function backdropOf(games: Entry[], plays: Record<string, store.PlayRecord>) {
-  const played = [...games].filter((g) => plays[g.path]).sort((a, b) => plays[b.path].lastAt - plays[a.path].lastAt);
+  const played = games.filter((g) => plays[g.path]).sort((a, b) => plays[b.path].lastAt - plays[a.path].lastAt);
   const pick = [...played, ...games].find((g) => g.media.fanart || g.media.screenshot);
   return pick?.media.fanart ?? pick?.media.screenshot;
 }
 
-function Backdrop({ src }: { src?: string }) {
-  return <div className="backdrop" style={src ? { backgroundImage: `url("${api.fileUrl(src)}")` } : undefined} />;
+function ConsoleArt({ shelf, size }: { shelf: Shelf; size: "big" | "small" }) {
+  if (shelf.def?.art) return <img className={`console-art ${size}`} src={`/consoles/${shelf.def.id}.svg`} alt="" />;
+  if (shelf.id === RECENT) {
+    return (
+      <svg className={`console-art ${size}`} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="#c8e0f4" strokeWidth="1.4" strokeLinecap="round">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5V12l3 2" />
+      </svg>
+    );
+  }
+  return <span className={`console-mark ${size}`}>{shelf.def?.short ?? shelf.name}</span>;
 }
 
-function Systems({ shelves, index, plays, onOpen }: { shelves: Shelf[]; index: number; plays: Record<string, store.PlayRecord>; onOpen: (i: number) => void }) {
+function Systems({
+  shelves,
+  index,
+  plays,
+  onPick,
+  onMove,
+}: {
+  shelves: Shelf[];
+  index: number;
+  plays: Record<string, store.PlayRecord>;
+  onPick: (i: number) => void;
+  onMove: (d: number) => void;
+}) {
   const s = shelves[index];
-  const rowRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    rowRef.current?.children[index]?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
-  }, [index]);
-
+  const n = shelves.length;
+  // Até 2 de cada lado, sem repetir sistema quando há poucos.
+  const offsets = n >= 5 ? [-2, -1, 0, 1, 2] : n === 4 ? [-1, 0, 1, 2] : n === 3 ? [-1, 0, 1] : n === 2 ? [0, 1] : [0];
   const total = s.games.reduce((ms, g) => ms + (plays[g.path]?.totalMs ?? 0), 0);
-  const last = s.games
-    .filter((g) => plays[g.path])
-    .sort((a, b) => plays[b.path].lastAt - plays[a.path].lastAt)[0];
+  const last = s.games.filter((g) => plays[g.path]).sort((a, b) => plays[b.path].lastAt - plays[a.path].lastAt)[0];
+  const bg = backdropOf(s.games, plays);
 
   return (
-    <>
-      <Backdrop src={backdropOf(s.games, plays)} />
-      <section className="sys-info">
-        <span className="eyebrow">{s.subtitle}</span>
-        <h1 className="sys-name">{s.name}</h1>
-        <dl className="stats">
-          <div>
-            <dt>Jogos</dt>
-            <dd className="num">{s.games.length}</dd>
-          </div>
-          <div>
-            <dt>Tempo jogado</dt>
-            <dd className="num">{total ? store.formatPlaytime(total) : "—"}</dd>
-          </div>
-          {s.def && (
-            <div>
-              <dt>Emulador</dt>
-              <dd>{launcherLabel(s.def.launcher)}</dd>
-            </div>
-          )}
-        </dl>
-        {last && (
-          <p className="muted">
-            Último jogado: <strong>{displayTitle(last.stem)}</strong>, {store.formatWhen(plays[last.path].lastAt)}
-          </p>
-        )}
-      </section>
-      <div className="sys-row" ref={rowRef}>
-        {shelves.map((sh, i) => (
-          <button key={sh.id} className={`sys-tile${i === index ? " focus" : ""}`} onClick={() => onOpen(i)}>
-            <span className="sys-tile-name">{sh.id === RECENT ? "Recentes" : sh.name}</span>
-            <span className="num">{sh.games.length}</span>
-          </button>
-        ))}
+    <div className="screen">
+      {bg && <img className="bg" src={api.fileUrl(bg)} alt="" aria-hidden="true" />}
+      <div className="shade shade-systems" aria-hidden="true" />
+
+      <header className="topbar">
+        <span className="brand">
+          <Logo />
+          Iserlohn
+        </span>
+        <nav className="tabs" aria-label="Seções">
+          <span className="tab on">Biblioteca</span>
+        </nav>
+      </header>
+
+      <div className="flex1" />
+
+      <div className="carousel-nav">
+        <span className="pos">
+          {index + 1} de {n}
+        </span>
+        <button type="button" className="sq" onClick={() => onMove(-1)} aria-label="Sistema anterior">
+          <Chevron dir="left" />
+        </button>
+        <button type="button" className="sq" onClick={() => onMove(1)} aria-label="Próximo sistema">
+          <Chevron dir="right" />
+        </button>
       </div>
-    </>
+
+      <section className="carousel" aria-label="Sistemas">
+        {offsets.map((off) => {
+          const i = (index + off + n) % n;
+          const c = shelves[i];
+          if (off !== 0) {
+            return (
+              <button key={c.id + off} type="button" className="side-card" style={{ opacity: Math.abs(off) === 2 ? 0.5 : 0.85 }} onClick={() => onPick(i)} aria-label={c.name}>
+                <span className="side-art">
+                  <ConsoleArt shelf={c} size="small" />
+                </span>
+                <span className="side-name">{c.id === RECENT ? "Recentes" : c.def?.short ?? c.name}</span>
+              </button>
+            );
+          }
+          return (
+            <span key={c.id} className="center-wrap">
+              <button type="button" className="center-card" onClick={() => onPick(i)} aria-label={`Abrir ${c.name}`}>
+                <Corners />
+                <span className="center-art">
+                  <ConsoleArt shelf={c} size="big" />
+                </span>
+                <span className="center-body">
+                  <span className="maker">{c.subtitle}</span>
+                  <span className="center-name">{c.name}</span>
+                  <span className="desc">{c.def?.desc ?? "Os últimos jogos que você abriu, de todos os sistemas."}</span>
+                  <span className="counts">
+                    <span>
+                      <b>{c.games.length}</b> jogos
+                    </span>
+                    <span>
+                      <b>{total ? store.formatPlaytime(total) : "0 h"}</b> jogadas
+                    </span>
+                  </span>
+                  <span className="facts">
+                    <span className="k">Último jogado</span>
+                    <span className="v">
+                      {last ? (
+                        <>
+                          {displayTitle(last.stem)} <span className="dim">· {store.formatWhen(plays[last.path].lastAt)}</span>
+                        </>
+                      ) : (
+                        <span className="dim">Nenhum ainda</span>
+                      )}
+                    </span>
+                    {c.def && (
+                      <>
+                        <span className="k">Emulador</span>
+                        <span className={`v${c.def.launcher.kind === "soon" ? " warn" : ""}`}>{launcherLabel(c.def.launcher)}</span>
+                      </>
+                    )}
+                  </span>
+                </span>
+              </button>
+            </span>
+          );
+        })}
+      </section>
+
+      <footer className="hints">
+        <Hint b="◀ ▶">Navegar</Hint>
+        <Hint b="A" round primary>
+          Abrir
+        </Hint>
+        <Hint b="SELECT">Ferramentas</Hint>
+      </footer>
+    </div>
   );
 }
 
-function Games({ shelf, index, plays, onPick }: { shelf: Shelf; index: number; plays: Record<string, store.PlayRecord>; onPick: (i: number) => void }) {
+function Games({
+  shelf,
+  shelfPos,
+  shelfCount,
+  index,
+  plays,
+  onPick,
+  onPlay,
+  onBack,
+  onMove,
+}: {
+  shelf: Shelf;
+  shelfPos: number;
+  shelfCount: number;
+  index: number;
+  plays: Record<string, store.PlayRecord>;
+  onPick: (i: number) => void;
+  onPlay: () => void;
+  onBack: () => void;
+  onMove: (d: number) => void;
+}) {
   const g = shelf.games[index];
   const gridRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -342,62 +483,100 @@ function Games({ shelf, index, plays, onPick }: { shelf: Shelf; index: number; p
   const play = plays[g.path];
   const tags = tagsOf(g.stem);
   const shot = g.media.screenshot ?? g.media.titlescreen;
+  const bg = g.media.fanart ?? shot;
+  const file = g.path.split("/").pop() ?? "";
+  const ext = file.includes(".") ? file.split(".").pop()!.toUpperCase() : "";
+  const soon = def?.launcher.kind === "soon";
 
   return (
-    <>
-      <Backdrop src={g.media.fanart ?? shot} />
-      <aside className="game-panel">
-        <span className="eyebrow">{shelf.name}</span>
-        {shot ? <img className="shot" src={api.fileUrl(shot)} alt="" /> : <div className="shot empty" />}
-        {g.media.marquee ? (
-          <img className="marquee" src={api.fileUrl(g.media.marquee)} alt={displayTitle(g.stem)} />
-        ) : (
-          <h1 className="game-title">{displayTitle(g.stem)}</h1>
-        )}
-        {tags.length > 0 && (
-          <p className="tags">
-            {tags.map((t) => (
-              <span key={t}>{t}</span>
-            ))}
-          </p>
-        )}
-        <dl className="stats">
-          {shelf.id === RECENT && def && (
-            <div>
-              <dt>Sistema</dt>
-              <dd>{def.name}</dd>
-            </div>
-          )}
-          <div>
-            <dt>Tempo jogado</dt>
-            <dd className="num">{play ? store.formatPlaytime(play.totalMs) : "—"}</dd>
+    <div className="screen">
+      {bg && <img className="bg" src={api.fileUrl(bg)} alt="" aria-hidden="true" />}
+      <div className="shade shade-games" aria-hidden="true" />
+
+      <header className="topbar games-top">
+        <button type="button" className="sq solid" onClick={onBack} aria-label="Voltar para os sistemas">
+          <Chevron dir="left" />
+        </button>
+        <button type="button" className="shoulder" onClick={() => onMove(-1)} aria-label="Sistema anterior">
+          L1
+        </button>
+        <div className="sys-title">
+          <h1>{shelf.name}</h1>
+          <span className="dim">{shelf.games.length} jogos</span>
+        </div>
+        <button type="button" className="shoulder" onClick={() => onMove(1)} aria-label="Próximo sistema">
+          R1
+        </button>
+        <span className="dim right">
+          Sistema {shelfPos + 1} de {shelfCount} · jogo {index + 1} de {shelf.games.length}
+        </span>
+      </header>
+
+      <div className="games-body">
+        <aside className="panel" aria-label="Jogo selecionado">
+          <div className="snap">{shot ? <img src={api.fileUrl(shot)} alt={`Tela de ${displayTitle(g.stem)}`} /> : <span className="dim">Sem imagem</span>}</div>
+
+          <div className="title-block">
+            {g.media.marquee ? <img className="marquee" src={api.fileUrl(g.media.marquee)} alt={displayTitle(g.stem)} /> : <h2>{displayTitle(g.stem)}</h2>}
+            <span className="amber-line">{[def?.short, ...tags].filter(Boolean).join(" · ")}</span>
           </div>
-          <div>
-            <dt>Última vez</dt>
-            <dd>{play ? store.formatWhen(play.lastAt) : "nunca"}</dd>
+
+          <div className="facts-grid">
+            <span>
+              <span className="k">Emulador</span>
+              <span className={`v${soon ? " warn" : ""}`}>{def ? launcherLabel(def.launcher) : "?"}</span>
+            </span>
+            <span>
+              <span className="k">Tempo jogado</span>
+              <span className="v">{play ? store.formatPlaytime(play.totalMs) : "Nunca jogado"}</span>
+            </span>
+            <span>
+              <span className="k">Última vez</span>
+              <span className="v">{play ? store.formatWhen(play.lastAt) : "Nenhuma"}</span>
+            </span>
+            <span>
+              <span className="k">Arquivo</span>
+              <span className="v">{ext || "?"} · cartão SD</span>
+            </span>
           </div>
-          {def && (
-            <div>
-              <dt>Emulador</dt>
-              <dd>{launcherLabel(def.launcher)}</dd>
-            </div>
-          )}
-        </dl>
-      </aside>
-      <div className="grid" ref={gridRef} style={{ gridTemplateColumns: `repeat(${COLS}, 1fr)` }}>
-        {shelf.games.map((x, i) => {
-          const ratio = systemById(x.system)?.coverRatio ?? 1;
-          return (
-            <button key={x.path} className={`cover${i === index ? " focus" : ""}`} style={{ aspectRatio: String(ratio) }} onClick={() => onPick(i)}>
-              {x.media.cover ? (
-                <img src={api.fileUrl(x.media.cover)} alt={displayTitle(x.stem)} loading="lazy" />
-              ) : (
-                <span className="cover-name">{displayTitle(x.stem)}</span>
-              )}
+
+          <div className="actions">
+            <button type="button" className={`btn-play${soon ? " off" : ""}`} onClick={onPlay}>
+              {!soon && <Corners />}
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M7 4.5v15l12-7.5z" />
+              </svg>
+              {soon ? "Em breve" : "Jogar"}
             </button>
-          );
-        })}
+          </div>
+        </aside>
+
+        <section className="grid-wrap" aria-label="Jogos">
+          <div className="grid" ref={gridRef}>
+            {shelf.games.map((x, i) => {
+              const on = i === index;
+              const ratio = systemById(x.system)?.coverRatio ?? 1;
+              return (
+                <button key={x.path} type="button" className={`tile${on ? " on" : ""}`} style={{ aspectRatio: String(ratio) }} onClick={() => onPick(i)} aria-label={displayTitle(x.stem)} aria-pressed={on}>
+                  {on && <Corners />}
+                  {x.media.cover ? <img src={api.fileUrl(x.media.cover)} alt="" loading="lazy" /> : <span className="tile-name">{displayTitle(x.stem)}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
-    </>
+
+      <footer className="hints">
+        <Hint b="L1 R1">Trocar sistema</Hint>
+        <Hint b="A" round primary>
+          Jogar
+        </Hint>
+        <Hint b="B" round>
+          Sistemas
+        </Hint>
+        <Hint b="SELECT">Ferramentas</Hint>
+      </footer>
+    </div>
   );
 }
