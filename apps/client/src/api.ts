@@ -115,6 +115,9 @@ export const hapticTick = () =>
   invoke<{ vibrated: boolean }>("plugin:iserlohn|haptic_tick").then((r) => r.vibrated);
 
 // Eventos que o Kotlin dispara com trigger(...)
+/** O app saiu da frente (tela bloqueada, emulador aberto) ou voltou. */
+export const onAppState = (cb: (e: { active: boolean }) => void): Promise<PluginListener> =>
+  addPluginListener("iserlohn", "appState", cb);
 export const onGameExited = (cb: (e: GameExited) => void): Promise<PluginListener> =>
   addPluginListener("iserlohn", "gameExited", cb);
 export const onGamepadKey = (cb: (e: GamepadKey) => void): Promise<PluginListener> =>

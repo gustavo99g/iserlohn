@@ -62,6 +62,7 @@ export default function App() {
   const [menu, setMenu] = useState(false);
   const [saver, setSaver] = useState(false);
   const lastInput = useRef(Date.now());
+  const [active, setActive] = useState(!document.hidden);
   const [prefs, setPrefs] = useState(store.loadPrefs);
   const [nav, setNav] = useState(store.loadNav);
   const [viewer, setViewer] = useState<Viewer | null>(null);
@@ -126,6 +127,20 @@ export default function App() {
   useEffect(() => {
     if (access) scan();
   }, [access, scan]);
+
+  // App na frente ou não: o Android avisa ao bloquear a tela; o navegador, pelo visibilitychange.
+  useEffect(() => {
+    const onVis = () => setActive(!document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    const listener = api.isAndroid ? api.onAppState((e) => setActive(e.active)) : undefined;
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      listener?.then((l) => l.unregister()).catch(() => {});
+    };
+  }, []);
+  useEffect(() => {
+    if (!active) setSaver(false);
+  }, [active]);
 
   // 4) Volta do emulador: registra a sessão do jogo que estava rodando.
   useEffect(() => {
@@ -322,14 +337,14 @@ export default function App() {
     const touch = () => (lastInput.current = Date.now());
     window.addEventListener("pointerdown", touch);
     const t = window.setInterval(() => {
-      if (document.hidden || viewer || menu || settings || debug) return touch();
+      if (!active || viewer || menu || settings || debug) return touch();
       if (Date.now() - lastInput.current > prefs.screensaver * 60000) setSaver(true);
     }, 5000);
     return () => {
       window.clearInterval(t);
       window.removeEventListener("pointerdown", touch);
     };
-  }, [prefs.screensaver, viewer, menu, settings, debug]);
+  }, [prefs.screensaver, viewer, menu, settings, debug, active]);
 
   // Miniaturas de todos os sistemas, uma por vez, por trás: a primeira visita a um sistema já fica rápida.
   useEffect(() => {
@@ -500,7 +515,7 @@ export default function App() {
           hidden={hidden}
           filter={filters[shelf.id]}
           prefs={prefs}
-          paused={!!viewer}
+          paused={!!viewer || !active}
           onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))}
           onPlay={() => game && play(game)}
           onExtras={openExtras}
@@ -1040,23 +1055,16 @@ const VIDEO_DELAY = 2000;
  */
 function Snap({ game, withSound, paused }: { game: api.Game; withSound: boolean; paused: boolean }) {
   const [playing, setPlaying] = useState(false);
-  const [hidden, setHidden] = useState(document.hidden);
   const videoRef = useRef<HTMLVideoElement>(null);
   const video = game.media.video;
   const still = game.media.cover ?? game.media.screenshot ?? game.media.titlescreen;
 
   useEffect(() => {
-    const onVis = () => setHidden(document.hidden);
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, []);
-
-  useEffect(() => {
     setPlaying(false);
-    if (!video || hidden || paused) return;
+    if (!video || paused) return;
     const t = window.setTimeout(() => setPlaying(true), VIDEO_DELAY);
     return () => window.clearTimeout(t);
-  }, [game.path, video, hidden, paused]);
+  }, [game.path, video, paused]);
 
   useEffect(() => {
     const v = videoRef.current;

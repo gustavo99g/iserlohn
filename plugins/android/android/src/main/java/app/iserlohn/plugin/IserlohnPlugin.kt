@@ -221,6 +221,7 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
     // o usuário saiu do emulador: avisamos o JavaScript com o evento "gameExited".
     override fun onResume(activity: AppCompatActivity) {
         super.onResume(activity)
+        appState(true)
         val rom = prefs.getString(KEY_ROM, null) ?: return
         val startedAt = prefs.getLong(KEY_STARTED, 0L)
         prefs.edit().remove(KEY_ROM).remove(KEY_STARTED).apply()
@@ -232,6 +233,19 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         data.put("endedAt", endedAt)
         data.put("durationMs", endedAt - startedAt)
         trigger("gameExited", data)
+    }
+
+    // Tela bloqueada, outro app na frente ou emulador aberto. A WebView nem sempre avisa o
+    // JavaScript (o `visibilitychange` falha ao bloquear o console), então avisamos daqui.
+    override fun onPause(activity: AppCompatActivity) {
+        super.onPause(activity)
+        appState(false)
+    }
+
+    private fun appState(active: Boolean) {
+        val data = JSObject()
+        data.put("active", active)
+        trigger("appState", data)
     }
 
     @Command
