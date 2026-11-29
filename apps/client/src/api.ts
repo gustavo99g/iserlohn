@@ -1,5 +1,5 @@
 // Tipos e chamadas para o Rust. Os nomes batem com os structs do Rust (camelCase via serde).
-import { invoke, addPluginListener, PluginListener } from "@tauri-apps/api/core";
+import { invoke, addPluginListener, PluginListener, convertFileSrc } from "@tauri-apps/api/core";
 
 export type FoundSave = { path: string; size: number; modified_ms: number; sha1: string };
 export type SaveVersion = {
@@ -54,6 +54,21 @@ export type Volume = {
 };
 export type DirEntry = { name: string; isDir: boolean; size: number };
 export type SystemFolder = { system: string; path: string; count: number; sample: string[] };
+
+export type Media = {
+  cover?: string;
+  fanart?: string;
+  screenshot?: string;
+  marquee?: string;
+  titlescreen?: string;
+};
+export type Game = { path: string; stem: string; media: Media };
+export type SystemGames = { id: string; games: Game[] };
+export const scanLibrary = (romsDir: string, mediaDir: string, systems: { id: string; extensions: string[] }[]) =>
+  invoke<SystemGames[]>("scan_library", { romsDir, mediaDir, systems });
+
+/** Caminho no aparelho -> URL que a WebView consegue mostrar (protocolo asset do Tauri). */
+export const fileUrl = (path?: string) => (path ? convertFileSrc(path) : undefined);
 
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
 export const scanRoms = (root: string) => invoke<SystemFolder[]>("scan_roms", { root });

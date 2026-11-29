@@ -216,3 +216,16 @@ pub fn scan_roms(root: String) -> CmdResult<Vec<SystemFolder>> {
     out.sort_by(|a, b| a.system.cmp(&b.system));
     Ok(out)
 }
+
+/// Biblioteca do aparelho: os jogos de cada sistema com as mídias do ES-DE.
+#[tauri::command]
+pub async fn scan_library(
+    roms_dir: String,
+    media_dir: String,
+    systems: Vec<crate::library::SystemSpec>,
+) -> CmdResult<Vec<crate::library::SystemGames>> {
+    // Ler centenas de arquivos no SD trava a thread: roda fora das threads async.
+    tauri::async_runtime::spawn_blocking(move || crate::library::scan(&roms_dir, &media_dir, &systems))
+        .await
+        .map_err(|e| e.to_string())?
+}

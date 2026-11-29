@@ -1,0 +1,175 @@
+/* Biblioteca: tela cheia, pensada para o Odin 3 deitado (16:9) e para o controle. */
+html, body, #root { height: 100%; }
+
+.lib {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* Fundo: a arte do jogo, escurecida para o texto continuar legível. */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg) center / cover no-repeat;
+  transition: background-image 0.25s;
+}
+.backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(15, 22, 32, 0.96) 0%, rgba(15, 22, 32, 0.78) 45%, rgba(15, 22, 32, 0.55) 100%),
+    linear-gradient(0deg, rgba(15, 22, 32, 0.95) 0%, transparent 40%);
+}
+
+/* Marcas de canto no item em foco: a assinatura do Iserlohn. */
+.focus { position: relative; }
+.focus::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  pointer-events: none;
+  z-index: 2;
+  --c: var(--ice);
+  background:
+    linear-gradient(var(--c), var(--c)) top left / 14px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top left / 2px 14px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 14px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 2px 14px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 14px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 2px 14px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 14px 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 2px 14px no-repeat;
+}
+
+.stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 16px 0; }
+.stats dt { color: var(--amber); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.stats dd { margin: 2px 0 0; font-size: 16px; }
+.mono { font-family: var(--mono); font-size: 13px; word-break: break-all; }
+
+/* ---------- Carrossel de sistemas ---------- */
+.sys-info { grid-row: 1; grid-column: 1; align-self: center; max-width: 620px; padding: 0 40px; background: none; border: 0; margin: 0; }
+.sys-name { font-size: 56px; margin: 6px 0 0; }
+.sys-row {
+  grid-row: 1;
+  grid-column: 1;
+  min-width: 0;
+  align-self: end;
+  display: flex;
+  gap: 14px;
+  padding: 18px 40px 22px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sys-row::-webkit-scrollbar { display: none; }
+.sys-tile {
+  flex: 0 0 168px;
+  height: 92px;
+  margin: 0;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  background: rgba(36, 54, 71, 0.82);
+  text-align: left;
+  font: 700 17px/1.1 var(--title);
+}
+.sys-tile .num { color: var(--muted); font-size: 13px; font-weight: 400; }
+.sys-tile.focus { background: var(--ice); color: var(--on-ice); }
+.sys-tile.focus .num { color: var(--on-ice); }
+
+/* ---------- Jogos do sistema ---------- */
+.lib:has(.grid) { grid-template-columns: minmax(260px, 36%) 1fr; }
+.game-panel {
+  grid-row: 1;
+  grid-column: 1;
+  padding: 22px 8px 0 28px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.shot { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; margin-top: 10px; background: var(--surface); border: 1px solid var(--raised); }
+.shot.empty { display: block; }
+.marquee { max-width: 100%; max-height: 72px; object-fit: contain; object-position: left; margin-top: 14px; }
+.game-title { font-size: 28px; margin: 14px 0 0; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.tags span { font: 12px var(--mono); padding: 2px 6px; border: 1px solid var(--raised); color: var(--muted); }
+
+.grid {
+  grid-row: 1;
+  grid-column: 2;
+  display: grid;
+  align-items: end;
+  align-content: start;
+  gap: 18px 14px;
+  padding: 22px 28px 22px 18px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.grid::-webkit-scrollbar { display: none; }
+.cover {
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  overflow: visible;
+}
+.cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cover-name {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  font: 600 13px/1.15 var(--title);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  text-align: left;
+  border: 1px solid var(--raised);
+}
+.cover.focus { transform: scale(1.06); transition: transform 0.1s; z-index: 1; }
+
+/* ---------- Barra de botões e avisos ---------- */
+.hints {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 22px;
+  justify-content: flex-end;
+  padding: 10px 28px;
+  background: rgba(15, 22, 32, 0.92);
+  border-top: 1px solid var(--raised);
+  font-size: 14px;
+  color: var(--muted);
+}
+.hint kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 6px;
+  margin-right: 4px;
+  background: var(--raised);
+  color: var(--text);
+  font: 700 12px var(--mono);
+  text-align: center;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  max-width: 80vw;
+  padding: 12px 18px;
+  background: var(--raised);
+  border-left: 3px solid var(--amber);
+  font-size: 15px;
+}
+
+.message { max-width: 640px; padding-top: 48px; }
+.message button { display: block; }
