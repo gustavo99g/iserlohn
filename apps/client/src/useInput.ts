@@ -49,6 +49,14 @@ export function useInput(handler: (a: Action) => void) {
     window.addEventListener("keydown", onKey);
 
     const held: Record<number, number> = {}; // botão -> próximo instante de repetição
+    // Botões que já estavam apertados quando esta tela abriu (por exemplo, o Start que abriu as
+    // configurações) só contam depois de soltos. Sem isso, a tela nova lê o mesmo aperto e fecha.
+    for (const pad of navigator.getGamepads?.() ?? []) {
+      if (!pad) continue;
+      for (const i of Object.keys(PAD)) {
+        if (pad.buttons[Number(i)]?.pressed) held[pad.index * 100 + Number(i)] = Infinity;
+      }
+    }
     let frame = 0;
     const tick = () => {
       const now = performance.now();
