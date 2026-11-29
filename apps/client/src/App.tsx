@@ -822,7 +822,7 @@ export default function App() {
       </Message>
     );
   }
-  if (!library && store.romsDirsOf(folders).length) {
+  if ((!library && store.romsDirsOf(folders).length) || (setup && access === null)) {
     return (
       <Stage>
         <Splash status={access === null ? "Conferindo o acesso aos arquivos…" : "Lendo a biblioteca…"} device={prefs.deviceName || "Odin 3"} />
