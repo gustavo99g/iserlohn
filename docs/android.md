@@ -118,10 +118,16 @@ Vale PDF e imagem (PNG, JPG, WebP). O nome do arquivo vira o título no app.
 | Y | | Favorito | |
 | L1 R1 | Trocar sistema | Trocar sistema | 10 páginas |
 | L2 R2 | | Letra anterior ou seguinte | |
-| Select | | Ordem (A a Z, mais jogados, por último) | |
+| Select | | Opções: ordem, filtro de gênero e década, esconder o jogo | |
 | Start | Configurações | Configurações | |
+
+## Jogos de vários discos
+
+Discos soltos com `(Disc N)`, `(Disco N)`, `(Disk N)` ou `(CD N)` no nome viram um jogo só, que abre sempre no disco 1.
+A troca de disco é feita no emulador. Com um `.m3u`, vale o `.m3u` (os discos citados nele somem da lista).
 
 ## Cache
 
 - A última leitura da biblioteca fica guardada: o app abre com ela e lê o cartão de novo por trás.
-- As miniaturas das capas ficam no cache do app (`thumbs/`). Trocar uma capa gera outra miniatura.
+- As miniaturas das capas ficam no cache do app (`thumbs/`). Depois de ler a biblioteca, o app prepara as de todos os sistemas por trás, uma por vez. Trocar uma capa gera outra miniatura.
+- Jogos escondidos, favoritos e tempo de jogo ficam no armazenamento da WebView (somem se os dados do app forem apagados).

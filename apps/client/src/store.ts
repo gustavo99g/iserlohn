@@ -36,9 +36,10 @@ export function recordSession(path: string, system: string, durationMs: number, 
 }
 
 /** O jogo que acabou de ser aberto, para saber de qual sistema era quando o emulador fechar. */
-export const setRunning = (path: string, system: string) => write("lib:running", { path, system });
+/** `path` é o arquivo aberto (o disco); `game` é o caminho do jogo, onde o tempo fica guardado. */
+export const setRunning = (path: string, system: string, game = path) => write("lib:running", { path, system, game });
 export const takeRunning = () => {
-  const r = read<{ path: string; system: string } | null>("lib:running", null);
+  const r = read<{ path: string; system: string; game?: string } | null>("lib:running", null);
   write("lib:running", null);
   return r;
 };
@@ -66,6 +67,10 @@ export const formatWhen = (at: number) => {
 export const loadFavs = () => new Set(read<string[]>("lib:favs", []));
 export const saveFavs = (favs: Set<string>) => write("lib:favs", [...favs]);
 
+/** Jogos escondidos da lista (por caminho da ROM). Nada é apagado do cartão. */
+export const loadHidden = () => new Set(read<string[]>("lib:hidden", []));
+export const saveHidden = (h: Set<string>) => write("lib:hidden", [...h]);
+
 export type Sort = "az" | "played" | "recent";
 export const SORT_LABEL: Record<Sort, string> = { az: "A a Z", played: "Mais jogados", recent: "Jogados por último" };
 
@@ -76,8 +81,11 @@ export type Prefs = {
   sort: Sort;
   /** Core do RetroArch escolhido por sistema, quando difere do padrão. */
   cores: Record<string, string>;
+  /** Minutos parado até a proteção de tela (0 desliga). */
+  screensaver: number;
+  showHidden: boolean;
 };
-const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {} };
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, screensaver: 3, showHidden: false };
 export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
 export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 

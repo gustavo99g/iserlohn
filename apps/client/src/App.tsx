@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
 import { Debug } from "./Debug";
 import { Extras, Viewer } from "./Extras";
+import { Menu, MenuRow, cycle } from "./Menu";
 import { Settings } from "./Settings";
 import { SYSTEMS, SystemDef, displayTitle, launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
 import { Sound, playSound } from "./sound";
@@ -12,7 +13,9 @@ import "./Library.css";
 
 /** Um jogo já com o sistema, para a prateleira de favoritos misturar consoles. */
 type Entry = api.Game & { system: string };
-type Shelf = { id: string; name: string; subtitle: string; def?: SystemDef; games: Entry[] };
+/** `all`: os jogos sem filtro (para montar as opções de gênero e década); `games`: os que aparecem. */
+type Shelf = { id: string; name: string; subtitle: string; def?: SystemDef; games: Entry[]; all: Entry[] };
+type Filter = { genre?: string; decade?: string };
 
 const FAVS = "favorites";
 const COLS = 5;
@@ -22,6 +25,13 @@ const PANEL_W = 640;
 
 /** Nome do jogo: o do gamelist do ES-DE, se houver; senão, o nome do arquivo limpo. */
 const titleOf = (g: api.Game) => g.meta?.name ?? displayTitle(g.stem);
+
+/** Gênero principal ("Role Playing Game / Action" -> "Role Playing Game"). */
+const genreOf = (g: api.Game) => g.meta?.genre?.split(/[/,]/)[0].trim() || undefined;
+/** "1995" -> "1990" (anos 90). */
+const decadeOf = (g: api.Game) => (g.meta?.year && /^\d{4}/.test(g.meta.year) ? `${g.meta.year.slice(0, 3)}0` : undefined);
+const passes = (g: api.Game, f?: Filter) => !f || ((!f.genre || genreOf(g) === f.genre) && (!f.decade || decadeOf(g) === f.decade));
+const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, "pt-BR"));
 
 /** Letra para o pulo por letra: sem acento, números viram "#". */
 const letterOf = (g: api.Game) => {
@@ -47,6 +57,11 @@ export default function App() {
   const [letter, setLetter] = useState("");
   const [plays, setPlays] = useState(store.loadPlays);
   const [favs, setFavs] = useState(store.loadFavs);
+  const [hidden, setHidden] = useState(store.loadHidden);
+  const [filters, setFilters] = useState<Record<string, Filter>>({});
+  const [menu, setMenu] = useState(false);
+  const [saver, setSaver] = useState(false);
+  const lastInput = useRef(Date.now());
   const [prefs, setPrefs] = useState(store.loadPrefs);
   const [nav, setNav] = useState(store.loadNav);
   const [viewer, setViewer] = useState<Viewer | null>(null);
@@ -118,7 +133,7 @@ export default function App() {
     const listener = api.onGameExited((e) => {
       const running = store.takeRunning();
       if (!running || running.path !== e.romPath) return;
-      setPlays(store.recordSession(running.path, running.system, e.durationMs, e.endedAt));
+      setPlays(store.recordSession(running.game ?? running.path, running.system, e.durationMs, e.endedAt));
     });
     return () => {
       listener.then((l) => l.unregister()).catch(() => {});
@@ -135,16 +150,21 @@ export default function App() {
     };
     const list: Shelf[] = [];
     const favorites: Entry[] = [];
+    const make = (id: string, name: string, subtitle: string, all: Entry[], def?: SystemDef): Shelf => {
+      const sorted = order(all);
+      return { id, name, subtitle, def, all: sorted, games: sorted.filter((g) => passes(g, filters[id])) };
+    };
     for (const sg of library) {
       const def = systemById(sg.id);
-      if (!def || sg.games.length === 0) continue;
-      const games = sg.games.map((g) => ({ ...g, system: sg.id }));
+      if (!def) continue;
+      const games = sg.games.map((g) => ({ ...g, system: sg.id })).filter((g) => prefs.showHidden || !hidden.has(g.path));
+      if (games.length === 0) continue;
       favorites.push(...games.filter((g) => favs.has(g.path)));
-      list.push({ id: def.id, name: def.name, subtitle: `${def.maker} · ${def.year}`, def, games: order(games) });
+      list.push(make(def.id, def.name, `${def.maker} · ${def.year}`, games, def));
     }
-    if (favorites.length) list.unshift({ id: FAVS, name: "Favoritos", subtitle: "Os jogos que você marcou", games: order(favorites) });
+    if (favorites.length) list.unshift(make(FAVS, "Favoritos", "Os jogos que você marcou", favorites));
     return list;
-  }, [library, plays, favs, prefs.sort]);
+  }, [library, plays, favs, hidden, filters, prefs.sort, prefs.showHidden]);
 
   const shelfIndex = Math.max(0, shelves.findIndex((s) => s.id === nav.system));
   const shelf = shelves[shelfIndex];
@@ -207,7 +227,9 @@ export default function App() {
     flash(on ? `${titleOf(g)} entrou nos favoritos` : `${titleOf(g)} saiu dos favoritos`);
   };
 
-  const play = async (g: Entry) => {
+  /** Jogo de vários discos abre sempre no disco 1 (`path`); a troca de disco fica no emulador. */
+  const play = (g: Entry) => launch(g, g.path);
+  const launch = async (g: Entry, rom: string) => {
     const def = systemById(g.system);
     if (!def) return;
     const l = launcherFor(def, prefs.cores);
@@ -215,15 +237,15 @@ export default function App() {
     sound("ok");
     try {
       if (l.kind === "retroarch") {
-        store.setRunning(g.path, g.system);
-        await api.launchRetroArch("com.retroarch.aarch64", g.path, l.core);
+        store.setRunning(rom, g.system, g.path);
+        await api.launchRetroArch("com.retroarch.aarch64", rom, l.core);
       } else if (l.kind === "duckstation") {
-        store.setRunning(g.path, g.system);
+        store.setRunning(rom, g.system, g.path);
         await api.launchIntent({
           packageName: "com.github.stenzek.duckstation",
           activity: ".EmulationActivity",
-          extras: { bootPath: g.path },
-          romPath: g.path,
+          extras: { bootPath: rom },
+          romPath: rom,
         });
       } else {
         flash(`${def.name} abre pelo ${l.emulator} a partir da 0.4. Por enquanto, use o ES-DE.`);
@@ -234,6 +256,103 @@ export default function App() {
     }
   };
 
+  const toggleHidden = (g: Entry) => {
+    const next = new Set(hidden);
+    const hide = !next.has(g.path);
+    if (hide) next.add(g.path);
+    else next.delete(g.path);
+    store.saveHidden(next);
+    setHidden(next);
+    flash(hide ? `${titleOf(g)} foi escondido. Para ver de novo: Configurações, Mostrar jogos escondidos.` : `${titleOf(g)} voltou para a lista`);
+  };
+
+  /** Opções da lista de jogos (Select): ordem, filtros e esconder o jogo. */
+  const menuRows = (): MenuRow[] => {
+    if (!shelf) return [];
+    const f = filters[shelf.id] ?? {};
+    const setF = (next: Filter) => {
+      setFilters({ ...filters, [shelf.id]: next });
+      setNav({ ...nav, game: 0 });
+    };
+    const genres = uniq(shelf.all.map(genreOf));
+    // Décadas que existem dentro do gênero escolhido, para o filtro nunca deixar a lista vazia.
+    const decades = uniq(shelf.all.filter((g) => passes(g, { genre: f.genre })).map(decadeOf));
+    const sorts: store.Sort[] = ["az", "played", "recent"];
+    const rows: MenuRow[] = [
+      {
+        label: "Ordem",
+        value: store.SORT_LABEL[prefs.sort],
+        change: (d) => {
+          setPrefs({ ...prefs, sort: cycle(sorts, prefs.sort, d) });
+          setNav({ ...nav, game: 0 });
+        },
+      },
+    ];
+    if (genres.length)
+      rows.push({
+        label: "Gênero",
+        value: f.genre ?? "Todos",
+        change: (d) => {
+          const genre = cycle<string | undefined>([undefined, ...genres], f.genre, d);
+          const ok = shelf.all.some((g) => passes(g, { genre, decade: f.decade }));
+          setF({ genre, decade: ok ? f.decade : undefined });
+        },
+      });
+    if (decades.length)
+      rows.push({
+        label: "Década",
+        value: f.decade ? `anos ${f.decade.slice(2)}` : "Todas",
+        change: (d) => setF({ ...f, decade: cycle<string | undefined>([undefined, ...decades], f.decade, d) }),
+      });
+    if (f.genre || f.decade) rows.push({ label: "Tirar os filtros", act: () => setF({}) });
+    if (game)
+      rows.push({
+        label: hidden.has(game.path) ? "Mostrar este jogo de novo" : "Esconder este jogo",
+        act: () => {
+          toggleHidden(game);
+          setMenu(false);
+        },
+      });
+    return rows;
+  };
+
+  // Proteção de tela: parado o tempo escolhido, com o app na frente e nada aberto por cima.
+  useEffect(() => {
+    if (!prefs.screensaver) return;
+    const touch = () => (lastInput.current = Date.now());
+    window.addEventListener("pointerdown", touch);
+    const t = window.setInterval(() => {
+      if (document.hidden || viewer || menu || settings || debug) return touch();
+      if (Date.now() - lastInput.current > prefs.screensaver * 60000) setSaver(true);
+    }, 5000);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener("pointerdown", touch);
+    };
+  }, [prefs.screensaver, viewer, menu, settings, debug]);
+
+  // Miniaturas de todos os sistemas, uma por vez, por trás: a primeira visita a um sistema já fica rápida.
+  useEffect(() => {
+    if (!library || !api.isAndroid) return;
+    let stop = false;
+    const covers = library.flatMap((sg) => sg.games.map((g) => g.media.cover).filter((c): c is string => !!c));
+    const run = async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      for (const c of covers) {
+        if (stop) return;
+        if (document.hidden) {
+          await new Promise((r) => setTimeout(r, 2000));
+          continue;
+        }
+        await warmThumb(c, TILE_W);
+      }
+    };
+    run();
+    return () => {
+      stop = true;
+    };
+  }, [library]);
+
   const openExtras = () => {
     if (!game?.media.extras.length) return;
     sound("ok");
@@ -241,7 +360,9 @@ export default function App() {
   };
 
   useInput((a: Action) => {
-    if (debug || settings) return;
+    lastInput.current = Date.now();
+    if (saver) return setSaver(false);
+    if (debug || settings || menu) return;
     if (viewer && game) {
       const n = game.media.extras.length;
       const page = (d: number) => {
@@ -287,12 +408,9 @@ export default function App() {
       else if (a === "y" && game) toggleFav(game);
       else if (a === "x") openExtras();
       else if (a === "select") {
-        const sorts: store.Sort[] = ["az", "played", "recent"];
-        const next = sorts[(sorts.indexOf(prefs.sort) + 1) % sorts.length];
-        sound("move");
-        setPrefs({ ...prefs, sort: next });
-        setNav({ ...nav, game: 0 });
-        flash(`Ordem: ${store.SORT_LABEL[next]}`);
+        sound("ok");
+        setLetter("");
+        setMenu(true);
       } else if (a === "b") {
         sound("back");
         setNav({ ...nav, screen: "systems" });
@@ -379,6 +497,8 @@ export default function App() {
           index={gameIndex}
           plays={plays}
           favs={favs}
+          hidden={hidden}
+          filter={filters[shelf.id]}
           prefs={prefs}
           paused={!!viewer}
           onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))}
@@ -392,6 +512,8 @@ export default function App() {
       {viewer && game && game.media.extras.length > 0 && (
         <Extras title={titleOf(game)} extras={game.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
       )}
+      {menu && shelf && nav.screen === "games" && <Menu title={`${shelf.name}: opções`} rows={menuRows()} onClose={() => setMenu(false)} sound={sound} />}
+      {saver && <Screensaver library={library} />}
       {letter && <div className="letter-pop">{letter}</div>}
       {toast && <div className="toast">{toast}</div>}
     </Stage>
@@ -487,6 +609,17 @@ const Star = ({ size = 16 }: { size?: number }) => (
 const thumbs = new Map<string, api.Thumb>();
 /** Proporção das capas de cada sistema, medida nas próprias capas (caminho -> largura/altura). */
 const coverRatios = new Map<string, Map<string, number>>();
+
+/** Gera a miniatura sem mostrar (usada para preparar por trás). */
+async function warmThumb(path: string, width: number) {
+  const key = `${path}@${width}`;
+  if (thumbs.has(key)) return;
+  try {
+    thumbs.set(key, await api.thumbnail(path, width));
+  } catch {
+    // imagem com problema: a grade mostra a original
+  }
+}
 
 function medianRatio(system: string) {
   const all = [...(coverRatios.get(system)?.values() ?? [])].sort((a, b) => a - b);
@@ -703,6 +836,8 @@ function Games({
   index,
   plays,
   favs,
+  hidden,
+  filter,
   prefs,
   paused,
   onPick,
@@ -718,6 +853,8 @@ function Games({
   index: number;
   plays: Record<string, store.PlayRecord>;
   favs: Set<string>;
+  hidden: Set<string>;
+  filter?: Filter;
   prefs: store.Prefs;
   paused: boolean;
   onPick: (i: number) => void;
@@ -775,13 +912,14 @@ function Games({
         </button>
         <div className="sys-title">
           <h1>{shelf.name}</h1>
-          <span className="dim">{shelf.games.length} jogos</span>
+          <span className="dim">{shelf.games.length === shelf.all.length ? `${shelf.games.length} jogos` : `${shelf.games.length} de ${shelf.all.length}`}</span>
         </div>
         <button type="button" className="shoulder" onClick={() => onMove(1)} aria-label="Próximo sistema">
           R1
         </button>
         <span className="dim right">
-          {store.SORT_LABEL[prefs.sort]} · jogo {index + 1} de {shelf.games.length}
+          {[filter?.genre, filter?.decade && `anos ${filter.decade.slice(2)}`].filter(Boolean).join(" · ") || store.SORT_LABEL[prefs.sort]} · jogo {index + 1} de{" "}
+          {shelf.games.length}
           {shelfCount > 1 && ` · sistema ${shelfPos + 1} de ${shelfCount}`}
         </span>
       </header>
@@ -800,6 +938,7 @@ function Games({
               )}
               {[def?.short, meta?.year, meta?.genre, ...(meta ? [] : tags)].filter(Boolean).join(" · ")}
             </span>
+            {meta?.rating !== undefined && meta.rating > 0 && <Rating value={meta.rating} />}
           </div>
 
           {meta?.desc && <p className="synopsis">{meta.desc}</p>}
@@ -827,7 +966,9 @@ function Games({
             </span>
             <span>
               <span className="k">Arquivo</span>
-              <span className="v">{ext || "?"} · {tags.length ? tags.join(", ") : "cartão SD"}</span>
+              <span className="v">
+                {ext || "?"} · {g.discs && g.discs.length > 1 ? `${g.discs.length} discos` : tags.length ? tags.join(", ") : "cartão SD"}
+              </span>
             </span>
           </div>
 
@@ -857,7 +998,7 @@ function Games({
             {shelf.games.map((x, i) => {
               const on = i === index;
               return (
-                <button key={x.path} type="button" className={`tile${on ? " on" : ""}`} style={{ aspectRatio: String(ratio) }} onClick={() => onPick(i)} aria-label={titleOf(x)} aria-pressed={on}>
+                <button key={x.path} type="button" className={`tile${on ? " on" : ""}${hidden.has(x.path) ? " hidden-game" : ""}`} style={{ aspectRatio: String(ratio) }} onClick={() => onPick(i)} aria-label={titleOf(x)} aria-pressed={on}>
                   {on && <Corners />}
                   {x.media.cover ? <Thumb path={x.media.cover} width={TILE_W} alt="" onSize={(t) => onSize(x.path, t)} /> : <span className="tile-name">{titleOf(x)}</span>}
                   {favs.has(x.path) && (
@@ -875,7 +1016,7 @@ function Games({
       <footer className="hints">
         <Hint b="L1 R1">Sistema</Hint>
         <Hint b="L2 R2">Letra</Hint>
-        <Hint b="SELECT">Ordem</Hint>
+        <Hint b="SELECT">Opções</Hint>
         <Hint b="Y" round>
           Favorito
         </Hint>
@@ -949,6 +1090,62 @@ function Snap({ game, withSound, paused }: { game: api.Game; withSound: boolean;
         )}
         <span className="push">{playing ? "Vídeo" : game.media.cover ? "Capa" : "Print do jogo"}</span>
       </span>
+    </div>
+  );
+}
+
+/** Nota do ES-DE (0 a 1) em cinco estrelas, com meia estrela. */
+function Rating({ value }: { value: number }) {
+  const halves = Math.round(value * 10);
+  return (
+    <span className="rating" aria-label={`Nota ${(value * 5).toFixed(1)} de 5`}>
+      {[0, 1, 2, 3, 4].map((i) => {
+        const fill = Math.max(0, Math.min(2, halves - i * 2));
+        return (
+          <span key={i} className={`star s${fill}`}>
+            <Star size={14} />
+          </span>
+        );
+      })}
+      <span className="dim">{(value * 5).toFixed(1)}</span>
+    </span>
+  );
+}
+
+/** Tempo de cada fanart na proteção de tela; vídeo troca quando acaba (ou depois de 30 s). */
+const SAVER_STILL = 10000;
+const SAVER_VIDEO_MAX = 30000;
+
+/** Proteção de tela: vídeos e fanarts de jogos ao acaso, com o nome. Qualquer botão ou toque sai. */
+function Screensaver({ library }: { library: api.SystemGames[] | null }) {
+  const pool = useMemo(
+    () => (library ?? []).flatMap((sg) => sg.games.filter((g) => g.media.video || g.media.fanart).map((g) => ({ ...g, system: sg.id }))),
+    [library],
+  );
+  const pickOne = () => pool[Math.floor(Math.random() * pool.length)];
+  const [g, setG] = useState(pickOne);
+  const next = () => setG(pickOne());
+
+  useEffect(() => {
+    if (!g) return;
+    const t = window.setTimeout(next, g.media.video ? SAVER_VIDEO_MAX : SAVER_STILL);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [g]);
+
+  if (!g) return <div className="saver" />;
+  const def = systemById(g.system);
+  return (
+    <div className="saver">
+      {g.media.video ? (
+        <video key={g.path} src={api.fileUrl(g.media.video)} autoPlay muted playsInline onEnded={next} onError={next} />
+      ) : (
+        <Backdrop path={g.media.fanart} />
+      )}
+      <div className="saver-label">
+        {g.media.marquee ? <img src={api.fileUrl(g.media.marquee)} alt="" /> : <span className="saver-title">{titleOf(g)}</span>}
+        <span className="dim">{[def?.name, g.meta?.year].filter(Boolean).join(" · ")}</span>
+      </div>
     </div>
   );
 }

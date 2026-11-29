@@ -9,6 +9,7 @@ type Row = { label: string; value?: string; note?: string; change?: (d: number) 
 
 const onOff = (v: boolean) => (v ? "Ligado" : "Desligado");
 const SORTS: store.Sort[] = ["az", "played", "recent"];
+const SAVER_MINUTES = [0, 1, 3, 5, 10];
 const cycle = <T,>(list: T[], cur: T, d: number) => list[(list.indexOf(cur) + d + list.length) % list.length];
 
 export function Settings({
@@ -43,6 +44,12 @@ export function Settings({
     { label: "Som da navegação", value: onOff(prefs.sounds), change: () => set({ sounds: !prefs.sounds }) },
     { label: "Vibração ao navegar", value: onOff(prefs.haptics), change: () => set({ haptics: !prefs.haptics }) },
     { label: "Vídeo de prévia com som", value: onOff(prefs.videoSound), change: () => set({ videoSound: !prefs.videoSound }) },
+    {
+      label: "Proteção de tela",
+      value: prefs.screensaver ? `depois de ${prefs.screensaver} min` : "Desligada",
+      change: (d) => set({ screensaver: cycle(SAVER_MINUTES, prefs.screensaver, d) }),
+    },
+    { label: "Mostrar jogos escondidos", value: onOff(prefs.showHidden), change: () => set({ showHidden: !prefs.showHidden }) },
     { label: "Ordem dos jogos", value: store.SORT_LABEL[prefs.sort], change: (d) => set({ sort: cycle(SORTS, prefs.sort, d) }) },
     ...SYSTEMS.filter((s) => s.launcher.kind === "retroarch" && (CORE_OPTIONS[s.id]?.length ?? 0) > 1).map((s): Row => {
       const options = CORE_OPTIONS[s.id];

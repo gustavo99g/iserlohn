@@ -58,6 +58,9 @@ pub struct Game {
     pub stem: String,
     pub media: Media,
     pub meta: Option<Meta>,
+    /// Jogo de vários discos sem `.m3u`: todos os discos, em ordem. `path` é o primeiro.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub discs: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -189,6 +192,26 @@ fn m3u_members(dir: &Path, m3us: &[String]) -> HashSet<String> {
     out
 }
 
+/// "Jogo (USA) (Disc 2)" -> ("Jogo (USA)", 2). Aceita Disc, Disk, Disco e CD, e "(Disc 1 of 2)".
+pub fn disc_of(stem: &str) -> Option<(String, u32)> {
+    let lower = stem.to_lowercase();
+    // Os índices de `lower` só valem para `stem` se a troca de caixa não mudou o tamanho.
+    if lower.len() != stem.len() {
+        return None;
+    }
+    for word in ["(disc ", "(disk ", "(disco ", "(cd "] {
+        let Some(start) = lower.find(word) else { continue };
+        let rest = &lower[start + word.len()..];
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let Ok(n) = digits.parse() else { continue };
+        let Some(close) = rest.find(')') else { continue };
+        let end = start + word.len() + close + 1;
+        let base = format!("{} {}", stem[..start].trim_end(), stem[end..].trim_start());
+        return Some((base.trim().to_string(), n));
+    }
+    None
+}
+
 fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
     // O ES-DE guarda o gamelist em ES-DE/gamelists/<sistema>, ao lado de downloaded_media.
     // Versões antigas deixavam na própria pasta de ROMs.
@@ -239,34 +262,60 @@ fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
         })
         .collect();
 
-    let mut games = Vec::new();
+    let mut games: Vec<Game> = Vec::new();
+    // Discos soltos do mesmo jogo: nome sem o "(Disc N)" -> posição em `games` e número de cada disco.
+    let mut groups: HashMap<String, (usize, Vec<(u32, String)>)> = HashMap::new();
     for name in files {
         if members.contains(&name.to_lowercase()) {
             continue;
         }
         let path = dir.join(&name);
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        if !seen_stems.insert(stem.to_lowercase()) {
+        let file_stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        if !seen_stems.insert(file_stem.to_lowercase()) {
             continue;
         }
+        let path_str = path.to_string_lossy().into_owned();
+        let disc = disc_of(&file_stem);
+        if let Some((base, n)) = &disc {
+            if let Some((_, discs)) = groups.get_mut(&base.to_lowercase()) {
+                discs.push((*n, path_str));
+                continue;
+            }
+        }
+        // O ES-DE costuma raspar a mídia com o nome do disco; tenta o nome do jogo e depois o do disco.
+        let stem = disc.as_ref().map(|(b, _)| b.clone()).unwrap_or_else(|| file_stem.clone());
+        let pick = |idx: &HashMap<String, String>| idx.get(&stem).or_else(|| idx.get(&file_stem)).cloned();
         let media = Media {
-            cover: covers.get(&stem).cloned(),
-            fanart: fanart.get(&stem).cloned(),
-            screenshot: shots.get(&stem).cloned(),
-            marquee: marquees.get(&stem).cloned(),
-            titlescreen: titles.get(&stem).cloned(),
-            video: videos.get(&stem).cloned(),
+            cover: pick(&covers),
+            fanart: pick(&fanart),
+            screenshot: pick(&shots),
+            marquee: pick(&marquees),
+            titlescreen: pick(&titles),
+            video: pick(&videos),
             extras: extra_dirs
                 .iter()
                 .filter_map(|(label, idx)| {
-                    let p = idx.get(&stem)?;
-                    Some(Extra { path: p.clone(), kind: kind_of(Path::new(p))?, label: label.to_string() })
+                    let p = pick(idx)?;
+                    let kind = kind_of(Path::new(&p))?;
+                    Some(Extra { path: p, kind, label: label.to_string() })
                 })
                 .chain(custom_extras(&mdir.join("extras").join(&stem)))
                 .collect(),
         };
         let meta = gamelist.get(&name.to_lowercase()).cloned();
-        games.push(Game { path: path.to_string_lossy().into_owned(), stem, media, meta });
+        if let Some((base, n)) = disc {
+            groups.insert(base.to_lowercase(), (games.len(), vec![(n, path_str.clone())]));
+        }
+        games.push(Game { path: path_str, stem, media, meta, discs: Vec::new() });
+    }
+    for (idx, mut discs) in groups.into_values() {
+        if discs.len() < 2 {
+            continue;
+        }
+        discs.sort();
+        let g = &mut games[idx];
+        g.path = discs[0].1.clone();
+        g.discs = discs.into_iter().map(|(_, p)| p).collect();
     }
     SystemGames { id: spec.id.clone(), games }
 }
@@ -316,6 +365,35 @@ mod tests {
         assert!(out[0].games[1].media.cover.is_none());
         let extras: Vec<_> = out[0].games[0].media.extras.iter().map(|x| (x.label.as_str(), x.kind)).collect();
         assert_eq!(extras, [("Manual", "pdf"), ("Arte", "image"), ("Guia", "pdf")]);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn junta_discos_soltos() {
+        assert_eq!(disc_of("Jogo (USA) (Disc 2)"), Some(("Jogo (USA)".into(), 2)));
+        assert_eq!(disc_of("Jogo (Disc 1 of 2) (En,Fr)"), Some(("Jogo (En,Fr)".into(), 1)));
+        assert_eq!(disc_of("Jogo (CD 3)"), Some(("Jogo".into(), 3)));
+        assert_eq!(disc_of("Discworld (USA)"), None);
+
+        let tmp = std::env::temp_dir().join(format!("iserlohn-discs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let roms = tmp.join("games/ps2");
+        fs::create_dir_all(&roms).unwrap();
+        fs::create_dir_all(tmp.join("media/ps2/covers")).unwrap();
+        fs::write(roms.join("Xenosaga II (USA) (Disc 2).chd"), "").unwrap();
+        fs::write(roms.join("Xenosaga II (USA) (Disc 1).chd"), "").unwrap();
+        fs::write(roms.join("Okami (USA).chd"), "").unwrap();
+        fs::write(tmp.join("media/ps2/covers/Xenosaga II (USA) (Disc 1).png"), "").unwrap();
+        let spec = SystemSpec { id: "ps2".into(), extensions: vec!["chd".into()] };
+        let out = scan(tmp.join("games").to_str().unwrap(), tmp.join("media").to_str().unwrap(), &[spec]).unwrap();
+        let games = &out[0].games;
+        assert_eq!(games.len(), 2);
+        let x = games.iter().find(|g| g.stem == "Xenosaga II (USA)").unwrap();
+        assert!(x.path.ends_with("(Disc 1).chd"));
+        assert_eq!(x.discs.len(), 2);
+        assert!(x.discs[1].ends_with("(Disc 2).chd"));
+        assert!(x.media.cover.is_some());
+        assert!(games.iter().find(|g| g.stem == "Okami (USA)").unwrap().discs.is_empty());
         let _ = fs::remove_dir_all(&tmp);
     }
 

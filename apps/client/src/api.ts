@@ -75,7 +75,8 @@ export type Meta = {
   players?: string;
   rating?: number;
 };
-export type Game = { path: string; stem: string; media: Media; meta?: Meta | null };
+/** `discs`: jogo de vários discos sem `.m3u` (o primeiro é `path`). */
+export type Game = { path: string; stem: string; media: Media; meta?: Meta | null; discs?: string[] };
 export type SystemGames = { id: string; games: Game[] };
 export const scanLibrary = (romsDir: string, mediaDir: string, systems: { id: string; extensions: string[] }[]) =>
   invoke<SystemGames[]>("scan_library", { romsDir, mediaDir, systems });
