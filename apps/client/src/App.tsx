@@ -4,8 +4,9 @@ import { Debug } from "./Debug";
 import { Extras, Viewer } from "./Extras";
 import { Menu, MenuRow, cycle } from "./Menu";
 import { Settings } from "./Settings";
-import { Ended, Launching, Opening, SessionEnd } from "./Play";
-import { SYSTEMS, SystemDef, displayTitle, launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
+import { Ended, Launching, Opening, SessionEnd, coreName } from "./Play";
+import { Details } from "./Details";
+import { CORE_OPTIONS, SYSTEMS, SystemDef, displayTitle, launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
 import { Sound, playSound } from "./sound";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
@@ -69,6 +70,7 @@ export default function App() {
   const [prefs, setPrefs] = useState(store.loadPrefs);
   const [nav, setNav] = useState(store.loadNav);
   const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [details, setDetails] = useState(false);
   const [opening, setOpening] = useState<{ game: Entry; rom: string; op: Opening } | null>(null);
   const [ended, setEnded] = useState<(Ended & { game: string; system: string }) | null>(null);
   const libraryRef = useRef(library);
@@ -312,6 +314,18 @@ export default function App() {
     }
   };
 
+  /** "Trocar emulador" nos detalhes: passa para o próximo core do sistema (vale para o sistema todo até a 0.4). */
+  const cycleCore = (system: string) => {
+    const opts = CORE_OPTIONS[system];
+    const def = systemById(system);
+    if (!opts || opts.length < 2 || !def) return;
+    const cur = prefs.cores[system] ?? opts[0];
+    const next = opts[(opts.indexOf(cur) + 1) % opts.length];
+    sound("ok");
+    setPrefs({ ...prefs, cores: { ...prefs.cores, [system]: next } });
+    flash(`${def.name} agora abre no RetroArch com o núcleo ${coreName(next)}`);
+  };
+
   const toggleHidden = (g: Entry) => {
     const next = new Set(hidden);
     const hide = !next.has(g.path);
@@ -440,6 +454,7 @@ export default function App() {
       }
       return;
     }
+    if (details) return;
     if (a === "start") {
       sound("ok");
       return setSettings(true);
@@ -461,8 +476,10 @@ export default function App() {
       else if (a === "r1") moveShelf(1, "games");
       else if (a === "l2") jumpLetter(-1);
       else if (a === "r2") jumpLetter(1);
-      else if (a === "y" && game) toggleFav(game);
-      else if (a === "x") openExtras();
+      else if (a === "y" && game) {
+        sound("ok");
+        setDetails(true);
+      } else if (a === "x" && game) toggleFav(game);
       else if (a === "select") {
         sound("ok");
         setLetter("");
@@ -593,11 +610,30 @@ export default function App() {
           paused={!!viewer || !active}
           onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))}
           onPlay={() => game && play(game)}
-          onExtras={openExtras}
+          onDetails={() => setDetails(true)}
           onFav={() => game && toggleFav(game)}
           onBack={toSystems}
           onMove={(d) => moveShelf(d, "games")}
         />
+      )}
+      {details && game && shelf && nav.screen === "games" && systemById(game.system) && (
+        <div className="overlay-screen">
+          <Details
+            game={game}
+            title={titleOf(game)}
+            def={systemById(game.system)!}
+            play={plays[game.path]}
+            cores={prefs.cores}
+            fav={favs.has(game.path)}
+            paused={!!viewer}
+            onPlay={() => play(game)}
+            onCore={() => cycleCore(game.system)}
+            onExtras={openExtras}
+            onFav={() => toggleFav(game)}
+            onBack={() => setDetails(false)}
+            sound={sound}
+          />
+        </div>
       )}
       {viewer && game && game.media.extras.length > 0 && (
         <Extras title={titleOf(game)} extras={game.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
@@ -925,7 +961,7 @@ function Games({
   paused,
   onPick,
   onPlay,
-  onExtras,
+  onDetails,
   onFav,
   onBack,
   onMove,
@@ -942,7 +978,7 @@ function Games({
   paused: boolean;
   onPick: (i: number) => void;
   onPlay: () => void;
-  onExtras: () => void;
+  onDetails: () => void;
   onFav: () => void;
   onBack: () => void;
   onMove: (d: number) => void;
@@ -979,7 +1015,6 @@ function Games({
   const soon = def?.launcher.kind === "soon";
   const meta = g.meta ?? undefined;
   const fav = favs.has(g.path);
-  const extras = g.media.extras.length;
 
   return (
     <div className="screen">
@@ -1063,14 +1098,11 @@ function Games({
               </svg>
               {soon ? "Em breve" : "Jogar"}
             </button>
-            {extras > 0 && (
-              <button type="button" className="btn-side" onClick={onExtras}>
-                <span className="key round">X</span>
-                Extras ({extras})
-              </button>
-            )}
+            <button type="button" className="btn-detail" onClick={onDetails}>
+              Detalhes
+            </button>
             <button type="button" className={`btn-side${fav ? " on" : ""}`} onClick={onFav} aria-pressed={fav}>
-              <span className="key round">Y</span>
+              <span className="key round">X</span>
               <Star size={14} />
             </button>
           </div>
@@ -1100,11 +1132,14 @@ function Games({
         <Hint b="L1 R1">Sistema</Hint>
         <Hint b="L2 R2">Letra</Hint>
         <Hint b="SELECT">Opções</Hint>
-        <Hint b="Y" round>
-          Favorito
-        </Hint>
         <Hint b="A" round primary>
           Jogar
+        </Hint>
+        <Hint b="Y" round>
+          Detalhes
+        </Hint>
+        <Hint b="X" round>
+          Favoritar
         </Hint>
         <Hint b="B" round>
           Voltar
