@@ -32,8 +32,24 @@ export function recordSession(path: string, system: string, durationMs: number, 
   const prev = plays[path] ?? { system, totalMs: 0, lastAt: 0, sessions: 0 };
   plays[path] = { system, totalMs: prev.totalMs + durationMs, lastAt: endedAt, sessions: prev.sessions + 1 };
   write("lib:plays", plays);
+  const log = loadSessions();
+  log.push({ game: path, system, startedAt: endedAt - durationMs, endedAt });
+  write("lib:sessions", log.slice(-MAX_SESSIONS));
   return plays;
 }
+
+/** Cada sessão, para os números da semana (as mais antigas saem quando passa do limite). */
+export type Session = { game: string; system: string; startedAt: number; endedAt: number };
+const MAX_SESSIONS = 2000;
+export const loadSessions = () => read<Session[]>("lib:sessions", []);
+
+/** Segunda-feira 0h da semana de `at`, no horário do aparelho. */
+export const weekStart = (at = Date.now()) => {
+  const d = new Date(at);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
+};
 
 /** O jogo que acabou de ser aberto, para saber de qual sistema era quando o emulador fechar. */
 /** `path` é o arquivo aberto (o disco); `game` é o caminho do jogo, onde o tempo fica guardado. */
@@ -54,6 +70,16 @@ export const formatPlaytime = (ms: number) => {
   const h = Math.floor(min / 60);
   return `${h} h ${String(min % 60).padStart(2, "0")}`;
 };
+
+/** "47 min", "1 h 12 min": o formato longo das telas de sessão e de detalhes. */
+export const formatDuration = (ms: number) => {
+  const min = Math.max(1, Math.round(ms / 60000));
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
+};
+
+/** "01:58" */
+export const formatClock = (at: number) => new Date(at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 export const formatWhen = (at: number) => {
   const days = Math.floor((Date.now() - at) / 86400000);

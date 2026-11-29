@@ -4,6 +4,7 @@ import { Debug } from "./Debug";
 import { Extras, Viewer } from "./Extras";
 import { Menu, MenuRow, cycle } from "./Menu";
 import { Settings } from "./Settings";
+import { Ended, Launching, Opening, SessionEnd } from "./Play";
 import { SYSTEMS, SystemDef, displayTitle, launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
 import { Sound, playSound } from "./sound";
 import * as store from "./store";
@@ -18,6 +19,8 @@ type Shelf = { id: string; name: string; subtitle: string; def?: SystemDef; game
 type Filter = { genre?: string; decade?: string };
 
 const FAVS = "favorites";
+const RETROARCH = "com.retroarch.aarch64";
+const DUCKSTATION = "com.github.stenzek.duckstation";
 const COLS = 5;
 /** Largura das miniaturas: a grade e o painel da capa. */
 const TILE_W = 320;
@@ -66,6 +69,10 @@ export default function App() {
   const [prefs, setPrefs] = useState(store.loadPrefs);
   const [nav, setNav] = useState(store.loadNav);
   const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [opening, setOpening] = useState<{ game: Entry; rom: string; op: Opening } | null>(null);
+  const [ended, setEnded] = useState<(Ended & { game: string; system: string }) | null>(null);
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
 
   useEffect(() => store.saveNav(nav), [nav]);
   useEffect(() => store.savePrefs(prefs), [prefs]);
@@ -142,13 +149,38 @@ export default function App() {
     if (!active) setSaver(false);
   }, [active]);
 
-  // 4) Volta do emulador: registra a sessão do jogo que estava rodando.
+  // 4) Volta do emulador: registra a sessão do jogo que estava rodando e mostra o fim da sessão.
   useEffect(() => {
     if (!api.isAndroid) return;
     const listener = api.onGameExited((e) => {
       const running = store.takeRunning();
       if (!running || running.path !== e.romPath) return;
-      setPlays(store.recordSession(running.game ?? running.path, running.system, e.durationMs, e.endedAt));
+      const game = running.game ?? running.path;
+      const title = (path: string) => {
+        const g = libraryRef.current?.flatMap((sg) => sg.games).find((x) => x.path === path);
+        return g ? titleOf(g) : displayTitle(path.split("/").pop()?.replace(/\.[^.]+$/, "") ?? path);
+      };
+      const before = Object.entries(store.loadPlays())
+        .filter(([p]) => p !== game)
+        .sort((a, b) => b[1].lastAt - a[1].lastAt)[0];
+      const plays = store.recordSession(game, running.system, e.durationMs, e.endedAt);
+      setPlays(plays);
+      const since = store.weekStart(e.endedAt);
+      const week = store.loadSessions().filter((s) => s.endedAt >= since);
+      setOpening(null);
+      setEnded({
+        game,
+        system: running.system,
+        title: title(game),
+        rom: running.path,
+        startedAt: e.endedAt - e.durationMs,
+        endedAt: e.endedAt,
+        durationMs: e.durationMs,
+        totalMs: plays[game].totalMs,
+        sessions: plays[game].sessions,
+        week: { ms: week.reduce((t, s) => t + (s.endedAt - s.startedAt), 0), games: new Set(week.map((s) => s.game)).size },
+        before: before ? { title: title(before[0]), at: before[1].lastAt } : undefined,
+      });
     });
     return () => {
       listener.then((l) => l.unregister()).catch(() => {});
@@ -243,31 +275,40 @@ export default function App() {
   };
 
   /** Jogo de vários discos abre sempre no disco 1 (`path`); a troca de disco fica no emulador. */
-  const play = (g: Entry) => launch(g, g.path);
+  const play = (g: Entry) => {
+    const def = systemById(g.system);
+    if (!def) return;
+    const l = launcherFor(def, prefs.cores);
+    if (l.kind === "soon") return flash(`${def.name} abre pelo ${l.emulator} a partir da 0.4. Por enquanto, use o ES-DE.`);
+    sound("ok");
+    setOpening({
+      game: g,
+      rom: g.path,
+      op: l.kind === "retroarch" ? { emulator: "RetroArch", packageName: RETROARCH, core: l.core } : { emulator: "DuckStation", packageName: DUCKSTATION },
+    });
+  };
+  /** Chamado pela tela "Abrindo" depois de conferir o save e o emulador. Erro aparece na própria tela. */
   const launch = async (g: Entry, rom: string) => {
     const def = systemById(g.system);
     if (!def) return;
     const l = launcherFor(def, prefs.cores);
-    if (!api.isAndroid) return flash("Abrir jogos por aqui só funciona no Android por enquanto.");
-    sound("ok");
+    if (!api.isAndroid) throw "abrir jogos por aqui só funciona no Android por enquanto";
     try {
       if (l.kind === "retroarch") {
         store.setRunning(rom, g.system, g.path);
-        await api.launchRetroArch("com.retroarch.aarch64", rom, l.core);
+        await api.launchRetroArch(RETROARCH, rom, l.core);
       } else if (l.kind === "duckstation") {
         store.setRunning(rom, g.system, g.path);
         await api.launchIntent({
-          packageName: "com.github.stenzek.duckstation",
+          packageName: DUCKSTATION,
           activity: ".EmulationActivity",
           extras: { bootPath: rom },
           romPath: rom,
         });
-      } else {
-        flash(`${def.name} abre pelo ${l.emulator} a partir da 0.4. Por enquanto, use o ES-DE.`);
       }
     } catch (e) {
       store.takeRunning();
-      flash(`Não abriu: ${e}`);
+      throw e;
     }
   };
 
@@ -337,14 +378,14 @@ export default function App() {
     const touch = () => (lastInput.current = Date.now());
     window.addEventListener("pointerdown", touch);
     const t = window.setInterval(() => {
-      if (!active || viewer || menu || settings || debug) return touch();
+      if (!active || viewer || menu || settings || debug || opening || ended) return touch();
       if (Date.now() - lastInput.current > prefs.screensaver * 60000) setSaver(true);
     }, 5000);
     return () => {
       window.clearInterval(t);
       window.removeEventListener("pointerdown", touch);
     };
-  }, [prefs.screensaver, viewer, menu, settings, debug, active]);
+  }, [prefs.screensaver, viewer, menu, settings, debug, active, opening, ended]);
 
   // Miniaturas de todos os sistemas, uma por vez, por trás: a primeira visita a um sistema já fica rápida.
   useEffect(() => {
@@ -377,7 +418,7 @@ export default function App() {
   useInput((a: Action) => {
     lastInput.current = Date.now();
     if (saver) return setSaver(false);
-    if (debug || settings || menu) return;
+    if (debug || settings || menu || opening || ended) return;
     if (viewer && game) {
       const n = game.media.extras.length;
       const page = (d: number) => {
@@ -456,6 +497,40 @@ export default function App() {
             setDebug(true);
           }}
           onClose={() => setSettings(false)}
+          sound={sound}
+        />
+      </Stage>
+    );
+  }
+
+  if (ended) {
+    const again = library?.find((sg) => sg.id === ended.system)?.games.find((g) => g.path === ended.game);
+    return (
+      <Stage>
+        <SessionEnd
+          ended={ended}
+          sound={sound}
+          onHome={() => setEnded(null)}
+          onAgain={() => {
+            setEnded(null);
+            if (again) play({ ...again, system: ended.system });
+          }}
+        />
+      </Stage>
+    );
+  }
+  if (opening) {
+    const g = opening.game;
+    return (
+      <Stage>
+        <Launching
+          title={titleOf(g)}
+          cover={g.media.cover}
+          ratio={systemById(g.system)?.coverRatio ?? 1}
+          rom={opening.rom}
+          opening={opening.op}
+          onLaunch={() => launch(g, opening.rom)}
+          onCancel={() => setOpening(null)}
           sound={sound}
         />
       </Stage>

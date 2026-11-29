@@ -8,6 +8,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::ping_server,
             commands::find_saves,
+            commands::game_saves,
             commands::upload_save,
             commands::launch_desktop,
             commands::list_dir,

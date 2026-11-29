@@ -23,6 +23,9 @@ export const pingServer = (server: string, token: string) =>
   invoke<string>("ping_server", { server, token });
 export const findSaves = (romPath: string, extraDirs: string[] = []) =>
   invoke<FoundSave[]>("find_saves", { romPath, extraDirs });
+export type GameSaves = { saves: FoundSave[]; states: FoundSave[] };
+/** Saves (`.srm`) e save states do jogo nas pastas do RetroArch, do mais novo para o mais antigo. */
+export const gameSaves = (romPath: string) => invoke<GameSaves>("game_saves", { romPath });
 export const uploadSave = (args: {
   server: string;
   token: string;
