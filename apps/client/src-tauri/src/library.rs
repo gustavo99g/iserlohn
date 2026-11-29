@@ -1,0 +1,472 @@
+//! Biblioteca local: varre a pasta de ROMs (uma subpasta por sistema, nomes do ES-DE)
+//! e liga cada jogo às mídias que o ES-DE já baixou.
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+/// O que o app pede para cada sistema: a pasta e as extensões que contam como jogo.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemSpec {
+    pub id: String,
+    pub extensions: Vec<String>,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Media {
+    pub cover: Option<String>,
+    pub fanart: Option<String>,
+    pub screenshot: Option<String>,
+    pub marquee: Option<String>,
+    pub titlescreen: Option<String>,
+    pub video: Option<String>,
+    /// Materiais extras: manual, artes da caixa e o que estiver em `<mídias>/<sistema>/extras/<jogo>/`.
+    pub extras: Vec<Extra>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Extra {
+    pub path: String,
+    /// "image" ou "pdf".
+    pub kind: &'static str,
+    pub label: String,
+}
+
+/// Dados do jogo que o ES-DE guardou no `gamelist.xml` ao raspar.
+#[derive(Debug, Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Meta {
+    pub name: Option<String>,
+    pub desc: Option<String>,
+    pub year: Option<String>,
+    pub genre: Option<String>,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub players: Option<String>,
+    /// De 0 a 1, como o ES-DE grava.
+    pub rating: Option<f32>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Game {
+    /// Caminho completo, usado para abrir o jogo e como id.
+    pub path: String,
+    /// Nome do arquivo sem extensão, como o ES-DE usa nas mídias.
+    pub stem: String,
+    pub media: Media,
+    pub meta: Option<Meta>,
+    /// Jogo de vários discos sem `.m3u`: todos os discos, em ordem. `path` é o primeiro.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub discs: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemGames {
+    pub id: String,
+    pub games: Vec<Game>,
+}
+
+const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp"];
+const VIDEO_EXT: &[&str] = &["mp4", "webm", "mkv"];
+const PDF_EXT: &[&str] = &["pdf"];
+
+/// Pastas do ES-DE que viram extras, com o nome que aparece no app.
+const EXTRA_DIRS: &[(&str, &str)] = &[
+    ("manuals", "Manual"),
+    ("backcovers", "Verso da caixa"),
+    ("3dboxes", "Caixa 3D"),
+    ("physicalmedia", "Mídia física"),
+    ("miximages", "Montagem"),
+];
+
+fn kind_of(p: &Path) -> Option<&'static str> {
+    let ext = p.extension()?.to_str()?.to_lowercase();
+    if IMAGE_EXT.contains(&ext.as_str()) {
+        Some("image")
+    } else if PDF_EXT.contains(&ext.as_str()) {
+        Some("pdf")
+    } else {
+        None
+    }
+}
+
+/// Arquivos soltos em `<mídias>/<sistema>/extras/<jogo>/` (guias, livros, artes), em ordem alfabética.
+fn custom_extras(dir: &Path) -> Vec<Extra> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Extra> = rd
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let p = e.path();
+            let kind = kind_of(&p)?;
+            let label = p.file_stem()?.to_string_lossy().into_owned();
+            Some(Extra { path: p.to_string_lossy().into_owned(), kind, label })
+        })
+        .collect();
+    out.sort_by_key(|x| x.label.to_lowercase());
+    out
+}
+
+/// Lê `gamelist.xml` e devolve os dados por nome de arquivo da ROM (em minúsculas).
+fn read_gamelist(file: &Path) -> HashMap<String, Meta> {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return HashMap::new();
+    };
+    parse_gamelist(&text)
+}
+
+pub fn parse_gamelist(text: &str) -> HashMap<String, Meta> {
+    let mut out = HashMap::new();
+    let Ok(doc) = roxmltree::Document::parse(text) else {
+        return out;
+    };
+    for game in doc.descendants().filter(|n| n.has_tag_name("game")) {
+        let field = |tag: &str| {
+            game.children()
+                .find(|c| c.has_tag_name(tag))
+                .and_then(|c| c.text())
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+        };
+        let Some(path) = field("path") else { continue };
+        let Some(file) = Path::new(&path).file_name() else { continue };
+        let meta = Meta {
+            name: field("name"),
+            desc: field("desc"),
+            // "19950311T000000" -> "1995"
+            year: field("releasedate").map(|d| d.chars().take(4).collect()),
+            genre: field("genre"),
+            developer: field("developer"),
+            publisher: field("publisher"),
+            players: field("players"),
+            rating: field("rating").and_then(|r| r.parse().ok()),
+        };
+        out.insert(file.to_string_lossy().to_lowercase(), meta);
+    }
+    out
+}
+
+/// Mapa "nome sem extensão" -> caminho, para uma pasta de mídia (por exemplo `snes/covers`).
+fn media_index(dir: &Path) -> HashMap<String, String> {
+    index_with(dir, IMAGE_EXT)
+}
+
+fn index_with(dir: &Path, exts: &[&str]) -> HashMap<String, String> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return HashMap::new();
+    };
+    rd.filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let p = e.path();
+            let ext = p.extension()?.to_str()?.to_lowercase();
+            if !exts.contains(&ext.as_str()) {
+                return None;
+            }
+            Some((p.file_stem()?.to_string_lossy().into_owned(), p.to_string_lossy().into_owned()))
+        })
+        .collect()
+}
+
+/// Arquivos citados dentro dos `.m3u` (os discos), para não aparecerem como jogos separados.
+fn m3u_members(dir: &Path, m3us: &[String]) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for m in m3us {
+        let Ok(text) = std::fs::read_to_string(dir.join(m)) else { continue };
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            // Pode vir com subpasta ("discos/jogo (Disc 1).chd"): guardamos o nome e o caminho.
+            out.insert(line.to_lowercase());
+            if let Some(name) = Path::new(line).file_name() {
+                out.insert(name.to_string_lossy().to_lowercase());
+            }
+        }
+    }
+    out
+}
+
+/// "Jogo (USA) (Disc 2)" -> ("Jogo (USA)", 2). Aceita Disc, Disk, Disco e CD, com ou sem parênteses
+/// ou colchetes, com ou sem espaço antes do número, e "(Disc 1 of 2)": "Jogo Disc 1", "Jogo - CD2", "Jogo [Disc 1]".
+pub fn disc_of(stem: &str) -> Option<(String, u32)> {
+    // Só ASCII nos índices: com acentos a troca de caixa pode mudar o tamanho.
+    let lower = stem.to_lowercase();
+    if lower.len() != stem.len() {
+        return None;
+    }
+    let bytes = lower.as_bytes();
+    let mut found = None;
+    for word in ["disco", "disc", "disk", "cd"] {
+        let mut from = 0;
+        while let Some(pos) = lower[from..].find(word) {
+            let start = from + pos;
+            from = start + word.len();
+            // Precisa começar uma palavra: início, espaço, hífen, sublinhado ou abre parênteses/colchetes.
+            if start > 0 && !matches!(bytes[start - 1], b' ' | b'-' | b'_' | b'(' | b'[') {
+                continue;
+            }
+            let mut i = start + word.len();
+            while i < bytes.len() && matches!(bytes[i], b' ' | b'_' | b'-') {
+                i += 1;
+            }
+            let digits_start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            let Ok(n) = lower[digits_start..i].parse::<u32>() else { continue };
+            // " of 2" opcional.
+            if lower[i..].starts_with(" of ") {
+                let mut j = i + 4;
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > i + 4 {
+                    i = j;
+                }
+            }
+            // O número tem que terminar a palavra.
+            if i < bytes.len() && !matches!(bytes[i], b' ' | b')' | b']' | b'-' | b'_' | b'.') {
+                continue;
+            }
+            let mut begin = start;
+            let mut end = i;
+            if begin > 0 && matches!(bytes[begin - 1], b'(' | b'[') && end < bytes.len() && matches!(bytes[end], b')' | b']') {
+                begin -= 1;
+                end += 1;
+            }
+            // Tira o separador que sobrou antes ("Jogo - Disc 1" -> "Jogo").
+            let head = stem[..begin].trim_end_matches([' ', '-', '_']);
+            let tail = stem[end..].trim_start_matches([' ', '-', '_']);
+            let base = if tail.is_empty() { head.to_string() } else { format!("{head} {tail}") };
+            if !base.trim().is_empty() {
+                found = Some((base.trim().to_string(), n));
+                break;
+            }
+        }
+        if found.is_some() {
+            break;
+        }
+    }
+    found
+}
+
+fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
+    // O ES-DE guarda o gamelist em ES-DE/gamelists/<sistema>, ao lado de downloaded_media.
+    // Versões antigas deixavam na própria pasta de ROMs.
+    let mut gamelist = media
+        .parent()
+        .map(|esde| read_gamelist(&esde.join("gamelists").join(&spec.id).join("gamelist.xml")))
+        .unwrap_or_default();
+    if gamelist.is_empty() {
+        gamelist = read_gamelist(&roms.join(&spec.id).join("gamelist.xml"));
+    }
+
+    let dir = roms.join(&spec.id);
+    let exts: HashSet<String> = spec.extensions.iter().map(|e| e.to_lowercase()).collect();
+
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| !n.starts_with('.'))
+                .filter(|n| {
+                    Path::new(n)
+                        .extension()
+                        .is_some_and(|x| exts.contains(&x.to_string_lossy().to_lowercase()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort_by_key(|n| n.to_lowercase());
+
+    let m3us: Vec<String> = files.iter().filter(|n| n.to_lowercase().ends_with(".m3u")).cloned().collect();
+    let members = m3u_members(&dir, &m3us);
+
+    // Um `.cue` com o mesmo nome de um `.chd` ou dois formatos do mesmo jogo: fica o primeiro.
+    let mut seen_stems = HashSet::new();
+
+    let mdir = media.join(&spec.id);
+    let covers = media_index(&mdir.join("covers"));
+    let fanart = media_index(&mdir.join("fanart"));
+    let shots = media_index(&mdir.join("screenshots"));
+    let marquees = media_index(&mdir.join("marquees"));
+    let titles = media_index(&mdir.join("titlescreens"));
+    let videos = index_with(&mdir.join("videos"), VIDEO_EXT);
+    let extra_dirs: Vec<(&str, HashMap<String, String>)> = EXTRA_DIRS
+        .iter()
+        .map(|(dir, label)| {
+            let exts: &[&str] = if *dir == "manuals" { PDF_EXT } else { IMAGE_EXT };
+            (*label, index_with(&mdir.join(dir), exts))
+        })
+        .collect();
+
+    let mut games: Vec<Game> = Vec::new();
+    // Discos soltos do mesmo jogo: nome sem o "(Disc N)" -> posição em `games` e número de cada disco.
+    let mut groups: HashMap<String, (usize, Vec<(u32, String)>)> = HashMap::new();
+    for name in files {
+        if members.contains(&name.to_lowercase()) {
+            continue;
+        }
+        let path = dir.join(&name);
+        let file_stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        if !seen_stems.insert(file_stem.to_lowercase()) {
+            continue;
+        }
+        let path_str = path.to_string_lossy().into_owned();
+        let disc = disc_of(&file_stem);
+        if let Some((base, n)) = &disc {
+            if let Some((_, discs)) = groups.get_mut(&base.to_lowercase()) {
+                discs.push((*n, path_str));
+                continue;
+            }
+        }
+        // O ES-DE costuma raspar a mídia com o nome do disco; tenta o nome do jogo e depois o do disco.
+        let stem = disc.as_ref().map(|(b, _)| b.clone()).unwrap_or_else(|| file_stem.clone());
+        let pick = |idx: &HashMap<String, String>| idx.get(&stem).or_else(|| idx.get(&file_stem)).cloned();
+        let media = Media {
+            cover: pick(&covers),
+            fanart: pick(&fanart),
+            screenshot: pick(&shots),
+            marquee: pick(&marquees),
+            titlescreen: pick(&titles),
+            video: pick(&videos),
+            extras: extra_dirs
+                .iter()
+                .filter_map(|(label, idx)| {
+                    let p = pick(idx)?;
+                    let kind = kind_of(Path::new(&p))?;
+                    Some(Extra { path: p, kind, label: label.to_string() })
+                })
+                .chain(custom_extras(&mdir.join("extras").join(&stem)))
+                .collect(),
+        };
+        let meta = gamelist.get(&name.to_lowercase()).cloned();
+        if let Some((base, n)) = disc {
+            groups.insert(base.to_lowercase(), (games.len(), vec![(n, path_str.clone())]));
+        }
+        games.push(Game { path: path_str, stem, media, meta, discs: Vec::new() });
+    }
+    for (idx, mut discs) in groups.into_values() {
+        if discs.len() < 2 {
+            continue;
+        }
+        discs.sort();
+        let g = &mut games[idx];
+        g.path = discs[0].1.clone();
+        g.discs = discs.into_iter().map(|(_, p)| p).collect();
+    }
+    SystemGames { id: spec.id.clone(), games }
+}
+
+/// Varre cada sistema pedido. Pastas que não existem voltam com a lista vazia.
+pub fn scan(roms_dir: &str, media_dir: &str, systems: &[SystemSpec]) -> Result<Vec<SystemGames>, String> {
+    let roms = Path::new(roms_dir);
+    if !roms.is_dir() {
+        return Err(format!("não achei a pasta de ROMs {roms_dir}"));
+    }
+    let media = Path::new(media_dir);
+    Ok(systems.iter().map(|s| scan_system(roms, media, s)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn junta_discos_e_midias() {
+        let tmp = std::env::temp_dir().join(format!("iserlohn-lib-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let roms = tmp.join("games/psx");
+        let media = tmp.join("media/psx/covers");
+        fs::create_dir_all(&roms).unwrap();
+        fs::create_dir_all(&media).unwrap();
+        fs::write(roms.join("Jogo (USA).m3u"), "Jogo (USA) (Disc 1).chd\nJogo (USA) (Disc 2).chd\n").unwrap();
+        fs::write(roms.join("Jogo (USA) (Disc 1).chd"), "").unwrap();
+        fs::write(roms.join("Jogo (USA) (Disc 2).chd"), "").unwrap();
+        fs::write(roms.join("Outro.cue"), "").unwrap();
+        fs::write(roms.join("Outro.bin"), "").unwrap();
+        fs::write(roms.join("leia.txt"), "").unwrap();
+        fs::write(media.join("Jogo (USA).png"), "").unwrap();
+        fs::create_dir_all(tmp.join("media/psx/manuals")).unwrap();
+        fs::write(tmp.join("media/psx/manuals/Jogo (USA).pdf"), "").unwrap();
+        fs::create_dir_all(tmp.join("media/psx/extras/Jogo (USA)")).unwrap();
+        fs::write(tmp.join("media/psx/extras/Jogo (USA)/Guia.pdf"), "").unwrap();
+        fs::write(tmp.join("media/psx/extras/Jogo (USA)/Arte.jpg"), "").unwrap();
+        fs::write(tmp.join("media/psx/extras/Jogo (USA)/notas.txt"), "").unwrap();
+
+        let spec = SystemSpec { id: "psx".into(), extensions: vec!["m3u".into(), "chd".into(), "cue".into()] };
+        let out = scan(tmp.join("games").to_str().unwrap(), tmp.join("media").to_str().unwrap(), &[spec]).unwrap();
+        let names: Vec<_> = out[0].games.iter().map(|g| g.stem.as_str()).collect();
+        assert_eq!(names, ["Jogo (USA)", "Outro"]);
+        assert!(out[0].games[0].media.cover.is_some());
+        assert!(out[0].games[1].media.cover.is_none());
+        let extras: Vec<_> = out[0].games[0].media.extras.iter().map(|x| (x.label.as_str(), x.kind)).collect();
+        assert_eq!(extras, [("Manual", "pdf"), ("Arte", "image"), ("Guia", "pdf")]);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn junta_discos_soltos() {
+        assert_eq!(disc_of("Jogo (USA) (Disc 2)"), Some(("Jogo (USA)".into(), 2)));
+        assert_eq!(disc_of("Jogo (Disc 1 of 2) (En,Fr)"), Some(("Jogo (En,Fr)".into(), 1)));
+        assert_eq!(disc_of("Jogo (CD 3)"), Some(("Jogo".into(), 3)));
+        assert_eq!(disc_of("Discworld (USA)"), None);
+        assert_eq!(disc_of("Shadow Hearts - Covenant Disc 2"), Some(("Shadow Hearts - Covenant".into(), 2)));
+        assert_eq!(disc_of("Shadow Hearts Disc1"), Some(("Shadow Hearts".into(), 1)));
+        assert_eq!(disc_of("Jogo - CD2 (USA)"), Some(("Jogo (USA)".into(), 2)));
+        assert_eq!(disc_of("Jogo [Disc 1]"), Some(("Jogo".into(), 1)));
+        assert_eq!(disc_of("Jogo (Disco 2)"), Some(("Jogo".into(), 2)));
+        assert_eq!(disc_of("CD Man"), None);
+        assert_eq!(disc_of("Disc 2"), None);
+
+        let tmp = std::env::temp_dir().join(format!("iserlohn-discs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let roms = tmp.join("games/ps2");
+        fs::create_dir_all(&roms).unwrap();
+        fs::create_dir_all(tmp.join("media/ps2/covers")).unwrap();
+        fs::write(roms.join("Xenosaga II (USA) (Disc 2).chd"), "").unwrap();
+        fs::write(roms.join("Xenosaga II (USA) (Disc 1).chd"), "").unwrap();
+        fs::write(roms.join("Okami (USA).chd"), "").unwrap();
+        fs::write(tmp.join("media/ps2/covers/Xenosaga II (USA) (Disc 1).png"), "").unwrap();
+        let spec = SystemSpec { id: "ps2".into(), extensions: vec!["chd".into()] };
+        let out = scan(tmp.join("games").to_str().unwrap(), tmp.join("media").to_str().unwrap(), &[spec]).unwrap();
+        let games = &out[0].games;
+        assert_eq!(games.len(), 2);
+        let x = games.iter().find(|g| g.stem == "Xenosaga II (USA)").unwrap();
+        assert!(x.path.ends_with("(Disc 1).chd"));
+        assert_eq!(x.discs.len(), 2);
+        assert!(x.discs[1].ends_with("(Disc 2).chd"));
+        assert!(x.media.cover.is_some());
+        assert!(games.iter().find(|g| g.stem == "Okami (USA)").unwrap().discs.is_empty());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn le_gamelist_do_esde() {
+        let xml = r#"<?xml version="1.0"?>
+<gameList>
+  <game>
+    <path>./Breath of Fire II (USA).sfc</path>
+    <name>Breath of Fire II</name>
+    <desc>Ryu parte numa jornada.</desc>
+    <rating>0.8</rating>
+    <releasedate>19941202T000000</releasedate>
+    <developer>Capcom</developer>
+    <genre>RPG</genre>
+    <players>1</players>
+  </game>
+</gameList>"#;
+        let m = parse_gamelist(xml);
+        let g = &m["breath of fire ii (usa).sfc"];
+        assert_eq!(g.year.as_deref(), Some("1994"));
+        assert_eq!(g.developer.as_deref(), Some("Capcom"));
+        assert_eq!(g.rating, Some(0.8));
+    }
+}

@@ -50,6 +50,8 @@ jobs:
           # O runner já traz o NDK; o caminho vem na variável ANDROID_NDK_LATEST_HOME.
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           pnpm tauri android init --ci
+          # Ícone do app: os gerados por `tauri icon` (icons/android) por cima dos padrões do Tauri.
+          cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
 
       # --debug: o APK sai assinado com a chave de depuração e instala direto no Odin.
       - name: Compilar o APK (arm64)

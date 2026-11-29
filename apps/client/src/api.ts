@@ -1,5 +1,5 @@
 // Tipos e chamadas para o Rust. Os nomes batem com os structs do Rust (camelCase via serde).
-import { invoke, addPluginListener, PluginListener } from "@tauri-apps/api/core";
+import { invoke, addPluginListener, PluginListener, convertFileSrc } from "@tauri-apps/api/core";
 
 export type FoundSave = { path: string; size: number; modified_ms: number; sha1: string };
 export type SaveVersion = {
@@ -55,6 +55,39 @@ export type Volume = {
 export type DirEntry = { name: string; isDir: boolean; size: number };
 export type SystemFolder = { system: string; path: string; count: number; sample: string[] };
 
+export type Media = {
+  cover?: string;
+  fanart?: string;
+  screenshot?: string;
+  marquee?: string;
+  titlescreen?: string;
+  video?: string;
+  extras: Extra[];
+};
+export type Extra = { path: string; kind: "image" | "pdf"; label: string };
+export type Meta = {
+  name?: string;
+  desc?: string;
+  year?: string;
+  genre?: string;
+  developer?: string;
+  publisher?: string;
+  players?: string;
+  rating?: number;
+};
+/** `discs`: jogo de vários discos sem `.m3u` (o primeiro é `path`). */
+export type Game = { path: string; stem: string; media: Media; meta?: Meta | null; discs?: string[] };
+export type SystemGames = { id: string; games: Game[] };
+export const scanLibrary = (romsDir: string, mediaDir: string, systems: { id: string; extensions: string[] }[]) =>
+  invoke<SystemGames[]>("scan_library", { romsDir, mediaDir, systems });
+
+/** Miniatura em cache de uma imagem do aparelho, com o tamanho da original. */
+export type Thumb = { path: string; width: number; height: number };
+export const thumbnail = (path: string, width: number) => invoke<Thumb>("thumbnail", { path, width });
+
+/** Caminho no aparelho -> URL que a WebView consegue mostrar (protocolo asset do Tauri). */
+export const fileUrl = (path?: string) => (path ? convertFileSrc(path) : undefined);
+
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
 export const scanRoms = (root: string) => invoke<SystemFolder[]>("scan_roms", { root });
 
@@ -82,6 +115,9 @@ export const hapticTick = () =>
   invoke<{ vibrated: boolean }>("plugin:iserlohn|haptic_tick").then((r) => r.vibrated);
 
 // Eventos que o Kotlin dispara com trigger(...)
+/** O app saiu da frente (tela bloqueada, emulador aberto) ou voltou. */
+export const onAppState = (cb: (e: { active: boolean }) => void): Promise<PluginListener> =>
+  addPluginListener("iserlohn", "appState", cb);
 export const onGameExited = (cb: (e: GameExited) => void): Promise<PluginListener> =>
   addPluginListener("iserlohn", "gameExited", cb);
 export const onGamepadKey = (cb: (e: GamepadKey) => void): Promise<PluginListener> =>

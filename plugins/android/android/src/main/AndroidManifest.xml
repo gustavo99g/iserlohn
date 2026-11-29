@@ -18,4 +18,17 @@
         <package android:name="xyz.aethersx2.android" />
         <package android:name="org.dolphinemu.dolphinemu" />
     </queries>
+
+    <!-- Deixa o Iserlohn ser escolhido como tela inicial (Configurações > Apps padrão > App de início).
+         O nome é o da activity que o Tauri gera para o app (identifier app.iserlohn.client);
+         o Android junta este intent-filter ao da activity do app na hora do build. -->
+    <application>
+        <activity android:name="app.iserlohn.client.MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>

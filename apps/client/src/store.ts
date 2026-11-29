@@ -1,0 +1,95 @@
+// O que o app lembra entre uma abertura e outra: pastas, tempo de jogo e onde você parou.
+// Fica no localStorage da WebView, que o Android mantém junto com os dados do app.
+
+export type PlayRecord = { system: string; totalMs: number; lastAt: number; sessions: number };
+
+const read = <T>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+const write = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // sem espaço ou bloqueado: segue sem lembrar
+  }
+};
+
+export const DEFAULT_MEDIA = "/storage/emulated/0/ES-DE/downloaded_media";
+
+export type Folders = { romsDir: string; mediaDir: string };
+export const loadFolders = () => read<Folders>("lib:folders", { romsDir: "", mediaDir: DEFAULT_MEDIA });
+export const saveFolders = (f: Folders) => write("lib:folders", f);
+
+/** Tempo de jogo e última vez, por caminho da ROM. */
+export const loadPlays = () => read<Record<string, PlayRecord>>("lib:plays", {});
+export function recordSession(path: string, system: string, durationMs: number, endedAt = Date.now()) {
+  const plays = loadPlays();
+  const prev = plays[path] ?? { system, totalMs: 0, lastAt: 0, sessions: 0 };
+  plays[path] = { system, totalMs: prev.totalMs + durationMs, lastAt: endedAt, sessions: prev.sessions + 1 };
+  write("lib:plays", plays);
+  return plays;
+}
+
+/** O jogo que acabou de ser aberto, para saber de qual sistema era quando o emulador fechar. */
+/** `path` é o arquivo aberto (o disco); `game` é o caminho do jogo, onde o tempo fica guardado. */
+export const setRunning = (path: string, system: string, game = path) => write("lib:running", { path, system, game });
+export const takeRunning = () => {
+  const r = read<{ path: string; system: string; game?: string } | null>("lib:running", null);
+  write("lib:running", null);
+  return r;
+};
+
+export type Nav = { screen: "systems" | "games"; system: string; game: number };
+export const loadNav = () => read<Nav>("lib:nav", { screen: "systems", system: "", game: 0 });
+export const saveNav = (n: Nav) => write("lib:nav", n);
+
+export const formatPlaytime = (ms: number) => {
+  const min = Math.round(ms / 60000);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return `${h} h ${String(min % 60).padStart(2, "0")}`;
+};
+
+export const formatWhen = (at: number) => {
+  const days = Math.floor((Date.now() - at) / 86400000);
+  if (days <= 0) return "hoje";
+  if (days === 1) return "ontem";
+  if (days < 30) return `há ${days} dias`;
+  return new Date(at).toLocaleDateString("pt-BR");
+};
+
+/** Jogos marcados como favoritos (por caminho da ROM). */
+export const loadFavs = () => new Set(read<string[]>("lib:favs", []));
+export const saveFavs = (favs: Set<string>) => write("lib:favs", [...favs]);
+
+/** Jogos escondidos da lista (por caminho da ROM). Nada é apagado do cartão. */
+export const loadHidden = () => new Set(read<string[]>("lib:hidden", []));
+export const saveHidden = (h: Set<string>) => write("lib:hidden", [...h]);
+
+export type Sort = "az" | "played" | "recent";
+export const SORT_LABEL: Record<Sort, string> = { az: "A a Z", played: "Mais jogados", recent: "Jogados por último" };
+
+export type Prefs = {
+  sounds: boolean;
+  haptics: boolean;
+  videoSound: boolean;
+  sort: Sort;
+  /** Core do RetroArch escolhido por sistema, quando difere do padrão. */
+  cores: Record<string, string>;
+  /** Minutos parado até a proteção de tela (0 desliga). */
+  screensaver: number;
+  showHidden: boolean;
+};
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, screensaver: 3, showHidden: false };
+export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
+export const savePrefs = (p: Prefs) => write("lib:prefs", p);
+
+/** A última leitura da biblioteca, para o app abrir sem esperar o cartão SD. */
+export type LibraryCache<T> = { romsDir: string; mediaDir: string; at: number; library: T };
+export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>("lib:cache", null);
+export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write("lib:cache", c);

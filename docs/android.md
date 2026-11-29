@@ -39,6 +39,9 @@ Cada comando novo precisa entrar em três lugares: `build.rs` (gera a permissão
 | Ler as mídias do ES-DE | OK: 14 sistemas em `/storage/emulated/0/ES-DE/downloaded_media` |
 | DuckStation pelo caminho | OK: abre o jogo, inclusive `.m3u` de vários discos |
 | DuckStation por `content://` | Abre só o emulador, sem o jogo. Não usar |
+| Biblioteca 0.2: abrir pelo RetroArch | OK (28/11, build `4a9b9bf`) |
+| Biblioteca 0.2: abrir pelo DuckStation | OK |
+| Biblioteca 0.2: voltar ao Iserlohn ao sair do jogo | OK |
 
 Tudo com o "Acesso a todos os arquivos" liberado, sem SAF.
 
@@ -62,7 +65,9 @@ Cada sistema tem uma pasta por tipo, com o mesmo nome do arquivo da ROM (sem ext
 | `fanart` | Fundo |
 | `screenshots` | Painel lateral e detalhes |
 | `marquees` | Logo do jogo |
-| `titlescreens`, `3dboxes`, `backcovers`, `physicalmedia`, `miximages`, `videos`, `manuals` | Extras, para depois |
+| `titlescreens` | Painel, quando não há capa nem print |
+| `videos` | Prévia com som, 2 s depois de parar num jogo |
+| `manuals` (PDF), `backcovers`, `3dboxes`, `physicalmedia`, `miximages` | Extras do jogo (botão X) |
 
 Nem todo jogo tem mídia: sem capa, o app mostra um cartão com o nome.
 
@@ -89,3 +94,40 @@ As linhas "a conferir" são uma primeira anotação: precisam ser conferidas no 
 ## Volta do jogo
 
 Ao abrir um jogo, o plugin grava a ROM e a hora em `SharedPreferences`. Quando o Iserlohn volta ao primeiro plano (`onResume`), ele dispara `gameExited` e limpa o registro. Assim a sessão é registrada mesmo que o Android tenha fechado o Iserlohn enquanto o emulador rodava.
+
+## Extras do jogo
+
+Além do que o ES-DE baixa, o Iserlohn lê uma pasta por jogo com qualquer material (guias, livros, artes):
+
+```
+<mídias do ES-DE>/<sistema>/extras/<nome da ROM sem extensão>/
+```
+
+Por exemplo, `/storage/emulated/0/ES-DE/downloaded_media/snes/extras/Chrono Trigger (USA)/Guia.pdf`.
+Vale PDF e imagem (PNG, JPG, WebP). O nome do arquivo vira o título no app.
+
+## Controles
+
+| Botão | Sistemas | Jogos | Extras |
+|---|---|---|---|
+| ◀ ▶ | Trocar sistema | Andar na grade | Trocar material |
+| ▲ ▼ | | Andar na grade | Virar página do PDF |
+| A | Abrir | Jogar | |
+| B | | Voltar | Fechar |
+| X | | Extras | Fechar |
+| Y | | Favorito | |
+| L1 R1 | Trocar sistema | Trocar sistema | 10 páginas |
+| L2 R2 | | Letra anterior ou seguinte | |
+| Select | | Opções: ordem, filtro de gênero e década, esconder o jogo | |
+| Start | Configurações | Configurações | |
+
+## Jogos de vários discos
+
+Discos soltos com `(Disc N)`, `(Disco N)`, `(Disk N)` ou `(CD N)` no nome viram um jogo só, que abre sempre no disco 1.
+A troca de disco é feita no emulador. Com um `.m3u`, vale o `.m3u` (os discos citados nele somem da lista).
+
+## Cache
+
+- A última leitura da biblioteca fica guardada: o app abre com ela e lê o cartão de novo por trás.
+- As miniaturas das capas ficam no cache do app (`thumbs/`). Depois de ler a biblioteca, o app prepara as de todos os sistemas por trás, uma por vez. Trocar uma capa gera outra miniatura.
+- Jogos escondidos, favoritos e tempo de jogo ficam no armazenamento da WebView (somem se os dados do app forem apagados).

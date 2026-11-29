@@ -1,4 +1,5 @@
 mod commands;
+mod library;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -11,6 +12,8 @@ pub fn run() {
             commands::launch_desktop,
             commands::list_dir,
             commands::scan_roms,
+            commands::scan_library,
+            commands::thumbnail,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Iserlohn");
