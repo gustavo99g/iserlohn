@@ -6,6 +6,8 @@ permissions = [
     "allow-storage-access",
     "allow-haptic-tick",
     "allow-list-installed-apps",
+    "allow-launch-intent",
+    "allow-list-volumes",
     "allow-register-listener",
     "allow-remove-listener",
 ]

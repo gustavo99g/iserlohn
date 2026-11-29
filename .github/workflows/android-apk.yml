@@ -62,18 +62,18 @@ jobs:
         run: |
           apk=$(find apps/client/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)
           echo "APK: $apk"
-          mkdir -p out && cp "$apk" out/iserlohn-0.1-teste.apk
+          mkdir -p out && cp "$apk" out/iserlohn-teste.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: iserlohn-apk
-          path: out/iserlohn-0.1-teste.apk
+          path: out/iserlohn-teste.apk
 
       - name: Publicar na release teste-android
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete teste-android --yes --cleanup-tag || true
-          gh release create teste-android out/iserlohn-0.1-teste.apk \
-            --prerelease --title "Iserlohn 0.1 (APK de teste)" \
+          gh release create teste-android out/iserlohn-teste.apk \
+            --prerelease --title "Iserlohn (APK de teste)" \
             --notes "Gerado do commit ${GITHUB_SHA::7}. Instale no Odin 3."

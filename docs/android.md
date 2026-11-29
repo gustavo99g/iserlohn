@@ -1,0 +1,91 @@
+# Android
+
+Notas sobre o que o app faz no Android e por quê. O código está em `plugins/android`.
+
+## Armazenamento
+
+| O quê | Onde fica | Como o app lê |
+|---|---|---|
+| ROMs | Cartão SD, `/storage/XXXX-XXXX/games/<sistema>` | Caminho direto, com "Acesso a todos os arquivos" |
+| Mídias do ES-DE | Memória interna, `/storage/emulated/0/ES-DE/downloaded_media/<sistema>/<tipo>` | Caminho direto |
+| Saves do RetroArch | Ao lado da ROM ou em `/storage/emulated/0/RetroArch/saves` | Caminho direto |
+
+O app pede `MANAGE_EXTERNAL_STORAGE` ("Acesso a todos os arquivos"), que no Android 11 ou mais novo libera a leitura por caminho na memória interna e no SD. Se algum caminho for negado, o plano B é pedir a pasta pelo seletor do sistema (SAF).
+
+O `XXXX-XXXX` muda de cartão para cartão. O comando `list_volumes` devolve o caminho de cada volume, e o app guarda o do SD.
+
+## Comandos do plugin
+
+| Comando | O que faz |
+|---|---|
+| `launch_retroarch` | Abre uma ROM no RetroArch com o core indicado |
+| `launch_intent` | Abre qualquer emulador por intent: pacote, activity, action, data e extras |
+| `list_volumes` | Memória interna e cartões SD, com caminho e estado |
+| `list_emulators` | Emuladores conhecidos que estão instalados |
+| `list_installed_apps` | Todos os apps instalados pelo usuário |
+| `storage_access` | Confere e pede o "Acesso a todos os arquivos" |
+| `haptic_tick` | Vibração curta ao mover o foco |
+
+Eventos enviados ao JavaScript: `gameExited` (o jogador voltou ao app, com a duração) e `gamepadKey` (botões do controle, plano B se a WebView não entregar algum).
+
+Cada comando novo precisa entrar em três lugares: `build.rs` (gera a permissão), `permissions/default.toml` e o `generate_handler!` em `src/lib.rs`.
+
+## Resultado do teste no Odin 3 (28/11/2026)
+
+| Teste | Resultado |
+|---|---|
+| Achar o cartão SD | OK: `/storage/6637-3435` (removível), memória interna em `/storage/emulated/0` |
+| Ler as ROMs | OK: 356 itens em 18 pastas de `/storage/6637-3435/games` |
+| Ler as mídias do ES-DE | OK: 14 sistemas em `/storage/emulated/0/ES-DE/downloaded_media` |
+| DuckStation pelo caminho | OK: abre o jogo, inclusive `.m3u` de vários discos |
+| DuckStation por `content://` | Abre só o emulador, sem o jogo. Não usar |
+
+Tudo com o "Acesso a todos os arquivos" liberado, sem SAF.
+
+### Pastas em `games`
+
+As subpastas usam os nomes do ES-DE. Nem todas são sistemas: `BIOS`, `emulators`, `screensavers`, `settings` e `themes` são do ES-DE e o scanner ignora.
+
+| Sistema | Emulador | Versão |
+|---|---|---|
+| snes, gb, gba, segacd, saturn, wonderswancolor, dreamcast | RetroArch | 0.2 |
+| psx | DuckStation | 0.2 |
+| ps2, psp, gc, wii, switch | Standalone | 0.4 |
+
+### Mídias do ES-DE
+
+Cada sistema tem uma pasta por tipo, com o mesmo nome do arquivo da ROM (sem extensão):
+
+| Pasta | Uso no Iserlohn |
+|---|---|
+| `covers` | Capa na grade de jogos |
+| `fanart` | Fundo |
+| `screenshots` | Painel lateral e detalhes |
+| `marquees` | Logo do jogo |
+| `titlescreens`, `3dboxes`, `backcovers`, `physicalmedia`, `miximages`, `videos`, `manuals` | Extras, para depois |
+
+Nem todo jogo tem mídia: sem capa, o app mostra um cartão com o nome.
+
+## Emuladores instalados no Odin
+
+| Emulador | Pacote | Activity | Como passa a ROM | Status |
+|---|---|---|---|---|
+| RetroArch (AArch64) | `com.retroarch.aarch64` | `com.retroarch.browser.retroactivity.RetroActivityFuture` | Extras `ROM`, `LIBRETRO`, `CONFIGFILE` | Validado na 0.1 |
+| DuckStation | `com.github.stenzek.duckstation` | `.EmulationActivity` | Extra `bootPath` com o caminho do arquivo | Validado na 0.2 |
+| PPSSPP | `org.ppsspp.ppsspp` | `.PpssppActivity` | `data` com a ROM | A conferir (0.4) |
+| NetherSX2 (Turnip) | `xyz.aethersx2.tturnip` | `xyz.aethersx2.android.EmulationActivity` | Extra `bootPath` | A conferir (0.4) |
+| ARMSX2 | `com.armsx2` | ? | ? | A conferir (0.4) |
+| Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.MainActivity` | Extra `AutoStartFile` | A conferir (0.4) |
+| Eden (Switch) | `dev.eden.eden_emulator` | ? | ? | A conferir |
+| Azahar (3DS) | `org.azahar_emu.azahar` | ? | ? | A conferir |
+| Vita3K | `org.vita3k.emulator` | ? | ? | A conferir |
+| Cemu (Wii U) | `info.cemu.cemu` | ? | ? | A conferir |
+| Lemon | `dev.lemon.lemon_emulator` | ? | ? | A conferir |
+| GameNative (Steam) | `app.gamenative` | — | Intent `app.gamenative.LAUNCH_GAME` com `app_id` | Depois |
+| DroidDeck | `com.droiddeck.launcher` | — | — | Depois |
+
+As linhas "a conferir" são uma primeira anotação: precisam ser conferidas no `es_find_rules.xml` do ES-DE e testadas no Odin.
+
+## Volta do jogo
+
+Ao abrir um jogo, o plugin grava a ROM e a hora em `SharedPreferences`. Quando o Iserlohn volta ao primeiro plano (`onResume`), ele dispara `gameExited` e limpa o registro. Assim a sessão é registrada mesmo que o Android tenha fechado o Iserlohn enquanto o emulador rodava.

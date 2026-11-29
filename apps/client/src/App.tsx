@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import * as api from "./api";
 import { GamepadTester } from "./GamepadTester";
+import { SdTest } from "./SdTest";
 import { useStored } from "./useStored";
 import { useFocusHaptics } from "./useFocusHaptics";
 import "./App.css";
@@ -105,9 +106,11 @@ export default function App() {
 
   return (
     <main>
-      <span className="eyebrow">Protótipo de risco · 0.1</span>
+      <span className="eyebrow">Teste de risco · 0.2</span>
       <h1>Iserlohn</h1>
       <p className="status">{status || "Pronto."}</p>
+
+      {api.isAndroid && <SdTest />}
 
       <section>
         <h2>Servidor</h2>

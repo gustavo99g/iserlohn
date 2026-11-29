@@ -35,4 +35,13 @@ impl<R: Runtime> Iserlohn<R> {
     pub fn haptic_tick(&self) -> crate::Result<Haptic> {
         Ok(Haptic { vibrated: false })
     }
+
+    pub fn launch_intent(&self, _payload: IntentRequest) -> crate::Result<LaunchResponse> {
+        Err(Error::AndroidOnly)
+    }
+
+    /// No desktop não há volumes do Android.
+    pub fn list_volumes(&self) -> crate::Result<VolumeList> {
+        Ok(VolumeList::default())
+    }
 }
