@@ -39,6 +39,9 @@ Cada comando novo precisa entrar em três lugares: `build.rs` (gera a permissão
 | Ler as mídias do ES-DE | OK: 14 sistemas em `/storage/emulated/0/ES-DE/downloaded_media` |
 | DuckStation pelo caminho | OK: abre o jogo, inclusive `.m3u` de vários discos |
 | DuckStation por `content://` | Abre só o emulador, sem o jogo. Não usar |
+| Biblioteca 0.2: abrir pelo RetroArch | OK (28/11, build `4a9b9bf`) |
+| Biblioteca 0.2: abrir pelo DuckStation | OK |
+| Biblioteca 0.2: voltar ao Iserlohn ao sair do jogo | OK |
 
 Tudo com o "Acesso a todos os arquivos" liberado, sem SAF.
 
