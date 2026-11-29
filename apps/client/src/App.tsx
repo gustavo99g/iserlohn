@@ -929,7 +929,7 @@ function Games({
           <Snap game={g} withSound={prefs.videoSound} paused={paused} />
 
           <div className="title-block">
-            {g.media.marquee ? <img className="marquee" src={api.fileUrl(g.media.marquee)} alt={titleOf(g)} /> : <h2>{titleOf(g)}</h2>}
+            <h2>{titleOf(g)}</h2>
             <span className="amber-line">
               {fav && (
                 <span className="fav-mark">
