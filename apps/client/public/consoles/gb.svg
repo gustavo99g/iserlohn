@@ -1,1 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 196"><defs><linearGradient id="b" x1="0" x2="1"><stop offset="0" stop-color="#d4d1cb"/><stop offset="1" stop-color="#c2bfb8"/></linearGradient></defs><path d="M8 2h104a6 6 0 0 1 6 6v150q0 34-34 34H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6z" fill="url(#b)" stroke="#a9a59e" stroke-width="2"/><path d="M2 14h116" stroke="#b3afa8" stroke-width="1.5"/><rect x="14" y="22" width="92" height="74" rx="4" fill="#5d6170"/><rect x="30" y="32" width="60" height="54" fill="#8fae22"/><circle cx="21" cy="52" r="2.2" fill="#c42b3c"/><path d="M18 128h8v-8h8v8h8v8h-8v8h-8v-8h-8z" fill="#2a2a2e"/><circle cx="96" cy="124" r="8" fill="#9c2457"/><circle cx="78" cy="134" r="8" fill="#9c2457"/><rect x="40" y="158" width="15" height="5" rx="2.5" transform="rotate(-25 47 160)" fill="#8b8a90"/><rect x="60" y="158" width="15" height="5" rx="2.5" transform="rotate(-25 67 160)" fill="#8b8a90"/><g stroke="#9f9b94" stroke-width="3" stroke-linecap="round"><path d="M86 172l12-12"/><path d="M92 176l12-12"/><path d="M80 168l12-12"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 296">
+<path d="M10 0h160a10 10 0 0 1 10 10v226q0 60-60 60H10A10 10 0 0 1 0 286V10A10 10 0 0 1 10 0z" fill="#a9a59e"/>
+<path d="M11 2h158a9 9 0 0 1 9 9v224q0 58-58 58H11a9 9 0 0 1-9-9V11a9 9 0 0 1 9-9z" fill="#d1cec7"/>
+<path d="M2 20h176" stroke="#b5b1aa" stroke-width="1.5"/>
+<path d="M14 2v18M166 2v18" stroke="#b5b1aa" stroke-width="1.5"/>
+<text x="26" y="14" font-family="Arial,Helvetica,sans-serif" font-size="6" fill="#8d8a84" letter-spacing=".5">◁ OFF · ON ▷</text>
+<path d="M20 30h140a6 6 0 0 1 6 6v86q0 24-24 24H20a6 6 0 0 1-6-6V36a6 6 0 0 1 6-6z" fill="#5d5f6d"/>
+<path d="M22 37h34M139 37h19" stroke="#8a2148" stroke-width="1.4"/><path d="M22 40h34M139 40h19" stroke="#2b3778" stroke-width="1.4"/>
+<text x="60" y="41" textLength="76" font-family="Arial,Helvetica,sans-serif" font-size="4.8" fill="#c9c9d2" letter-spacing=".2">DOT MATRIX WITH STEREO SOUND</text>
+<rect x="46" y="48" width="96" height="86" fill="#8b9b2a"/>
+<rect x="46" y="48" width="96" height="86" fill="none" stroke="#6f7d1d" stroke-width="2"/>
+<path d="M50 52h88v6H50z" fill="#9aab33" opacity=".5"/>
+<circle cx="31" cy="78" r="3" fill="#b8213a"/><circle cx="31" cy="78" r="1.2" fill="#ff8a8a"/>
+<text x="20" y="92" font-family="Arial,Helvetica,sans-serif" font-size="4.6" fill="#c9c9d2">BATTERY</text>
+<text x="20" y="166" font-family="Georgia,'Times New Roman',serif" font-size="13" font-style="italic" font-weight="700" fill="#2c3a8c">Nintendo</text>
+<text x="80" y="166" font-family="Arial Black,Arial,sans-serif" font-size="13" font-style="italic" font-weight="900" fill="#2c3a8c">GAME BOY</text>
+<text x="150" y="159" font-family="Arial,sans-serif" font-size="5" fill="#2c3a8c">TM</text>
+<circle cx="42" cy="206" r="22" fill="#c4c1ba"/>
+<path d="M35 186h14v13h13v14H49v13H35v-13H22v-14h13z" fill="#2a2a2e"/>
+<path d="M35 186h14v2H35zM22 199h13v2H22zM49 199h13v2H49z" fill="#46464c"/>
+<circle cx="42" cy="206" r="3.5" fill="#1f1f22"/>
+<g transform="rotate(-25 136 200)"><rect x="104" y="188" width="64" height="26" rx="13" fill="#c4c1ba"/>
+<circle cx="117" cy="201" r="10.5" fill="#9c2457"/><circle cx="155" cy="201" r="10.5" fill="#9c2457"/>
+<circle cx="115" cy="198" r="4" fill="#b8396d" opacity=".55"/><circle cx="153" cy="198" r="4" fill="#b8396d" opacity=".55"/></g>
+<text x="111" y="227" font-family="Arial Black,Arial,sans-serif" font-size="8" fill="#2c3a8c">B</text>
+<text x="150" y="209" font-family="Arial Black,Arial,sans-serif" font-size="8" fill="#2c3a8c">A</text>
+<g transform="rotate(-25 72 248)"><rect x="56" y="238" width="22" height="13" rx="6.5" fill="#bdbab3"/><rect x="59" y="241" width="16" height="7" rx="3.5" fill="#86858c"/></g>
+<g transform="rotate(-25 102 248)"><rect x="86" y="238" width="22" height="13" rx="6.5" fill="#bdbab3"/><rect x="89" y="241" width="16" height="7" rx="3.5" fill="#86858c"/></g>
+<text x="56" y="268" font-family="Arial,sans-serif" font-size="5.5" fill="#2c3a8c" transform="rotate(-25 66 266)">SELECT</text>
+<text x="88" y="268" font-family="Arial,sans-serif" font-size="5.5" fill="#2c3a8c" transform="rotate(-25 96 266)">START</text>
+<g stroke-linecap="round" stroke-width="4.5">
+<path d="M124 270l26-26M132 276l26-26M140 282l26-26M116 264l26-26M148 287l22-22M108 258l22-22" stroke="#a8a49d"/>
+<path d="M124 270l26-26M132 276l26-26M140 282l26-26M116 264l26-26M148 287l22-22M108 258l22-22" stroke="#7b7871" stroke-width="2.2"/></g>
+</svg>

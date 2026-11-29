@@ -1,1 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 150"><defs><linearGradient id="t" y2="1" x2="0"><stop offset="0" stop-color="#4a4c53"/><stop offset="1" stop-color="#34363c"/></linearGradient></defs><rect x="6" y="20" width="208" height="114" rx="10" fill="url(#t)" stroke="#5b5d64" stroke-width="2"/><circle cx="76" cy="74" r="44" fill="#2b2d32" stroke="#5e6068" stroke-width="2"/><circle cx="76" cy="74" r="36" fill="#323439"/><circle cx="76" cy="74" r="6" fill="#1f2024"/><rect x="138" y="44" width="58" height="22" rx="11" fill="#2a2c31" stroke="#55575e"/><rect x="142" y="49" width="22" height="12" rx="6" fill="#55575f"/><rect x="170" y="49" width="22" height="12" rx="6" fill="#55575f"/><rect x="140" y="88" width="54" height="12" rx="3" fill="#25272b"/><circle cx="146" cy="112" r="3" fill="#6ee7b7"/><path d="M6 122h208" stroke="#26282c" stroke-width="2"/><rect x="26" y="128" width="40" height="6" fill="#1d1e22"/><rect x="154" y="128" width="40" height="6" fill="#1d1e22"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 214">
+<defs><radialGradient id="l" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#4e5056"/><stop offset="1" stop-color="#2f3035"/></radialGradient></defs>
+<path d="M14 0h272a14 14 0 0 1 14 14v170q0 16-16 22l-10 4q-6 2-14 2H40q-8 0-14-2l-10-4Q0 200 0 184V14A14 14 0 0 1 14 0z" fill="#1d1e22"/>
+<path d="M15 3h270a12 12 0 0 1 12 12v163H3V15A12 12 0 0 1 15 3z" fill="#3a3b41"/>
+<path d="M3 178h294v6q0 13-13 18l-10 4q-6 2-13 2H39q-7 0-13-2l-10-4Q3 197 3 184z" fill="#2c2d32"/>
+<path d="M3 178h294" stroke="#24252a" stroke-width="2"/>
+<path d="M3 26h294" stroke="#33343a" stroke-width="1.5"/>
+<circle cx="102" cy="100" r="74" fill="#2a2b30"/>
+<circle cx="102" cy="100" r="70" fill="url(#l)"/>
+<circle cx="102" cy="100" r="58" fill="none" stroke="#2b2c31" stroke-width="2"/>
+<circle cx="102" cy="100" r="20" fill="#35363c" stroke="#2a2b30" stroke-width="2"/>
+<text x="102" y="64" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-size="13" font-weight="900" letter-spacing="1.5" fill="#1f63c4">SEGA</text>
+<text x="102" y="146" text-anchor="middle" font-family="Arial,sans-serif" font-size="9" font-weight="700" letter-spacing="3" fill="#9da0a8">SATURN</text>
+<g transform="translate(102 100)"><circle r="7" fill="none" stroke="#5d606a" stroke-width="2.5"/><path d="M0-11v22M-11 0h22" stroke="#4a4c54" stroke-width="1.2"/></g>
+<rect x="196" y="44" width="40" height="20" rx="10" fill="#2a2b30"/><rect x="199" y="47" width="34" height="14" rx="7" fill="#55575e"/>
+<rect x="244" y="44" width="40" height="20" rx="10" fill="#2a2b30"/><rect x="247" y="47" width="34" height="14" rx="7" fill="#55575e"/>
+<g font-family="Arial,sans-serif" font-size="6.5" fill="#8a8d95" text-anchor="middle"><text x="216" y="74">OPEN</text><text x="264" y="74">RESET</text></g>
+<rect x="196" y="92" width="88" height="30" rx="3" fill="#2f3035" stroke="#2a2b30" stroke-width="2"/>
+<text x="240" y="111" text-anchor="middle" font-family="Arial,sans-serif" font-size="8" letter-spacing="1" fill="#6f727b">CARTRIDGE</text>
+<path d="M196 140h88M196 146h88M196 152h88M196 158h88" stroke="#323338" stroke-width="2.5"/>
+<circle cx="200" cy="170" r="2.6" fill="#45e07a"/><text x="207" y="172.5" font-family="Arial,sans-serif" font-size="6" fill="#8a8d95">POWER</text>
+<circle cx="250" cy="170" r="2.6" fill="#e0a32a"/><text x="257" y="172.5" font-family="Arial,sans-serif" font-size="6" fill="#8a8d95">ACCESS</text>
+<g fill="#16171a"><rect x="40" y="188" width="44" height="12" rx="3"/><rect x="104" y="188" width="44" height="12" rx="3"/></g>
+<g fill="#45474e"><rect x="45" y="191" width="34" height="6" rx="2"/><rect x="109" y="191" width="34" height="6" rx="2"/></g>
+</svg>

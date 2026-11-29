@@ -1,1 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 170"><rect x="10" y="20" width="200" height="62" rx="6" fill="#202124" stroke="#3a3b40" stroke-width="2"/><ellipse cx="110" cy="44" rx="58" ry="14" fill="#151618" stroke="#34353a"/><rect x="74" y="38" width="72" height="10" rx="2" fill="#0c0c0d"/><circle cx="36" cy="64" r="8" fill="#151618" stroke="#45464c"/><circle cx="36" cy="64" r="3" fill="#d43b3b"/><rect x="160" y="60" width="34" height="8" rx="2" fill="#2d2e33"/><rect x="10" y="88" width="200" height="66" rx="6" fill="#26272b" stroke="#3a3b40" stroke-width="2"/><rect x="26" y="104" width="168" height="18" rx="3" fill="#18191c" stroke="#3c3d43"/><path d="M26 113h168" stroke="#2f3035"/><circle cx="182" cy="138" r="3" fill="#d43b3b"/><rect x="26" y="134" width="44" height="8" rx="2" fill="#323338"/><path d="M10 84h200" stroke="#111" stroke-width="3"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 220">
+<path d="M24 4h252l18 26H6z" fill="#2b2c30"/>
+<path d="M24 4h252l18 26H6z" fill="none" stroke="#1a1b1e" stroke-width="2" stroke-linejoin="round"/>
+<ellipse cx="150" cy="17" rx="70" ry="10" fill="#1d1e21"/>
+<ellipse cx="150" cy="17" rx="62" ry="8" fill="#26272b"/>
+<rect x="104" y="13" width="92" height="7" rx="2" fill="#0d0d0f"/>
+<path d="M98 13l3-4M202 13l-3-4" stroke="#c8a83a" stroke-width="1"/>
+<text x="54" y="22" font-family="Arial Black,Arial,sans-serif" font-size="7" fill="#c9cbd1" letter-spacing=".5" transform="skewX(-20) translate(8 0)">16-BIT</text>
+<rect x="6" y="30" width="288" height="56" rx="3" fill="#1f2023"/>
+<path d="M6 30h288v6H6z" fill="#34353a"/>
+<rect x="18" y="44" width="70" height="14" rx="2" fill="#141517"/>
+<rect x="22" y="47" width="22" height="8" rx="1.5" fill="#55575e"/>
+<text x="18" y="70" font-family="Arial,sans-serif" font-size="6.5" fill="#8d9098">POWER · OFF ON</text>
+<rect x="104" y="44" width="56" height="14" rx="2" fill="#141517"/>
+<rect x="134" y="47" width="14" height="8" rx="1.5" fill="#55575e"/>
+<text x="104" y="70" font-family="Arial,sans-serif" font-size="6.5" fill="#8d9098">VOLUME</text>
+<circle cx="178" cy="51" r="5" fill="#0c0c0e" stroke="#3a3b40" stroke-width="1.5"/>
+<text x="171" y="70" font-family="Arial,sans-serif" font-size="6.5" fill="#8d9098">PHONES</text>
+<circle cx="204" cy="51" r="3" fill="#e2312e"/>
+<text x="216" y="56" font-family="Arial Black,Arial,sans-serif" font-size="15" font-weight="900" fill="#1f63c4" letter-spacing="1">SEGA</text>
+<text x="216" y="70" font-family="Arial,sans-serif" font-size="7" font-weight="700" fill="#c9cbd1" letter-spacing="1.4">GENESIS</text>
+<path d="M6 86h288" stroke="#0e0e10" stroke-width="3"/>
+<rect x="6" y="90" width="288" height="112" rx="4" fill="#2a2b2f"/>
+<path d="M6 90h288v8H6z" fill="#3a3b40"/>
+<rect x="30" y="112" width="240" height="34" rx="3" fill="#18191c"/>
+<rect x="34" y="116" width="232" height="26" rx="2" fill="#222327"/>
+<path d="M34 129h232" stroke="#1a1b1e" stroke-width="2"/>
+<text x="150" y="133" text-anchor="middle" font-family="Arial,sans-serif" font-size="7" fill="#55575e" letter-spacing="2">COMPACT DISC</text>
+<rect x="30" y="160" width="62" height="18" rx="3" fill="#18191c"/><rect x="33" y="163" width="56" height="12" rx="2" fill="#45474e"/>
+<text x="61" y="188" text-anchor="middle" font-family="Arial,sans-serif" font-size="6.5" fill="#8d9098">OPEN/CLOSE</text>
+<circle cx="112" cy="169" r="3" fill="#e2312e"/><text x="119" y="171.5" font-family="Arial,sans-serif" font-size="6" fill="#8d9098">ACCESS</text>
+<text x="270" y="176" text-anchor="end" font-family="Arial Black,Arial,sans-serif" font-size="16" font-weight="900" fill="#d7d9de" letter-spacing="1">SEGA CD</text>
+<path d="M192 184h78" stroke="#e2312e" stroke-width="2"/>
+<rect x="18" y="202" width="40" height="10" rx="2" fill="#151618"/><rect x="242" y="202" width="40" height="10" rx="2" fill="#151618"/>
+</svg>
