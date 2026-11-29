@@ -192,24 +192,68 @@ fn m3u_members(dir: &Path, m3us: &[String]) -> HashSet<String> {
     out
 }
 
-/// "Jogo (USA) (Disc 2)" -> ("Jogo (USA)", 2). Aceita Disc, Disk, Disco e CD, e "(Disc 1 of 2)".
+/// "Jogo (USA) (Disc 2)" -> ("Jogo (USA)", 2). Aceita Disc, Disk, Disco e CD, com ou sem parênteses
+/// ou colchetes, com ou sem espaço antes do número, e "(Disc 1 of 2)": "Jogo Disc 1", "Jogo - CD2", "Jogo [Disc 1]".
 pub fn disc_of(stem: &str) -> Option<(String, u32)> {
+    // Só ASCII nos índices: com acentos a troca de caixa pode mudar o tamanho.
     let lower = stem.to_lowercase();
-    // Os índices de `lower` só valem para `stem` se a troca de caixa não mudou o tamanho.
     if lower.len() != stem.len() {
         return None;
     }
-    for word in ["(disc ", "(disk ", "(disco ", "(cd "] {
-        let Some(start) = lower.find(word) else { continue };
-        let rest = &lower[start + word.len()..];
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        let Ok(n) = digits.parse() else { continue };
-        let Some(close) = rest.find(')') else { continue };
-        let end = start + word.len() + close + 1;
-        let base = format!("{} {}", stem[..start].trim_end(), stem[end..].trim_start());
-        return Some((base.trim().to_string(), n));
+    let bytes = lower.as_bytes();
+    let mut found = None;
+    for word in ["disco", "disc", "disk", "cd"] {
+        let mut from = 0;
+        while let Some(pos) = lower[from..].find(word) {
+            let start = from + pos;
+            from = start + word.len();
+            // Precisa começar uma palavra: início, espaço, hífen, sublinhado ou abre parênteses/colchetes.
+            if start > 0 && !matches!(bytes[start - 1], b' ' | b'-' | b'_' | b'(' | b'[') {
+                continue;
+            }
+            let mut i = start + word.len();
+            while i < bytes.len() && matches!(bytes[i], b' ' | b'_' | b'-') {
+                i += 1;
+            }
+            let digits_start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            let Ok(n) = lower[digits_start..i].parse::<u32>() else { continue };
+            // " of 2" opcional.
+            if lower[i..].starts_with(" of ") {
+                let mut j = i + 4;
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > i + 4 {
+                    i = j;
+                }
+            }
+            // O número tem que terminar a palavra.
+            if i < bytes.len() && !matches!(bytes[i], b' ' | b')' | b']' | b'-' | b'_' | b'.') {
+                continue;
+            }
+            let mut begin = start;
+            let mut end = i;
+            if begin > 0 && matches!(bytes[begin - 1], b'(' | b'[') && end < bytes.len() && matches!(bytes[end], b')' | b']') {
+                begin -= 1;
+                end += 1;
+            }
+            // Tira o separador que sobrou antes ("Jogo - Disc 1" -> "Jogo").
+            let head = stem[..begin].trim_end_matches([' ', '-', '_']);
+            let tail = stem[end..].trim_start_matches([' ', '-', '_']);
+            let base = if tail.is_empty() { head.to_string() } else { format!("{head} {tail}") };
+            if !base.trim().is_empty() {
+                found = Some((base.trim().to_string(), n));
+                break;
+            }
+        }
+        if found.is_some() {
+            break;
+        }
     }
-    None
+    found
 }
 
 fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
@@ -374,6 +418,13 @@ mod tests {
         assert_eq!(disc_of("Jogo (Disc 1 of 2) (En,Fr)"), Some(("Jogo (En,Fr)".into(), 1)));
         assert_eq!(disc_of("Jogo (CD 3)"), Some(("Jogo".into(), 3)));
         assert_eq!(disc_of("Discworld (USA)"), None);
+        assert_eq!(disc_of("Shadow Hearts - Covenant Disc 2"), Some(("Shadow Hearts - Covenant".into(), 2)));
+        assert_eq!(disc_of("Shadow Hearts Disc1"), Some(("Shadow Hearts".into(), 1)));
+        assert_eq!(disc_of("Jogo - CD2 (USA)"), Some(("Jogo (USA)".into(), 2)));
+        assert_eq!(disc_of("Jogo [Disc 1]"), Some(("Jogo".into(), 1)));
+        assert_eq!(disc_of("Jogo (Disco 2)"), Some(("Jogo".into(), 2)));
+        assert_eq!(disc_of("CD Man"), None);
+        assert_eq!(disc_of("Disc 2"), None);
 
         let tmp = std::env::temp_dir().join(format!("iserlohn-discs-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
