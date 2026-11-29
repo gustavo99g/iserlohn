@@ -8,7 +8,7 @@ import { useStored } from "./useStored";
 const ESDE_MEDIA = "/storage/emulated/0/ES-DE/downloaded_media";
 const DUCKSTATION = "com.github.stenzek.duckstation";
 
-/** "/storage/1234-ABCD/ROMs/psx/jogo.chd" -> content://.../document/1234-ABCD%3AROMs%2Fpsx%2Fjogo.chd */
+/** "/storage/1234-ABCD/games/psx/jogo.chd" -> content://.../document/1234-ABCD%3Agames%2Fpsx%2Fjogo.chd */
 function documentUri(path: string) {
   const m = path.match(/^\/storage\/emulated\/0\/(.*)$/) ?? path.match(/^\/storage\/([^/]+)\/(.*)$/);
   if (!m) return "";
@@ -19,6 +19,7 @@ function documentUri(path: string) {
 export function SdTest() {
   const [log, setLog] = useState<string[]>([]);
   const [sdRoot, setSdRoot] = useStored("sdRoot", "");
+  const [romsDir, setRomsDir] = useStored("romsDir", "");
   const [mediaRoot, setMediaRoot] = useStored("esdeMedia", ESDE_MEDIA);
   const [systems, setSystems] = useState<api.SystemFolder[]>([]);
   const [psxRom, setPsxRom] = useStored("psxRom", "");
@@ -40,13 +41,16 @@ export function SdTest() {
         add(`    ${v.description} · ${v.path || "(sem caminho)"} · ${v.removable ? "removível" : "interno"} · ${v.state}`),
       );
       const sd = vols.find((v) => v.removable && v.path);
-      if (sd) setSdRoot(sd.path);
+      if (sd) {
+        setSdRoot(sd.path);
+        if (!romsDir) setRomsDir(`${sd.path}/games`);
+      }
       return sd ? `SD em ${sd.path}` : "nenhum cartão SD com caminho";
     });
 
   const readRoms = () =>
-    step(`ROMs em ${sdRoot}/ROMs`, async () => {
-      const list = await api.scanRoms(sdRoot);
+    step(`ROMs em ${romsDir}`, async () => {
+      const list = await api.scanRoms(romsDir);
       setSystems(list);
       list.forEach((s) => add(`    ${s.system}: ${s.count} · ${s.sample.slice(0, 2).join(" | ")}`));
       const psx = list.find((s) => s.system === "psx");
@@ -95,6 +99,10 @@ export function SdTest() {
       <button onClick={findSd}>1. Achar o cartão SD</button>
       <label>
         Raiz do SD <input value={sdRoot} placeholder="/storage/XXXX-XXXX" onChange={(e) => setSdRoot(e.target.value)} />
+      </label>
+      <label>
+        Pasta das ROMs{" "}
+        <input value={romsDir} placeholder="/storage/XXXX-XXXX/games" onChange={(e) => setRomsDir(e.target.value)} />
       </label>
       <button onClick={readRoms}>2. Ler as ROMs do SD</button>
 

@@ -173,7 +173,7 @@ pub fn list_dir(path: String) -> CmdResult<Vec<DirEntry>> {
     Ok(out)
 }
 
-/// Uma pasta de sistema dentro de `ROMs/` (padrão do ES-DE): `snes`, `psx`...
+/// Uma pasta de sistema dentro da pasta de ROMs, com os nomes do ES-DE: `snes`, `psx`...
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemFolder {
@@ -185,11 +185,11 @@ pub struct SystemFolder {
     pub sample: Vec<String>,
 }
 
-/// Varre `<raiz>/ROMs` e conta os jogos de cada sistema.
+/// Varre a pasta de ROMs (por exemplo `/storage/XXXX-XXXX/games`) e conta os jogos de cada sistema.
 #[tauri::command]
 pub fn scan_roms(root: String) -> CmdResult<Vec<SystemFolder>> {
-    let roms = Path::new(&root).join("ROMs");
-    let rd = std::fs::read_dir(&roms).map_err(|e| format!("não li {}: {e}", roms.display()))?;
+    let roms = Path::new(&root);
+    let rd = std::fs::read_dir(roms).map_err(|e| format!("não li {}: {e}", roms.display()))?;
     let mut out = Vec::new();
     for entry in rd.filter_map(|e| e.ok()) {
         if !entry.file_type().is_ok_and(|t| t.is_dir()) {

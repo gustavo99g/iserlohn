@@ -15,10 +15,10 @@ A prioridade é ter um launcher local no Odin que substitua o ES-DE no dia a dia
 
 Pronta quando dá para deixar o ES-DE de lado: escolher um jogo do SD no controle e abrir em poucos segundos.
 
-As ROMs ficam no cartão SD no padrão de pastas do ES-DE (`ROMs/<sistema>`), e as mídias que o ES-DE já baixou ficam na memória interna, em `ES-DE/downloaded_media`.
+As ROMs ficam no cartão SD na pasta `games`, com uma subpasta por sistema nos nomes do ES-DE (`games/snes`, `games/psx`...), e as mídias que o ES-DE já baixou ficam na memória interna, em `ES-DE/downloaded_media`.
 
 1. [ ] Teste de risco: ler o SD, ler as mídias do ES-DE e abrir um jogo de PS1 no DuckStation
-2. [ ] Scanner local: varrer `ROMs/<sistema>` e guardar a biblioteca num SQLite no aparelho
+2. [ ] Scanner local: varrer `games/<sistema>` e guardar a biblioteca num SQLite no aparelho
 3. [ ] Ligar cada ROM à capa, ao print e ao fanart do ES-DE (sem mídia, um cartão com o nome)
 4. [ ] Telas do protótipo: carrossel de sistemas, grade do sistema e detalhes do jogo, todas no controle
 5. [ ] Lançamento: RetroArch com o core certo para os sistemas do Saturn para trás, e DuckStation para PS1

@@ -6,7 +6,7 @@ Notas sobre o que o app faz no Android e por quê. O código está em `plugins/a
 
 | O quê | Onde fica | Como o app lê |
 |---|---|---|
-| ROMs | Cartão SD, `/storage/XXXX-XXXX/ROMs/<sistema>` | Caminho direto, com "Acesso a todos os arquivos" |
+| ROMs | Cartão SD, `/storage/XXXX-XXXX/games/<sistema>` | Caminho direto, com "Acesso a todos os arquivos" |
 | Mídias do ES-DE | Memória interna, `/storage/emulated/0/ES-DE/downloaded_media/<sistema>/<tipo>` | Caminho direto |
 | Saves do RetroArch | Ao lado da ROM ou em `/storage/emulated/0/RetroArch/saves` | Caminho direto |
 
