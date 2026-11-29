@@ -10,7 +10,7 @@ const PAD: Record<number, Action> = {
 const KEYS: Record<string, Action> = {
   ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
   Enter: "a", " ": "a", Escape: "b", Backspace: "b",
-  q: "l1", e: "r1", "1": "l2", "3": "r2", Tab: "select", s: "start",
+  q: "l1", e: "r1", "1": "l2", "3": "r2", Tab: "select", s: "start", x: "x", y: "y",
 };
 const REPEATS = new Set<Action>(["up", "down", "left", "right"]);
 const REPEAT_DELAY = 380;

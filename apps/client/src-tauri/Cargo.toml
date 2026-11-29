@@ -19,7 +19,9 @@ serde_json.workspace = true
 # protocol-asset: a WebView mostra as capas direto do armazenamento (convertFileSrc).
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-iserlohn = { path = "../../../plugins/android" }
-# Sem TLS: o servidor só é acessado por http dentro da Tailscale.
 # Lê o gamelist.xml do ES-DE (sinopse, ano, gênero).
 roxmltree = "0.20"
+# Miniaturas das capas, para a grade não decodificar imagens grandes.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+tokio = { version = "1", features = ["sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

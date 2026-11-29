@@ -62,7 +62,9 @@ export type Media = {
   marquee?: string;
   titlescreen?: string;
   video?: string;
+  extras: Extra[];
 };
+export type Extra = { path: string; kind: "image" | "pdf"; label: string };
 export type Meta = {
   name?: string;
   desc?: string;
@@ -77,6 +79,10 @@ export type Game = { path: string; stem: string; media: Media; meta?: Meta | nul
 export type SystemGames = { id: string; games: Game[] };
 export const scanLibrary = (romsDir: string, mediaDir: string, systems: { id: string; extensions: string[] }[]) =>
   invoke<SystemGames[]>("scan_library", { romsDir, mediaDir, systems });
+
+/** Miniatura em cache de uma imagem do aparelho, com o tamanho da original. */
+export type Thumb = { path: string; width: number; height: number };
+export const thumbnail = (path: string, width: number) => invoke<Thumb>("thumbnail", { path, width });
 
 /** Caminho no aparelho -> URL que a WebView consegue mostrar (protocolo asset do Tauri). */
 export const fileUrl = (path?: string) => (path ? convertFileSrc(path) : undefined);

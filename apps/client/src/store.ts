@@ -61,3 +61,27 @@ export const formatWhen = (at: number) => {
   if (days < 30) return `há ${days} dias`;
   return new Date(at).toLocaleDateString("pt-BR");
 };
+
+/** Jogos marcados como favoritos (por caminho da ROM). */
+export const loadFavs = () => new Set(read<string[]>("lib:favs", []));
+export const saveFavs = (favs: Set<string>) => write("lib:favs", [...favs]);
+
+export type Sort = "az" | "played" | "recent";
+export const SORT_LABEL: Record<Sort, string> = { az: "A a Z", played: "Mais jogados", recent: "Jogados por último" };
+
+export type Prefs = {
+  sounds: boolean;
+  haptics: boolean;
+  videoSound: boolean;
+  sort: Sort;
+  /** Core do RetroArch escolhido por sistema, quando difere do padrão. */
+  cores: Record<string, string>;
+};
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {} };
+export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
+export const savePrefs = (p: Prefs) => write("lib:prefs", p);
+
+/** A última leitura da biblioteca, para o app abrir sem esperar o cartão SD. */
+export type LibraryCache<T> = { romsDir: string; mediaDir: string; at: number; library: T };
+export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>("lib:cache", null);
+export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write("lib:cache", c);

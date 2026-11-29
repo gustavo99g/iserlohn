@@ -40,6 +40,23 @@ export const SYSTEMS: SystemDef[] = [
 
 export const systemById = (id: string) => SYSTEMS.find((s) => s.id === id);
 
+/** Cores do RetroArch que fazem sentido em cada sistema (o primeiro é o padrão). */
+export const CORE_OPTIONS: Record<string, string[]> = {
+  gb: ["gambatte", "sameboy", "mgba", "gearboy"],
+  snes: ["snes9x", "bsnes", "bsnes_mercury_balanced", "snes9x2010"],
+  segacd: ["genesis_plus_gx", "picodrive"],
+  saturn: ["mednafen_saturn", "yabasanshiro", "kronos", "yabause"],
+  wonderswancolor: ["mednafen_wswan"],
+  dreamcast: ["flycast"],
+  gba: ["mgba", "gpsp", "vba_next", "vbam"],
+};
+
+/** O emulador do sistema já com o core que a pessoa escolheu nas configurações. */
+export function launcherFor(def: SystemDef, cores: Record<string, string>): Launcher {
+  const l = def.launcher;
+  return l.kind === "retroarch" && cores[def.id] ? { kind: "retroarch", core: cores[def.id] } : l;
+}
+
 export const launcherLabel = (l: Launcher) =>
   l.kind === "retroarch" ? `RetroArch · ${l.core}` : l.kind === "duckstation" ? "DuckStation" : `${l.emulator} (em breve)`;
 

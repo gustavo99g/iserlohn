@@ -13,6 +13,7 @@ pub fn run() {
             commands::list_dir,
             commands::scan_roms,
             commands::scan_library,
+            commands::thumbnail,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Iserlohn");

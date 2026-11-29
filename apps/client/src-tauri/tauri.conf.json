@@ -22,7 +22,8 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "/storage/**"
+          "/storage/**",
+          "$APPCACHE/**"
         ]
       }
     }

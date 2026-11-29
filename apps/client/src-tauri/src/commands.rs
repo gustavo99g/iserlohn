@@ -229,3 +229,99 @@ pub async fn scan_library(
         .await
         .map_err(|e| e.to_string())?
 }
+
+/// Miniatura pronta de uma imagem, com a proporção da original.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Thumb {
+    pub path: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// No máximo 3 miniaturas sendo geradas ao mesmo tempo, para não disputar o SD e a memória.
+static THUMB_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+
+/// Gera (ou reaproveita) uma miniatura JPEG da imagem em `path`, com `width` px de largura.
+/// Fica no cache do app, com nome tirado do caminho, da data e da largura: trocar a capa gera outra.
+#[tauri::command]
+pub async fn thumbnail(app: tauri::AppHandle, path: String, width: u32) -> CmdResult<Thumb> {
+    use tauri::Manager;
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("thumbs");
+    let _slot = THUMB_SLOTS.acquire().await.map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || make_thumb(&path, width, &dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
+    use std::hash::{Hash, Hasher};
+    let modified = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .map_err(|e| e.to_string())?
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (path, modified, width).hash(&mut h);
+    let key = format!("{:016x}", h.finish());
+    let out = dir.join(format!("{key}.jpg"));
+    let size_file = dir.join(format!("{key}.size"));
+
+    if let (true, Ok(size)) = (out.exists(), std::fs::read_to_string(&size_file)) {
+        if let Some((w, hh)) = size.trim().split_once('x') {
+            if let (Ok(w), Ok(hh)) = (w.parse(), hh.parse()) {
+                return Ok(Thumb { path: out.to_string_lossy().into_owned(), width: w, height: hh });
+            }
+        }
+    }
+
+    let img = image::ImageReader::open(path)
+        .map_err(|e| e.to_string())?
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .decode()
+        .map_err(|e| e.to_string())?;
+    let (w, hh) = (img.width(), img.height());
+    let small = if w > width { img.thumbnail(width, u32::MAX) } else { img };
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // JPEG não tem transparência: achata sobre o fundo escuro do app.
+    let rgba = small.to_rgba8();
+    let mut rgb = image::RgbImage::new(rgba.width(), rgba.height());
+    for (x, y, p) in rgba.enumerate_pixels() {
+        let a = p[3] as u32;
+        let mix = |c: u8, bg: u32| ((c as u32 * a + bg * (255 - a)) / 255) as u8;
+        rgb.put_pixel(x, y, image::Rgb([mix(p[0], 18), mix(p[1], 27), mix(p[2], 38)]));
+    }
+    let tmp = dir.join(format!("{key}.tmp"));
+    let mut file = std::io::BufWriter::new(std::fs::File::create(&tmp).map_err(|e| e.to_string())?);
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 85)
+        .encode_image(&rgb)
+        .map_err(|e| e.to_string())?;
+    drop(file);
+    std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+    let _ = std::fs::write(&size_file, format!("{w}x{hh}"));
+    Ok(Thumb { path: out.to_string_lossy().into_owned(), width: w, height: hh })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gera_e_reaproveita_miniatura() {
+        let tmp = std::env::temp_dir().join(format!("iserlohn-thumb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let src = tmp.join("capa.png");
+        image::RgbaImage::from_pixel(600, 840, image::Rgba([200, 30, 30, 255])).save(&src).unwrap();
+        let cache = tmp.join("thumbs");
+        let a = make_thumb(src.to_str().unwrap(), 240, &cache).unwrap();
+        assert_eq!((a.width, a.height), (600, 840));
+        let img = image::open(&a.path).unwrap();
+        assert_eq!((img.width(), img.height()), (240, 336));
+        let b = make_thumb(src.to_str().unwrap(), 240, &cache).unwrap();
+        assert_eq!(a.path, b.path);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

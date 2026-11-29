@@ -21,6 +21,17 @@ pub struct Media {
     pub marquee: Option<String>,
     pub titlescreen: Option<String>,
     pub video: Option<String>,
+    /// Materiais extras: manual, artes da caixa e o que estiver em `<mídias>/<sistema>/extras/<jogo>/`.
+    pub extras: Vec<Extra>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Extra {
+    pub path: String,
+    /// "image" ou "pdf".
+    pub kind: &'static str,
+    pub label: String,
 }
 
 /// Dados do jogo que o ES-DE guardou no `gamelist.xml` ao raspar.
@@ -58,6 +69,45 @@ pub struct SystemGames {
 
 const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp"];
 const VIDEO_EXT: &[&str] = &["mp4", "webm", "mkv"];
+const PDF_EXT: &[&str] = &["pdf"];
+
+/// Pastas do ES-DE que viram extras, com o nome que aparece no app.
+const EXTRA_DIRS: &[(&str, &str)] = &[
+    ("manuals", "Manual"),
+    ("backcovers", "Verso da caixa"),
+    ("3dboxes", "Caixa 3D"),
+    ("physicalmedia", "Mídia física"),
+    ("miximages", "Montagem"),
+];
+
+fn kind_of(p: &Path) -> Option<&'static str> {
+    let ext = p.extension()?.to_str()?.to_lowercase();
+    if IMAGE_EXT.contains(&ext.as_str()) {
+        Some("image")
+    } else if PDF_EXT.contains(&ext.as_str()) {
+        Some("pdf")
+    } else {
+        None
+    }
+}
+
+/// Arquivos soltos em `<mídias>/<sistema>/extras/<jogo>/` (guias, livros, artes), em ordem alfabética.
+fn custom_extras(dir: &Path) -> Vec<Extra> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Extra> = rd
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let p = e.path();
+            let kind = kind_of(&p)?;
+            let label = p.file_stem()?.to_string_lossy().into_owned();
+            Some(Extra { path: p.to_string_lossy().into_owned(), kind, label })
+        })
+        .collect();
+    out.sort_by_key(|x| x.label.to_lowercase());
+    out
+}
 
 /// Lê `gamelist.xml` e devolve os dados por nome de arquivo da ROM (em minúsculas).
 fn read_gamelist(file: &Path) -> HashMap<String, Meta> {
@@ -181,6 +231,13 @@ fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
     let marquees = media_index(&mdir.join("marquees"));
     let titles = media_index(&mdir.join("titlescreens"));
     let videos = index_with(&mdir.join("videos"), VIDEO_EXT);
+    let extra_dirs: Vec<(&str, HashMap<String, String>)> = EXTRA_DIRS
+        .iter()
+        .map(|(dir, label)| {
+            let exts: &[&str] = if *dir == "manuals" { PDF_EXT } else { IMAGE_EXT };
+            (*label, index_with(&mdir.join(dir), exts))
+        })
+        .collect();
 
     let mut games = Vec::new();
     for name in files {
@@ -199,6 +256,14 @@ fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
             marquee: marquees.get(&stem).cloned(),
             titlescreen: titles.get(&stem).cloned(),
             video: videos.get(&stem).cloned(),
+            extras: extra_dirs
+                .iter()
+                .filter_map(|(label, idx)| {
+                    let p = idx.get(&stem)?;
+                    Some(Extra { path: p.clone(), kind: kind_of(Path::new(p))?, label: label.to_string() })
+                })
+                .chain(custom_extras(&mdir.join("extras").join(&stem)))
+                .collect(),
         };
         let meta = gamelist.get(&name.to_lowercase()).cloned();
         games.push(Game { path: path.to_string_lossy().into_owned(), stem, media, meta });
@@ -236,6 +301,12 @@ mod tests {
         fs::write(roms.join("Outro.bin"), "").unwrap();
         fs::write(roms.join("leia.txt"), "").unwrap();
         fs::write(media.join("Jogo (USA).png"), "").unwrap();
+        fs::create_dir_all(tmp.join("media/psx/manuals")).unwrap();
+        fs::write(tmp.join("media/psx/manuals/Jogo (USA).pdf"), "").unwrap();
+        fs::create_dir_all(tmp.join("media/psx/extras/Jogo (USA)")).unwrap();
+        fs::write(tmp.join("media/psx/extras/Jogo (USA)/Guia.pdf"), "").unwrap();
+        fs::write(tmp.join("media/psx/extras/Jogo (USA)/Arte.jpg"), "").unwrap();
+        fs::write(tmp.join("media/psx/extras/Jogo (USA)/notas.txt"), "").unwrap();
 
         let spec = SystemSpec { id: "psx".into(), extensions: vec!["m3u".into(), "chd".into(), "cue".into()] };
         let out = scan(tmp.join("games").to_str().unwrap(), tmp.join("media").to_str().unwrap(), &[spec]).unwrap();
@@ -243,6 +314,8 @@ mod tests {
         assert_eq!(names, ["Jogo (USA)", "Outro"]);
         assert!(out[0].games[0].media.cover.is_some());
         assert!(out[0].games[1].media.cover.is_none());
+        let extras: Vec<_> = out[0].games[0].media.extras.iter().map(|x| (x.label.as_str(), x.kind)).collect();
+        assert_eq!(extras, [("Manual", "pdf"), ("Arte", "image"), ("Guia", "pdf")]);
         let _ = fs::remove_dir_all(&tmp);
     }
 

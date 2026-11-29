@@ -77,6 +77,8 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         super.load(webView)
+        // Deixa o vídeo de prévia tocar com som sem um toque na tela antes (o controle não conta como toque).
+        webView.settings.mediaPlaybackRequiresUserGesture = false
         // Plano B do controle: repassa os botões para o JavaScript.
         // Retorna false para a WebView continuar recebendo a tecla normalmente.
         webView.setOnKeyListener { _, keyCode, event ->
