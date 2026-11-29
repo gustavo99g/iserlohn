@@ -29,6 +29,12 @@ export function Settings({
   onRescan,
   onDebug,
   onSetup,
+  scrape,
+  keys,
+  onKeys,
+  onScrape,
+  onStopScrape,
+  onClearScraped,
   onClose,
   sound,
 }: {
@@ -41,13 +47,20 @@ export function Settings({
   onRescan: () => void;
   onDebug: () => void;
   onSetup: () => void;
+  /** Andamento do scraper, quando está rodando ou acabou de rodar. */
+  scrape: ScrapeStatus | null;
+  keys: store.ScraperKeys;
+  onKeys: (k: store.ScraperKeys) => void;
+  onScrape: (retry: boolean) => void;
+  onStopScrape: () => void;
+  onClearScraped: () => void;
   onClose: () => void;
   sound: (s: Sound) => void;
 }) {
   const [sec, setSec] = useState(0);
   const [zone, setZone] = useState<"nav" | "rows">("nav");
   const [row, setRow] = useState(0);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<null | "folders" | "keys">(null);
   const rowsRef = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<store.Prefs>) => onPrefs({ ...prefs, ...patch });
 
@@ -58,7 +71,7 @@ export function Settings({
       rows: [
         { kind: "info", label: "Pasta das ROMs", desc: store.romsDirsOf(folders).join(" · ") || "não definida" },
         { kind: "info", label: "Mídias do ES-DE", desc: folders.mediaDir },
-        { kind: "action", label: "Trocar as pastas", desc: "Abre os campos para digitar (pelo toque)", button: "Editar", act: () => setEditing(true) },
+        { kind: "action", label: "Trocar as pastas", desc: "Abre os campos para digitar (pelo toque)", button: "Editar", act: () => setEditing("folders") },
         {
           kind: "action",
           label: "Ler a biblioteca de novo",
@@ -74,6 +87,34 @@ export function Settings({
         { kind: "toggle", label: "Mostrar sistemas sem jogos", desc: "Todos os sistemas conhecidos aparecem no carrossel, mesmo vazios", on: prefs.showEmpty, set: (v) => set({ showEmpty: v }) },
         { kind: "action", label: "Refazer o primeiro uso", desc: prefs.deviceName ? `Nome do aparelho: ${prefs.deviceName}` : "Nome do aparelho e pastas de jogos", button: "Abrir", act: onSetup },
         { kind: "toggle", label: "Mostrar jogos escondidos", desc: "Aparecem apagados na grade, para você trazer de volta", on: prefs.showHidden, set: (v) => set({ showHidden: v }) },
+      ],
+    },
+    {
+      id: "art",
+      label: "Artes",
+      rows: [
+        {
+          kind: "action",
+          label: "Baixar as artes que faltam",
+          desc: scrape
+            ? scrape.running
+              ? `${scrape.done} de ${scrape.total} · ${scrape.current}`
+              : `Pronto: ${scrape.got} artes novas em ${scrape.total} jogos${scrape.error ? ` · ${scrape.error}` : ""}`
+            : "Capas e prints; com as chaves abaixo, também fanart e logo",
+          button: scrape?.running ? "Parar" : "Baixar",
+          act: () => (scrape?.running ? onStopScrape() : onScrape(false)),
+        },
+        { kind: "action", label: "Tentar de novo os que faltaram", desc: "Por padrão, jogo sem arte só é procurado de novo quando você muda as fontes", button: "Tentar", act: () => !scrape?.running && onScrape(true) },
+        { kind: "action", label: "Chave do SteamGridDB", desc: keys.steamgriddb ? "Definida · fanart e logo" : "Não definida · gere em steamgriddb.com, Preferências, API", button: "Editar", act: () => setEditing("keys") },
+        {
+          kind: "action",
+          label: "Conta do ScreenScraper",
+          desc: store.hasScreenScraper(keys) ? `Definida · ${keys.ss.user}` : "Não definida · precisa do devid e devpassword, além do seu usuário",
+          button: "Editar",
+          act: () => setEditing("keys"),
+        },
+        { kind: "info", label: "Sem chave nenhuma", desc: "Usa as capas do libretro, que batem com ROMs no padrão No-Intro e Redump" },
+        { kind: "action", label: "Apagar as artes baixadas", desc: "As mídias do ES-DE continuam", button: "Apagar", act: onClearScraped },
       ],
     },
     {
@@ -117,7 +158,7 @@ export function Settings({
       id: "about",
       label: "Sobre o Iserlohn",
       rows: [
-        { kind: "info", label: "Versão 0.2", desc: "Launcher local. Saves na nuvem chegam na 0.5." },
+        { kind: "info", label: "Versão 0.3", desc: "Launcher local com artes próprias. Saves na nuvem chegam na 0.5." },
         { kind: "info", label: "Fotos dos consoles", desc: "Evan Amos, Wikimedia Commons (domínio público, CC0 e CC BY-SA 3.0)" },
         { kind: "action", label: "Ferramentas de teste", desc: "Testes do controle, do cartão SD e do servidor", button: "Abrir", act: onDebug },
       ],
@@ -247,14 +288,24 @@ export function Settings({
         </section>
       </div>
 
-      {editing && (
+      {editing === "folders" && (
         <FolderEditor
           folders={folders}
           onSave={(f) => {
             onFolders(f);
-            setEditing(false);
+            setEditing(null);
           }}
-          onCancel={() => setEditing(false)}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+      {editing === "keys" && (
+        <KeysEditor
+          keys={keys}
+          onSave={(k) => {
+            onKeys(k);
+            setEditing(null);
+          }}
+          onCancel={() => setEditing(null)}
         />
       )}
 
@@ -291,6 +342,49 @@ function FolderEditor({ folders, onSave, onCancel }: { folders: store.Folders; o
       <div className="row">
         <button type="button" className="primary" onClick={() => onSave(f)}>
           Salvar e ler de novo
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export type ScrapeStatus = { running: boolean; done: number; total: number; current: string; got: number; error?: string };
+
+function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSave: (k: store.ScraperKeys) => void; onCancel: () => void }) {
+  const [k, setK] = useState(keys);
+  const ss = (patch: Partial<store.ScraperKeys["ss"]>) => setK({ ...k, ss: { ...k.ss, ...patch } });
+  return (
+    <div className="folder-editor">
+      <label>
+        Chave do SteamGridDB
+        <input value={k.steamgriddb} onChange={(e) => setK({ ...k, steamgriddb: e.target.value.trim() })} />
+      </label>
+      <div className="row">
+        <label>
+          ScreenScraper: devid
+          <input value={k.ss.devId} onChange={(e) => ss({ devId: e.target.value.trim() })} />
+        </label>
+        <label>
+          devpassword
+          <input type="password" value={k.ss.devPassword} onChange={(e) => ss({ devPassword: e.target.value })} />
+        </label>
+      </div>
+      <div className="row">
+        <label>
+          Seu usuário
+          <input value={k.ss.user} onChange={(e) => ss({ user: e.target.value.trim() })} />
+        </label>
+        <label>
+          Sua senha
+          <input type="password" value={k.ss.password} onChange={(e) => ss({ password: e.target.value })} />
+        </label>
+      </div>
+      <div className="row">
+        <button type="button" className="primary" onClick={() => onSave(k)}>
+          Salvar
         </button>
         <button type="button" onClick={onCancel}>
           Cancelar

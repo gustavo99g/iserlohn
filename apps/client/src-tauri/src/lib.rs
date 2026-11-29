@@ -1,5 +1,6 @@
 mod commands;
 mod library;
+mod scraper;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -15,6 +16,8 @@ pub fn run() {
             commands::scan_roms,
             commands::scan_library,
             commands::thumbnail,
+            commands::scrape_game,
+            commands::clear_scraped,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Iserlohn");

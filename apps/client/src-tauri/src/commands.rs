@@ -251,13 +251,15 @@ pub fn scan_roms(root: String) -> CmdResult<Vec<SystemFolder>> {
 /// Biblioteca do aparelho: os jogos de cada sistema com as mídias do ES-DE.
 #[tauri::command]
 pub async fn scan_library(
+    app: tauri::AppHandle,
     roms_dir: String,
     media_dir: String,
     systems: Vec<crate::library::SystemSpec>,
 ) -> CmdResult<Vec<crate::library::SystemGames>> {
     // Ler centenas de arquivos no SD trava a thread: roda fora das threads async.
+    let own = own_media_dir(&app).ok();
     tauri::async_runtime::spawn_blocking(move || {
-        crate::library::scan(&roms_dir, &media_dir, &systems)
+        crate::library::scan(&roms_dir, &media_dir, own.as_deref(), &systems)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -274,6 +276,36 @@ pub struct Thumb {
 
 /// No máximo 3 miniaturas sendo geradas ao mesmo tempo, para não disputar o SD e a memória.
 static THUMB_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+
+/// Onde o scraper próprio guarda as artes (memória interna do app).
+fn own_media_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
+    use tauri::Manager;
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("media"))
+}
+
+/// Baixa as artes que faltam de um jogo (ScreenScraper, libretro e SteamGridDB).
+#[tauri::command]
+pub async fn scrape_game(
+    app: tauri::AppHandle,
+    req: crate::scraper::ScrapeRequest,
+) -> CmdResult<crate::scraper::ScrapeResult> {
+    let dir = own_media_dir(&app)?;
+    Ok(crate::scraper::scrape(&dir, req).await)
+}
+
+/// Apaga as artes baixadas pelo scraper (as do ES-DE ficam).
+#[tauri::command]
+pub fn clear_scraped(app: tauri::AppHandle) -> CmdResult<()> {
+    let dir = own_media_dir(&app)?;
+    match std::fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
 
 /// Gera (ou reaproveita) uma miniatura JPEG da imagem em `path`, com `width` px de largura.
 /// Fica no cache do app, com nome tirado do caminho, da data e da largura: trocar a capa gera outra.

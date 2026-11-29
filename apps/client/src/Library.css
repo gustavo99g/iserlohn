@@ -522,3 +522,4 @@ html, body, #root { height: 100%; }
 .setup-btn.on { box-shadow: 0 0 0 3px #0f1620, 0 0 0 5px #c8e0f4; }
 .setup-other .setup-input { width: 520px; font: 15px var(--mono); text-transform: none; letter-spacing: 0; }
 .setup-actions { margin-top: auto; display: flex; gap: 12px; }
+.folder-editor .row label { flex: 1; min-width: 0; }

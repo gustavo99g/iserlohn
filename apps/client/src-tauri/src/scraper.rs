@@ -1,0 +1,446 @@
+//! Scraper próprio: baixa capa, print, tela de título, fanart e logo de cada jogo para a memória
+//! interna do app, sem depender do ES-DE. As fontes, na ordem em que são tentadas:
+//!
+//! 1. ScreenScraper, quando há credenciais (as de desenvolvedor e as do usuário);
+//! 2. thumbnails do libretro (sem chave; o nome do arquivo precisa estar no padrão No-Intro/Redump);
+//! 3. SteamGridDB, com a chave da pessoa, para fanart e logo.
+//!
+//! As artes ficam em `<dados do app>/media/<sistema>/<covers|screenshots|...>/<nome do jogo>.<ext>`,
+//! o mesmo formato do `downloaded_media` do ES-DE, e a leitura da biblioteca prefere estas.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Os tipos de arte e a pasta de cada um (iguais às do ES-DE).
+pub const KINDS: &[(&str, &str)] = &[
+    ("cover", "covers"),
+    ("screenshot", "screenshots"),
+    ("titlescreen", "titlescreens"),
+    ("fanart", "fanart"),
+    ("marquee", "marquees"),
+];
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenScraperLogin {
+    pub dev_id: String,
+    pub dev_password: String,
+    pub user: String,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScrapeRequest {
+    /// Id do sistema no padrão do ES-DE (`snes`, `psx`...).
+    pub system: String,
+    /// Nome do jogo sem extensão, como a biblioteca guarda (para discos, sem o "(Disc 1)").
+    pub stem: String,
+    /// Arquivo da ROM (o ScreenScraper busca pelo nome do arquivo).
+    pub rom_path: String,
+    /// Título limpo, para buscar no SteamGridDB.
+    pub title: String,
+    /// Quais artes faltam: `cover`, `screenshot`, `titlescreen`, `fanart`, `marquee`.
+    pub want: Vec<String>,
+    #[serde(default)]
+    pub steamgriddb_key: String,
+    #[serde(default)]
+    pub screenscraper: Option<ScreenScraperLogin>,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct ScrapeResult {
+    /// Artes baixadas, com a fonte de cada uma (`cover: libretro`).
+    pub got: Vec<String>,
+    /// Artes que nenhuma fonte tinha.
+    pub missed: Vec<String>,
+    /// Problemas de rede ou de credencial, para mostrar ao usuário.
+    pub errors: Vec<String>,
+}
+
+/// Nome de cada sistema nos thumbnails do libretro.
+pub fn libretro_system(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "gb" => "Nintendo - Game Boy",
+        "snes" => "Nintendo - Super Nintendo Entertainment System",
+        "gba" => "Nintendo - Game Boy Advance",
+        "gc" => "Nintendo - GameCube",
+        "wii" => "Nintendo - Wii",
+        "segacd" => "Sega - Mega-CD - Sega CD",
+        "saturn" => "Sega - Saturn",
+        "dreamcast" => "Sega - Dreamcast",
+        "psx" => "Sony - PlayStation",
+        "ps2" => "Sony - PlayStation 2",
+        "psp" => "Sony - PlayStation Portable",
+        "wonderswancolor" => "Bandai - WonderSwan Color",
+        _ => return None,
+    })
+}
+
+/// Id de cada sistema no ScreenScraper.
+pub fn screenscraper_system(id: &str) -> Option<u32> {
+    Some(match id {
+        "gb" => 9,
+        "snes" => 4,
+        "gba" => 12,
+        "gc" => 13,
+        "wii" => 16,
+        "segacd" => 20,
+        "saturn" => 22,
+        "dreamcast" => 23,
+        "psx" => 57,
+        "ps2" => 58,
+        "psp" => 61,
+        "wonderswancolor" => 46,
+        "switch" => 225,
+        _ => return None,
+    })
+}
+
+/// O libretro troca `&*/:`<>?\|"` por `_` no nome do arquivo.
+pub fn libretro_name(stem: &str) -> String {
+    stem.chars()
+        .map(|c| if "&*/:`<>?\\|\"".contains(c) { '_' } else { c })
+        .collect()
+}
+
+/// Codifica um pedaço de caminho de URL (espaços, parênteses, acentos).
+fn encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn kind_dir(kind: &str) -> Option<&'static str> {
+    KINDS.iter().find(|(k, _)| *k == kind).map(|(_, d)| *d)
+}
+
+/// Extensão pela assinatura do arquivo (as fontes nem sempre dizem o formato certo).
+fn ext_of(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("png")
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        Some("jpg")
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// Grava a arte e apaga versões antigas com outra extensão.
+fn save(dir: &Path, system: &str, kind: &str, stem: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let ext = ext_of(bytes).ok_or("arquivo baixado não é imagem")?;
+    let folder = dir
+        .join(system)
+        .join(kind_dir(kind).ok_or("tipo de arte desconhecido")?);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    for old in ["png", "jpg", "webp"] {
+        let _ = std::fs::remove_file(folder.join(format!("{stem}.{old}")));
+    }
+    let path = folder.join(format!("{stem}.{ext}"));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+async fn get_bytes(client: &reqwest::Client, url: &str) -> Result<Option<Vec<u8>>, String> {
+    let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
+    if resp.status() == 404 {
+        return Ok(None);
+    }
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    Ok(ext_of(&bytes).map(|_| bytes.to_vec()))
+}
+
+/// Uma URL de arte por tipo, achada no ScreenScraper.
+async fn screenscraper(
+    client: &reqwest::Client,
+    req: &ScrapeRequest,
+    login: &ScreenScraperLogin,
+) -> Result<Vec<(String, String)>, String> {
+    let Some(sys) = screenscraper_system(&req.system) else {
+        return Ok(Vec::new());
+    };
+    let file = Path::new(&req.rom_path)
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let size = std::fs::metadata(&req.rom_path)
+        .map(|m| m.len())
+        .unwrap_or(0);
+    let url = format!(
+        "https://api.screenscraper.fr/api2/jeuInfos.php?devid={}&devpassword={}&softname=iserlohn&output=json&ssid={}&sspassword={}&systemeid={sys}&romtype=rom&romnom={}&romtaille={size}",
+        encode(&login.dev_id),
+        encode(&login.dev_password),
+        encode(&login.user),
+        encode(&login.password),
+        encode(&file),
+    );
+    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    match resp.status().as_u16() {
+        200 => {}
+        404 => return Ok(Vec::new()),
+        401 | 403 => return Err("ScreenScraper recusou as credenciais".into()),
+        429 => return Err("ScreenScraper: limite de pedidos por minuto, tente mais tarde".into()),
+        430 | 431 => return Err("ScreenScraper: cota do dia acabou".into()),
+        code => return Err(format!("ScreenScraper respondeu {code}")),
+    }
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("ScreenScraper: {e}"))?;
+    Ok(screenscraper_medias(&json))
+}
+
+/// Escolhe, para cada tipo de arte, a mídia da melhor região (Brasil, EUA, mundo, Europa, Japão).
+pub fn screenscraper_medias(json: &serde_json::Value) -> Vec<(String, String)> {
+    let medias = json["response"]["jeu"]["medias"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let regions = ["br", "us", "wor", "eu", "ss", "jp"];
+    let types: &[(&str, &[&str])] = &[
+        ("cover", &["box-2D"]),
+        ("screenshot", &["ss"]),
+        ("titlescreen", &["sstitle"]),
+        ("fanart", &["fanart"]),
+        ("marquee", &["wheel-hd", "wheel"]),
+    ];
+    let mut out = Vec::new();
+    for (kind, names) in types {
+        let found = names.iter().find_map(|name| {
+            let of_type: Vec<&serde_json::Value> = medias
+                .iter()
+                .filter(|m| m["type"].as_str() == Some(name))
+                .collect();
+            let rank = |m: &&serde_json::Value| {
+                let r = m["region"].as_str().unwrap_or("");
+                regions
+                    .iter()
+                    .position(|x| *x == r)
+                    .unwrap_or(regions.len())
+            };
+            of_type
+                .into_iter()
+                .min_by_key(rank)
+                .and_then(|m| m["url"].as_str().map(str::to_string))
+        });
+        if let Some(url) = found {
+            out.push((kind.to_string(), url));
+        }
+    }
+    out
+}
+
+/// Fanart (hero) e logo do SteamGridDB, buscando pelo título.
+async fn steamgriddb(
+    client: &reqwest::Client,
+    title: &str,
+    key: &str,
+    want: &[&str],
+) -> Result<Vec<(String, String)>, String> {
+    let api = "https://www.steamgriddb.com/api/v2";
+    let get = |url: String| client.get(url).bearer_auth(key).send();
+    let resp = get(format!("{api}/search/autocomplete/{}", encode(title)))
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.status() == 401 {
+        return Err("SteamGridDB recusou a chave".into());
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|e| format!("SteamGridDB: {e}"))?;
+    let Some(id) = json["data"][0]["id"].as_u64() else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for (kind, path) in [("fanart", "heroes"), ("marquee", "logos")] {
+        if !want.contains(&kind) {
+            continue;
+        }
+        let resp = get(format!("{api}/{path}/game/{id}"))
+            .await
+            .map_err(|e| e.to_string())?;
+        let json: serde_json::Value = resp.json().await.unwrap_or_default();
+        if let Some(url) = json["data"][0]["url"].as_str() {
+            out.push((kind.to_string(), url.to_string()));
+        }
+    }
+    Ok(out)
+}
+
+/// Baixa as artes que faltam de um jogo. Cada fonte só é consultada para o que ainda falta.
+pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("Iserlohn")
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            return ScrapeResult {
+                errors: vec![e.to_string()],
+                missed: req.want.clone(),
+                ..Default::default()
+            };
+        }
+    };
+    let mut result = ScrapeResult::default();
+    let mut want: Vec<String> = req
+        .want
+        .iter()
+        .filter(|k| kind_dir(k).is_some())
+        .cloned()
+        .collect();
+    let take = |kind: &str,
+                source: &str,
+                bytes: &[u8],
+                want: &mut Vec<String>,
+                result: &mut ScrapeResult| {
+        match save(dir, &req.system, kind, &req.stem, bytes) {
+            Ok(_) => {
+                want.retain(|k| k != kind);
+                result.got.push(format!("{kind}: {source}"));
+            }
+            Err(e) => result.errors.push(e),
+        }
+    };
+
+    // 1) ScreenScraper
+    if let Some(login) = req
+        .screenscraper
+        .as_ref()
+        .filter(|l| !l.dev_id.is_empty() && !l.user.is_empty())
+    {
+        match screenscraper(&client, &req, login).await {
+            Ok(urls) => {
+                for (kind, url) in urls {
+                    if !want.contains(&kind) {
+                        continue;
+                    }
+                    match get_bytes(&client, &url).await {
+                        Ok(Some(b)) => take(&kind, "ScreenScraper", &b, &mut want, &mut result),
+                        Ok(None) => {}
+                        Err(e) => result.errors.push(format!("ScreenScraper: {e}")),
+                    }
+                }
+            }
+            Err(e) => result.errors.push(e),
+        }
+    }
+
+    // 2) libretro (capa, print e tela de título)
+    if let Some(sys) = libretro_system(&req.system) {
+        let names = [
+            libretro_name(&req.stem),
+            libretro_name(&format!("{} (Disc 1)", req.stem)),
+        ];
+        for (kind, folder) in [
+            ("cover", "Named_Boxarts"),
+            ("screenshot", "Named_Snaps"),
+            ("titlescreen", "Named_Titles"),
+        ] {
+            if !want.iter().any(|k| k == kind) {
+                continue;
+            }
+            for name in &names {
+                let url = format!(
+                    "https://thumbnails.libretro.com/{}/{folder}/{}.png",
+                    encode(sys),
+                    encode(name)
+                );
+                match get_bytes(&client, &url).await {
+                    Ok(Some(b)) => {
+                        take(kind, "libretro", &b, &mut want, &mut result);
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        result.errors.push(format!("libretro: {e}"));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 3) SteamGridDB (fanart e logo)
+    let rest: Vec<&str> = want
+        .iter()
+        .map(String::as_str)
+        .filter(|k| *k == "fanart" || *k == "marquee")
+        .collect();
+    if !req.steamgriddb_key.is_empty() && !rest.is_empty() {
+        match steamgriddb(&client, &req.title, &req.steamgriddb_key, &rest).await {
+            Ok(urls) => {
+                for (kind, url) in urls {
+                    match get_bytes(&client, &url).await {
+                        Ok(Some(b)) => take(&kind, "SteamGridDB", &b, &mut want, &mut result),
+                        Ok(None) => {}
+                        Err(e) => result.errors.push(format!("SteamGridDB: {e}")),
+                    }
+                }
+            }
+            Err(e) => result.errors.push(e),
+        }
+    }
+
+    result.missed = want;
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nome_no_padrao_do_libretro() {
+        assert_eq!(libretro_name("Ys I & II (Japan)"), "Ys I _ II (Japan)");
+        assert_eq!(
+            libretro_name("Chrono Trigger (USA)"),
+            "Chrono Trigger (USA)"
+        );
+        assert_eq!(
+            encode("Chrono Trigger (USA)"),
+            "Chrono%20Trigger%20%28USA%29"
+        );
+    }
+
+    #[test]
+    fn escolhe_a_melhor_regiao_no_screenscraper() {
+        let json = serde_json::json!({ "response": { "jeu": { "medias": [
+            { "type": "box-2D", "region": "jp", "url": "http://x/jp" },
+            { "type": "box-2D", "region": "us", "url": "http://x/us" },
+            { "type": "ss", "region": "wor", "url": "http://x/ss" },
+            { "type": "wheel", "region": "eu", "url": "http://x/wheel" },
+        ] } } });
+        let got = screenscraper_medias(&json);
+        assert!(got.contains(&("cover".into(), "http://x/us".into())));
+        assert!(got.contains(&("screenshot".into(), "http://x/ss".into())));
+        assert!(got.contains(&("marquee".into(), "http://x/wheel".into())));
+        assert!(!got.iter().any(|(k, _)| k == "fanart"));
+    }
+
+    #[test]
+    fn grava_com_a_extensao_certa_e_troca_a_antiga() {
+        let tmp = std::env::temp_dir().join(format!("iserlohn-scrape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let png = [0x89, b'P', b'N', b'G', 0, 0, 0, 0];
+        let jpg = [0xFF, 0xD8, 0xFF, 0xE0];
+        save(&tmp, "snes", "cover", "Jogo (USA)", &png).unwrap();
+        let p = save(&tmp, "snes", "cover", "Jogo (USA)", &jpg).unwrap();
+        assert!(p.ends_with("snes/covers/Jogo (USA).jpg"));
+        assert!(!tmp.join("snes/covers/Jogo (USA).png").exists());
+        assert!(save(&tmp, "snes", "cover", "x", b"<html>").is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

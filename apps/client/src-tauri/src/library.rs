@@ -277,7 +277,7 @@ pub fn disc_of(stem: &str) -> Option<(String, u32)> {
     found
 }
 
-fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
+fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec) -> SystemGames {
     // O ES-DE guarda o gamelist em ES-DE/gamelists/<sistema>, ao lado de downloaded_media.
     // Versões antigas deixavam na própria pasta de ROMs.
     let mut gamelist = media
@@ -317,11 +317,20 @@ fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
     let mut seen_stems = HashSet::new();
 
     let mdir = media.join(&spec.id);
-    let covers = media_index(&mdir.join("covers"));
-    let fanart = media_index(&mdir.join("fanart"));
-    let shots = media_index(&mdir.join("screenshots"));
-    let marquees = media_index(&mdir.join("marquees"));
-    let titles = media_index(&mdir.join("titlescreens"));
+    // As artes do scraper próprio (memória do app) passam na frente das do ES-DE.
+    let odir = own.map(|o| o.join(&spec.id));
+    let art = |sub: &str| {
+        let mut idx = media_index(&mdir.join(sub));
+        if let Some(o) = &odir {
+            idx.extend(media_index(&o.join(sub)));
+        }
+        idx
+    };
+    let covers = art("covers");
+    let fanart = art("fanart");
+    let shots = art("screenshots");
+    let marquees = art("marquees");
+    let titles = art("titlescreens");
     let videos = index_with(&mdir.join("videos"), VIDEO_EXT);
     let extra_dirs: Vec<(&str, HashMap<String, String>)> = EXTRA_DIRS
         .iter()
@@ -421,6 +430,7 @@ fn scan_system(roms: &Path, media: &Path, spec: &SystemSpec) -> SystemGames {
 pub fn scan(
     roms_dir: &str,
     media_dir: &str,
+    own_media: Option<&Path>,
     systems: &[SystemSpec],
 ) -> Result<Vec<SystemGames>, String> {
     let roms = Path::new(roms_dir);
@@ -430,7 +440,7 @@ pub fn scan(
     let media = Path::new(media_dir);
     Ok(systems
         .iter()
-        .map(|s| scan_system(roms, media, s))
+        .map(|s| scan_system(roms, media, own_media, s))
         .collect())
 }
 
@@ -472,6 +482,7 @@ mod tests {
         let out = scan(
             tmp.join("games").to_str().unwrap(),
             tmp.join("media").to_str().unwrap(),
+            None,
             &[spec],
         )
         .unwrap();
@@ -538,6 +549,7 @@ mod tests {
         let out = scan(
             tmp.join("games").to_str().unwrap(),
             tmp.join("media").to_str().unwrap(),
+            None,
             &[spec],
         )
         .unwrap();
@@ -582,5 +594,47 @@ mod tests {
         assert_eq!(g.year.as_deref(), Some("1994"));
         assert_eq!(g.developer.as_deref(), Some("Capcom"));
         assert_eq!(g.rating, Some(0.8));
+    }
+
+    #[test]
+    fn artes_do_scraper_passam_na_frente_das_do_esde() {
+        let tmp = std::env::temp_dir().join(format!("iserlohn-own-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("games/snes")).unwrap();
+        fs::create_dir_all(tmp.join("esde/snes/covers")).unwrap();
+        fs::create_dir_all(tmp.join("esde/snes/screenshots")).unwrap();
+        fs::create_dir_all(tmp.join("own/snes/covers")).unwrap();
+        fs::write(tmp.join("games/snes/Jogo (USA).sfc"), "").unwrap();
+        fs::write(tmp.join("esde/snes/covers/Jogo (USA).png"), "").unwrap();
+        fs::write(tmp.join("esde/snes/screenshots/Jogo (USA).png"), "").unwrap();
+        fs::write(tmp.join("own/snes/covers/Jogo (USA).jpg"), "").unwrap();
+        let spec = SystemSpec {
+            id: "snes".into(),
+            extensions: vec!["sfc".into()],
+        };
+        let own = tmp.join("own");
+        let out = scan(
+            tmp.join("games").to_str().unwrap(),
+            tmp.join("esde").to_str().unwrap(),
+            Some(&own),
+            &[spec],
+        )
+        .unwrap();
+        let media = &out[0].games[0].media;
+        assert!(
+            media
+                .cover
+                .as_deref()
+                .unwrap()
+                .ends_with("own/snes/covers/Jogo (USA).jpg")
+        );
+        assert!(
+            media
+                .screenshot
+                .as_deref()
+                .unwrap()
+                .ends_with("esde/snes/screenshots/Jogo (USA).png")
+        );
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

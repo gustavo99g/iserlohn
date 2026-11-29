@@ -3,7 +3,7 @@ import * as api from "./api";
 import { Debug } from "./Debug";
 import { Extras, Viewer } from "./Extras";
 import { Menu, MenuRow, cycle } from "./Menu";
-import { Settings } from "./Settings";
+import { ScrapeStatus, Settings } from "./Settings";
 import { Ended, Launching, Opening, SessionEnd, coreName } from "./Play";
 import { Details } from "./Details";
 import { EmptyLibrary, EmptySystem, Splash } from "./States";
@@ -73,6 +73,9 @@ export default function App() {
   const [nav, setNav] = useState(store.loadNav);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [details, setDetails] = useState(false);
+  const [keys, setKeys] = useState(store.loadScraperKeys);
+  const [scrape, setScrape] = useState<ScrapeStatus | null>(null);
+  const stopScrape = useRef(false);
   // Primeiro uso: quem já tinha a pasta das ROMs da 0.2 não passa por ele.
   const [setup, setSetup] = useState<null | { step: number }>(() => (store.loadSetupDone() || store.loadFolders().romsDir ? null : { step: 0 }));
   const [opening, setOpening] = useState<{ game: Entry; rom: string; op: Opening } | null>(null);
@@ -317,6 +320,66 @@ export default function App() {
     }
   };
 
+  /**
+   * Scraper: passa pelos jogos sem capa ou sem print (e sem fanart e logo, se houver chave),
+   * um por vez, e lê a biblioteca de novo no fim para as artes aparecerem.
+   */
+  const runScrape = async (retry: boolean) => {
+    if (!library || scrape?.running) return;
+    if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
+    const sig = store.scraperSignature(keys);
+    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
+    const missed = retry ? {} : store.loadScrapeMissed();
+    const jobs = library.flatMap((sg) =>
+      sg.games
+        .map((g) => {
+          const want: api.ScrapeRequest["want"] = [];
+          if (!g.media.cover) want.push("cover");
+          if (!g.media.screenshot) want.push("screenshot");
+          if (extra && !g.media.fanart) want.push("fanart");
+          if (extra && !g.media.marquee) want.push("marquee");
+          return { g, system: sg.id, want };
+        })
+        .filter((j) => j.want.length && missed[j.g.path] !== sig),
+    );
+    if (!jobs.length) return flash(retry ? "Nenhum jogo está sem arte." : "Nada novo para baixar. Para procurar de novo os que faltaram, use Tentar de novo.");
+    stopScrape.current = false;
+    let got = 0;
+    let error: string | undefined;
+    const nextMissed = { ...store.loadScrapeMissed() };
+    for (let i = 0; i < jobs.length; i++) {
+      if (stopScrape.current) break;
+      const { g, system, want } = jobs[i];
+      setScrape({ running: true, done: i, total: jobs.length, current: titleOf(g), got });
+      try {
+        const r = await api.scrapeGame({
+          system,
+          stem: g.stem,
+          romPath: g.path,
+          title: titleOf(g),
+          want,
+          steamgriddbKey: keys.steamgriddb,
+          screenscraper: store.hasScreenScraper(keys) ? keys.ss : null,
+        });
+        got += r.got.length;
+        if (r.missed.length) nextMissed[g.path] = sig;
+        else delete nextMissed[g.path];
+        // Erro de credencial ou de cota: para logo, senão repete em todos os jogos.
+        const fatal = r.errors.find((e) => /recusou|cota|limite/.test(e));
+        if (fatal) {
+          error = fatal;
+          break;
+        }
+        if (r.errors.length) error = r.errors[r.errors.length - 1];
+      } catch (e) {
+        error = String(e);
+      }
+    }
+    store.saveScrapeMissed(nextMissed);
+    setScrape({ running: false, done: jobs.length, total: jobs.length, current: "", got, error });
+    if (got) scan();
+  };
+
   /** "Trocar emulador" nos detalhes: passa para o próximo core do sistema (vale para o sistema todo até a 0.4). */
   const cycleCore = (system: string) => {
     const opts = CORE_OPTIONS[system];
@@ -516,6 +579,24 @@ export default function App() {
             setSettings(false);
             setDebug(true);
           }}
+          scrape={scrape}
+          keys={keys}
+          onKeys={(k) => {
+            store.saveScraperKeys(k);
+            setKeys(k);
+          }}
+          onScrape={runScrape}
+          onStopScrape={() => (stopScrape.current = true)}
+          onClearScraped={() =>
+            api
+              .clearScraped()
+              .then(() => {
+                store.saveScrapeMissed({});
+                flash("As artes baixadas foram apagadas.");
+                scan();
+              })
+              .catch((e) => flash(`Não apagou: ${e}`))
+          }
           onSetup={() => {
             setSettings(false);
             setSetup({ step: 0 });
@@ -523,6 +604,7 @@ export default function App() {
           onClose={() => setSettings(false)}
           sound={sound}
         />
+        {toast && <div className="toast">{toast}</div>}
       </Stage>
     );
   }

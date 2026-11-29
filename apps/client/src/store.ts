@@ -129,3 +129,19 @@ export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 export type LibraryCache<T> = { romsDir: string; mediaDir: string; at: number; library: T };
 export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>("lib:cache", null);
 export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write("lib:cache", c);
+
+/** Credenciais do scraper. Ficam só neste aparelho, nunca no código. */
+export type ScraperKeys = { steamgriddb: string; ss: { devId: string; devPassword: string; user: string; password: string } };
+const NO_KEYS: ScraperKeys = { steamgriddb: "", ss: { devId: "", devPassword: "", user: "", password: "" } };
+export const loadScraperKeys = (): ScraperKeys => {
+  const k = read<Partial<ScraperKeys>>("lib:scraper-keys", {});
+  return { steamgriddb: k.steamgriddb ?? "", ss: { ...NO_KEYS.ss, ...k.ss } };
+};
+export const saveScraperKeys = (k: ScraperKeys) => write("lib:scraper-keys", k);
+export const hasScreenScraper = (k: ScraperKeys) => !!(k.ss.devId && k.ss.devPassword && k.ss.user && k.ss.password);
+/** Quais fontes estavam ligadas: jogo que nada achou só é tentado de novo quando isso muda. */
+export const scraperSignature = (k: ScraperKeys) => ["libretro", k.steamgriddb && "sgdb", hasScreenScraper(k) && "ss"].filter(Boolean).join("+");
+
+/** Jogos (caminho da ROM) em que o scraper não achou tudo, com as fontes usadas na tentativa. */
+export const loadScrapeMissed = () => read<Record<string, string>>("lib:scrape-missed", {});
+export const saveScrapeMissed = (m: Record<string, string>) => write("lib:scrape-missed", m);
