@@ -583,16 +583,9 @@ function FolderForm({ folders, onSave }: { folders: store.Folders; onSave: (f: s
   );
 }
 
-/** O símbolo do Iserlohn: esfera com o equador e um ponto âmbar no centro. */
-function Logo({ size = 28 }: { size?: number }) {
-  return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#c8e0f4" strokeWidth="1.8">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M3 12h18" />
-      <path d="M6.5 12a5.5 5.5 0 0 1 11 0" />
-      <circle cx="12" cy="12" r="1.7" fill="#e8a840" stroke="none" />
-    </svg>
-  );
+/** O símbolo do Iserlohn: versão simples (anel, direcional e ponto âmbar), feita para tamanhos pequenos. */
+function Logo({ size = 30 }: { size?: number }) {
+  return <img src="/logo-simples.svg" width={size} height={size} alt="" aria-hidden="true" />;
 }
 
 const Corners = () => <span className="isl-corners" aria-hidden="true" />;

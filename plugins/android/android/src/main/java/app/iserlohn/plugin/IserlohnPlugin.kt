@@ -75,8 +75,11 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
     // enquanto o emulador roda, ainda sabemos qual jogo era quando ele voltar.
     private val prefs by lazy { activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
+    private var webView: WebView? = null
+
     override fun load(webView: WebView) {
         super.load(webView)
+        this.webView = webView
         // Deixa o vídeo de prévia tocar com som sem um toque na tela antes (o controle não conta como toque).
         webView.settings.mediaPlaybackRequiresUserGesture = false
         // Plano B do controle: repassa os botões para o JavaScript.
@@ -221,6 +224,7 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
     // o usuário saiu do emulador: avisamos o JavaScript com o evento "gameExited".
     override fun onResume(activity: AppCompatActivity) {
         super.onResume(activity)
+        webView?.onResume()
         appState(true)
         val rom = prefs.getString(KEY_ROM, null) ?: return
         val startedAt = prefs.getLong(KEY_STARTED, 0L)
@@ -239,6 +243,12 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
     // JavaScript (o `visibilitychange` falha ao bloquear o console), então avisamos daqui.
     override fun onPause(activity: AppCompatActivity) {
         super.onPause(activity)
+        // Para qualquer vídeo ou som já, pelo lado nativo: com a tela bloqueada o JavaScript
+        // pode demorar a rodar, e o aviso "appState" chegaria tarde.
+        webView?.evaluateJavascript(
+            "document.querySelectorAll('video,audio').forEach(function(m){m.pause();m.muted=true;})", null
+        )
+        webView?.onPause()
         appState(false)
     }
 
