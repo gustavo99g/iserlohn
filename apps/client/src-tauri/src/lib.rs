@@ -9,6 +9,8 @@ pub fn run() {
             commands::find_saves,
             commands::upload_save,
             commands::launch_desktop,
+            commands::list_dir,
+            commands::scan_roms,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Iserlohn");

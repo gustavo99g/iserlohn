@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.storage.StorageManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -31,6 +32,21 @@ class LaunchArgs {
     var packageName: String = "com.retroarch.aarch64"
     lateinit var romPath: String
     lateinit var core: String
+}
+
+// Abre qualquer emulador por intent. Os campos seguem o que o ES-DE usa em es_systems.xml.
+@InvokeArg
+class IntentArgs {
+    lateinit var packageName: String
+    /** Classe da activity; começando com "." vira "<pacote>.<classe>". Vazio: a activity principal. */
+    var activity: String? = null
+    var action: String? = null
+    /** URI passada em setData (por exemplo um content:// da ROM). */
+    var data: String? = null
+    /** Extras de texto, como "bootPath" do DuckStation. */
+    var extras: Map<String, String>? = null
+    /** Só para lembrar qual jogo está rodando (evento gameExited). */
+    var romPath: String = ""
 }
 
 @InvokeArg
@@ -131,6 +147,71 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
 
         val ret = JSObject()
         ret.put("startedAt", startedAt)
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun launchIntent(invoke: Invoke) {
+        val args = invoke.parseArgs(IntentArgs::class.java)
+        val pkg = args.packageName
+        val intent: Intent = if (args.activity.isNullOrBlank()) {
+            activity.packageManager.getLaunchIntentForPackage(pkg)
+                ?: return invoke.reject("$pkg não está instalado")
+        } else {
+            val cls = if (args.activity!!.startsWith(".")) pkg + args.activity else args.activity!!
+            Intent(args.action ?: Intent.ACTION_MAIN).setComponent(ComponentName(pkg, cls))
+        }
+        if (!args.action.isNullOrBlank()) intent.action = args.action
+        args.data?.takeIf { it.isNotBlank() }?.let {
+            intent.data = Uri.parse(it)
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        args.extras?.forEach { (k, v) -> intent.putExtra(k, v) }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+
+        try {
+            activity.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            invoke.reject("Activity não encontrada em $pkg: ${e.message}")
+            return
+        } catch (e: SecurityException) {
+            invoke.reject("O Android bloqueou a abertura: ${e.message}")
+            return
+        }
+
+        val startedAt = System.currentTimeMillis()
+        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt).apply()
+        val ret = JSObject()
+        ret.put("startedAt", startedAt)
+        invoke.resolve(ret)
+    }
+
+    // Memória interna e cartões SD, com o caminho de cada um (o SD é /storage/XXXX-XXXX).
+    @Command
+    fun listVolumes(invoke: Invoke) {
+        val sm = activity.getSystemService(Context.STORAGE_SERVICE) as StorageManager
+        val list = JSArray()
+        for (v in sm.storageVolumes) {
+            val path: String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                v.directory?.absolutePath
+            } else {
+                try {
+                    v.javaClass.getMethod("getPath").invoke(v) as? String
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            val item = JSObject()
+            item.put("uuid", v.uuid ?: "primary")
+            item.put("description", v.getDescription(activity))
+            item.put("path", path ?: "")
+            item.put("removable", v.isRemovable)
+            item.put("primary", v.isPrimary)
+            item.put("state", v.state)
+            list.put(item)
+        }
+        val ret = JSObject()
+        ret.put("volumes", list)
         invoke.resolve(ret)
     }
 

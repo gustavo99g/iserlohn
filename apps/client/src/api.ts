@@ -44,6 +44,31 @@ export const launchRetroArch = (packageName: string, romPath: string, core: stri
   invoke<{ startedAt: number }>("plugin:iserlohn|launch_retroarch", {
     payload: { packageName, romPath, core },
   });
+export type Volume = {
+  uuid: string;
+  description: string;
+  path: string;
+  removable: boolean;
+  primary: boolean;
+  state: string;
+};
+export type DirEntry = { name: string; isDir: boolean; size: number };
+export type SystemFolder = { system: string; path: string; count: number; sample: string[] };
+
+export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
+export const scanRoms = (root: string) => invoke<SystemFolder[]>("scan_roms", { root });
+
+export const listVolumes = () =>
+  invoke<{ volumes: Volume[] }>("plugin:iserlohn|list_volumes").then((r) => r.volumes);
+export const launchIntent = (req: {
+  packageName: string;
+  activity?: string;
+  action?: string;
+  data?: string;
+  extras?: Record<string, string>;
+  romPath?: string;
+}) => invoke<{ startedAt: number }>("plugin:iserlohn|launch_intent", { payload: req });
+
 export const listEmulators = () =>
   invoke<{ emulators: Emulator[] }>("plugin:iserlohn|list_emulators").then((r) => r.emulators);
 export const listInstalledApps = () =>

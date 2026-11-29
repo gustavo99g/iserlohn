@@ -143,3 +143,76 @@ pub async fn launch_desktop(
     .await
     .map_err(|e| e.to_string())?
 }
+
+/// Um item de uma pasta, para o teste de leitura do SD e da pasta do ES-DE.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+/// Lista uma pasta (até 500 itens). Serve para conferir se o Android deixa ler o caminho.
+#[tauri::command]
+pub fn list_dir(path: String) -> CmdResult<Vec<DirEntry>> {
+    let rd = std::fs::read_dir(&path).map_err(|e| format!("não li {path}: {e}"))?;
+    let mut out: Vec<DirEntry> = rd
+        .filter_map(|e| e.ok())
+        .take(500)
+        .map(|e| {
+            let meta = e.metadata().ok();
+            DirEntry {
+                name: e.file_name().to_string_lossy().into_owned(),
+                is_dir: meta.as_ref().is_some_and(|m| m.is_dir()),
+                size: meta.map(|m| m.len()).unwrap_or(0),
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(out)
+}
+
+/// Uma pasta de sistema dentro de `ROMs/` (padrão do ES-DE): `snes`, `psx`...
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemFolder {
+    pub system: String,
+    pub path: String,
+    /// Arquivos e subpastas no primeiro nível (jogos de vários discos costumam vir em pasta).
+    pub count: usize,
+    /// Até 5 nomes, para conferir à vista.
+    pub sample: Vec<String>,
+}
+
+/// Varre `<raiz>/ROMs` e conta os jogos de cada sistema.
+#[tauri::command]
+pub fn scan_roms(root: String) -> CmdResult<Vec<SystemFolder>> {
+    let roms = Path::new(&root).join("ROMs");
+    let rd = std::fs::read_dir(&roms).map_err(|e| format!("não li {}: {e}", roms.display()))?;
+    let mut out = Vec::new();
+    for entry in rd.filter_map(|e| e.ok()) {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let path = entry.path();
+        let mut names: Vec<String> = std::fs::read_dir(&path)
+            .map(|rd| {
+                rd.filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    // arquivos de controle do ES-DE e ocultos não são jogos
+                    .filter(|n| !n.starts_with('.') && !n.starts_with("systeminfo"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        out.push(SystemFolder {
+            system: entry.file_name().to_string_lossy().into_owned(),
+            path: path.to_string_lossy().into_owned(),
+            count: names.len(),
+            sample: names.into_iter().take(5).collect(),
+        });
+    }
+    out.sort_by(|a, b| a.system.cmp(&b.system));
+    Ok(out)
+}

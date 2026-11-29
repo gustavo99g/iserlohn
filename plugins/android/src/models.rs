@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 /// `rename_all = "camelCase"`: `rom_path` no Rust vira `romPath` no JSON (JavaScript e Kotlin).
@@ -48,4 +50,43 @@ pub struct StorageAccess {
 #[serde(rename_all = "camelCase")]
 pub struct Haptic {
     pub vibrated: bool,
+}
+
+/// Abre um emulador qualquer por intent (DuckStation, PPSSPP...).
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IntentRequest {
+    pub package_name: String,
+    /// Classe da activity. Começando com `.`, o pacote vem na frente. Vazio: a activity principal.
+    #[serde(default)]
+    pub activity: Option<String>,
+    #[serde(default)]
+    pub action: Option<String>,
+    /// URI em `setData`, por exemplo `content://...` da ROM.
+    #[serde(default)]
+    pub data: Option<String>,
+    #[serde(default)]
+    pub extras: HashMap<String, String>,
+    /// Só para o evento `gameExited` saber qual jogo era.
+    #[serde(default)]
+    pub rom_path: String,
+}
+
+/// Um armazenamento do aparelho: a memória interna ou um cartão SD.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Volume {
+    /// `primary` na memória interna, `XXXX-XXXX` no SD.
+    pub uuid: String,
+    pub description: String,
+    /// Por exemplo `/storage/1234-ABCD`. Vazio se o Android não informar.
+    pub path: String,
+    pub removable: bool,
+    pub primary: bool,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct VolumeList {
+    pub volumes: Vec<Volume>,
 }

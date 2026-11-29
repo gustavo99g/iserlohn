@@ -39,4 +39,12 @@ impl<R: Runtime> Iserlohn<R> {
     pub fn haptic_tick(&self) -> crate::Result<Haptic> {
         Ok(self.0.run_mobile_plugin("hapticTick", ())?)
     }
+
+    pub fn launch_intent(&self, payload: IntentRequest) -> crate::Result<LaunchResponse> {
+        Ok(self.0.run_mobile_plugin("launchIntent", payload)?)
+    }
+
+    pub fn list_volumes(&self) -> crate::Result<VolumeList> {
+        Ok(self.0.run_mobile_plugin("listVolumes", ())?)
+    }
 }
