@@ -17,11 +17,11 @@ Pronta quando dá para deixar o ES-DE de lado: escolher um jogo do SD no control
 
 As ROMs ficam no cartão SD na pasta `games`, com uma subpasta por sistema nos nomes do ES-DE (`games/snes`, `games/psx`...), e as mídias que o ES-DE já baixou ficam na memória interna, em `ES-DE/downloaded_media`.
 
-1. [ ] Teste de risco: ler o SD, ler as mídias do ES-DE e abrir um jogo de PS1 no DuckStation
+1. [x] Teste de risco: ler o SD, ler as mídias do ES-DE e abrir um jogo de PS1 no DuckStation ([resultado](docs/android.md#resultado-do-teste-no-odin-3-28112026))
 2. [ ] Scanner local: varrer `games/<sistema>` e guardar a biblioteca num SQLite no aparelho
 3. [ ] Ligar cada ROM à capa, ao print e ao fanart do ES-DE (sem mídia, um cartão com o nome)
 4. [ ] Telas do protótipo: carrossel de sistemas, grade do sistema e detalhes do jogo, todas no controle
-5. [ ] Lançamento: RetroArch com o core certo para os sistemas do Saturn para trás, e DuckStation para PS1
+5. [ ] Lançamento: RetroArch com o core certo para snes, gb, gba, segacd, saturn, wonderswancolor e dreamcast, e DuckStation para psx
 6. [ ] Volta ao app no jogo em foco, com último jogado e tempo de sessão
 7. [ ] Coleções automáticas: Continuar jogando e Todos os jogos
 
@@ -59,11 +59,10 @@ Detalhes em [docs/saves.md](docs/saves.md).
 
 ## Riscos abertos
 
+Os riscos da 0.2 (ler o SD, ler as mídias do ES-DE e abrir o DuckStation) foram fechados no teste de 28/11/2026.
+
 | Risco | Quando testar | Plano B |
 |---|---|---|
-| Ler `/storage/XXXX-XXXX` no SD | Início da 0.2 | Pedir a pasta via SAF |
-| Ler `ES-DE/downloaded_media` na memória interna | Início da 0.2 | Pedir a pasta via SAF no primeiro uso |
-| Passar a ROM do SD para o DuckStation | Início da 0.2 | `content://` em vez do caminho |
-| Intents de PPSSPP, NetherSX2, Dolphin e Azahar | Início da 0.4 | Regras do `es_find_rules.xml` do ES-DE |
+| Intents de PPSSPP, NetherSX2, ARMSX2, Dolphin e Azahar | Início da 0.4 | Regras do `es_find_rules.xml` do ES-DE |
 | Intents de Switch, PS3, 360 e Saturn standalone | Quando esses sistemas entrarem | Abrir só o emulador |
 | DroidDeck abrir jogo direto | Quando os jogos de PC entrarem | Abrir o DroidDeck na tela inicial |

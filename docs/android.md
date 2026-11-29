@@ -30,19 +30,61 @@ Eventos enviados ao JavaScript: `gameExited` (o jogador voltou ao app, com a dur
 
 Cada comando novo precisa entrar em três lugares: `build.rs` (gera a permissão), `permissions/default.toml` e o `generate_handler!` em `src/lib.rs`.
 
-## Intents dos emuladores
+## Resultado do teste no Odin 3 (28/11/2026)
 
-A referência é o `es_systems.xml` e o `es_find_rules.xml` do ES-DE.
+| Teste | Resultado |
+|---|---|
+| Achar o cartão SD | OK: `/storage/6637-3435` (removível), memória interna em `/storage/emulated/0` |
+| Ler as ROMs | OK: 356 itens em 18 pastas de `/storage/6637-3435/games` |
+| Ler as mídias do ES-DE | OK: 14 sistemas em `/storage/emulated/0/ES-DE/downloaded_media` |
+| DuckStation pelo caminho | OK: abre o jogo, inclusive `.m3u` de vários discos |
+| DuckStation por `content://` | Abre só o emulador, sem o jogo. Não usar |
+
+Tudo com o "Acesso a todos os arquivos" liberado, sem SAF.
+
+### Pastas em `games`
+
+As subpastas usam os nomes do ES-DE. Nem todas são sistemas: `BIOS`, `emulators`, `screensavers`, `settings` e `themes` são do ES-DE e o scanner ignora.
+
+| Sistema | Emulador | Versão |
+|---|---|---|
+| snes, gb, gba, segacd, saturn, wonderswancolor, dreamcast | RetroArch | 0.2 |
+| psx | DuckStation | 0.2 |
+| ps2, psp, gc, wii, switch | Standalone | 0.4 |
+
+### Mídias do ES-DE
+
+Cada sistema tem uma pasta por tipo, com o mesmo nome do arquivo da ROM (sem extensão):
+
+| Pasta | Uso no Iserlohn |
+|---|---|
+| `covers` | Capa na grade de jogos |
+| `fanart` | Fundo |
+| `screenshots` | Painel lateral e detalhes |
+| `marquees` | Logo do jogo |
+| `titlescreens`, `3dboxes`, `backcovers`, `physicalmedia`, `miximages`, `videos`, `manuals` | Extras, para depois |
+
+Nem todo jogo tem mídia: sem capa, o app mostra um cartão com o nome.
+
+## Emuladores instalados no Odin
 
 | Emulador | Pacote | Activity | Como passa a ROM | Status |
 |---|---|---|---|---|
-| RetroArch (64 bits) | `com.retroarch.aarch64` | `com.retroarch.browser.retroactivity.RetroActivityFuture` | Extras `ROM`, `LIBRETRO`, `CONFIGFILE` | Validado na 0.1 |
-| DuckStation | `com.github.stenzek.duckstation` | `.EmulationActivity` | Extra `bootPath` (caminho ou `content://`) | Em teste na 0.2 |
-| PPSSPP | `org.ppsspp.ppsspp` | `.PpssppActivity` | `data` com a ROM | 0.4 |
-| NetherSX2 | `xyz.aethersx2.android` | `.EmulationActivity` | Extra `bootPath` | 0.4 |
-| Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.MainActivity` | Extra `AutoStartFile` | 0.4 |
+| RetroArch (AArch64) | `com.retroarch.aarch64` | `com.retroarch.browser.retroactivity.RetroActivityFuture` | Extras `ROM`, `LIBRETRO`, `CONFIGFILE` | Validado na 0.1 |
+| DuckStation | `com.github.stenzek.duckstation` | `.EmulationActivity` | Extra `bootPath` com o caminho do arquivo | Validado na 0.2 |
+| PPSSPP | `org.ppsspp.ppsspp` | `.PpssppActivity` | `data` com a ROM | A conferir (0.4) |
+| NetherSX2 (Turnip) | `xyz.aethersx2.tturnip` | `xyz.aethersx2.android.EmulationActivity` | Extra `bootPath` | A conferir (0.4) |
+| ARMSX2 | `com.armsx2` | ? | ? | A conferir (0.4) |
+| Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.MainActivity` | Extra `AutoStartFile` | A conferir (0.4) |
+| Eden (Switch) | `dev.eden.eden_emulator` | ? | ? | A conferir |
+| Azahar (3DS) | `org.azahar_emu.azahar` | ? | ? | A conferir |
+| Vita3K | `org.vita3k.emulator` | ? | ? | A conferir |
+| Cemu (Wii U) | `info.cemu.cemu` | ? | ? | A conferir |
+| Lemon | `dev.lemon.lemon_emulator` | ? | ? | A conferir |
+| GameNative (Steam) | `app.gamenative` | — | Intent `app.gamenative.LAUNCH_GAME` com `app_id` | Depois |
+| DroidDeck | `com.droiddeck.launcher` | — | — | Depois |
 
-As linhas da 0.4 são uma primeira anotação: precisam ser conferidas no `es_find_rules.xml` do ES-DE e testadas no Odin.
+As linhas "a conferir" são uma primeira anotação: precisam ser conferidas no `es_find_rules.xml` do ES-DE e testadas no Odin.
 
 ## Volta do jogo
 
