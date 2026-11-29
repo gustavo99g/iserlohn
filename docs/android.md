@@ -42,7 +42,7 @@ A referência é o `es_systems.xml` e o `es_find_rules.xml` do ES-DE.
 | NetherSX2 | `xyz.aethersx2.android` | `.EmulationActivity` | Extra `bootPath` | 0.4 |
 | Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.MainActivity` | Extra `AutoStartFile` | 0.4 |
 
-As linhas da 0.4 vêm do ES-DE e ainda não foram testadas no Odin.
+As linhas da 0.4 são uma primeira anotação: precisam ser conferidas no `es_find_rules.xml` do ES-DE e testadas no Odin.
 
 ## Volta do jogo
 
