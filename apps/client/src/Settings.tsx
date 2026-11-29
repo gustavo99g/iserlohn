@@ -1,16 +1,23 @@
-// Configurações, navegáveis pelo controle: ▲▼ escolhe, ◀▶ ou A muda, B volta.
+// Configurações no visual do protótipo (artboard Configurações): seções à esquerda, cartões à direita.
+// Controle: na coluna, ▲▼ escolhe a seção e ▶ ou A entra; nos cartões, ▲▼ escolhe, A altera,
+// ◀▶ troca o valor das opções de lista, B volta para a coluna (e da coluna, fecha).
 import { useEffect, useRef, useState } from "react";
 import { CORE_OPTIONS, SYSTEMS } from "./systems";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
 
-type Row = { label: string; value?: string; note?: string; change?: (d: number) => void; act?: () => void };
+type Row =
+  | { kind: "toggle"; label: string; desc?: string; on: boolean; set: (v: boolean) => void }
+  | { kind: "choice"; label: string; desc?: string; value: string; change: (d: number) => void }
+  | { kind: "action"; label: string; desc?: string; button: string; act: () => void }
+  | { kind: "info"; label: string; desc?: string };
+type Section = { id: string; label: string; rows: Row[] };
 
-const onOff = (v: boolean) => (v ? "Ligado" : "Desligado");
 const SORTS: store.Sort[] = ["az", "played", "recent"];
 const SAVER_MINUTES = [0, 1, 3, 5, 10];
 const cycle = <T,>(list: T[], cur: T, d: number) => list[(list.indexOf(cur) + d + list.length) % list.length];
+const selectable = (r: Row) => r.kind !== "info";
 
 export function Settings({
   prefs,
@@ -35,66 +42,135 @@ export function Settings({
   onClose: () => void;
   sound: (s: Sound) => void;
 }) {
-  const [index, setIndex] = useState(0);
+  const [sec, setSec] = useState(0);
+  const [zone, setZone] = useState<"nav" | "rows">("nav");
+  const [row, setRow] = useState(0);
   const [editing, setEditing] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
+  const rowsRef = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<store.Prefs>) => onPrefs({ ...prefs, ...patch });
 
-  const rows: Row[] = [
-    { label: "Som da navegação", value: onOff(prefs.sounds), change: () => set({ sounds: !prefs.sounds }) },
-    { label: "Vibração ao navegar", value: onOff(prefs.haptics), change: () => set({ haptics: !prefs.haptics }) },
-    { label: "Vídeo de prévia com som", value: onOff(prefs.videoSound), change: () => set({ videoSound: !prefs.videoSound }) },
+  const sections: Section[] = [
     {
-      label: "Proteção de tela",
-      value: prefs.screensaver ? `depois de ${prefs.screensaver} min` : "Desligada",
-      change: (d) => set({ screensaver: cycle(SAVER_MINUTES, prefs.screensaver, d) }),
-    },
-    { label: "Mostrar jogos escondidos", value: onOff(prefs.showHidden), change: () => set({ showHidden: !prefs.showHidden }) },
-    { label: "Ordem dos jogos", value: store.SORT_LABEL[prefs.sort], change: (d) => set({ sort: cycle(SORTS, prefs.sort, d) }) },
-    ...SYSTEMS.filter((s) => s.launcher.kind === "retroarch" && (CORE_OPTIONS[s.id]?.length ?? 0) > 1).map((s): Row => {
-      const options = CORE_OPTIONS[s.id];
-      const cur = prefs.cores[s.id] ?? (s.launcher.kind === "retroarch" ? s.launcher.core : options[0]);
-      return {
-        label: `Core do ${s.name}`,
-        value: cur,
-        note: cur === options[0] ? "padrão" : "o core precisa estar instalado no RetroArch",
-        change: (d) => {
-          const next = cycle(options, cur, d);
-          const cores = { ...prefs.cores };
-          if (next === options[0]) delete cores[s.id];
-          else cores[s.id] = next;
-          set({ cores });
+      id: "library",
+      label: "Biblioteca",
+      rows: [
+        { kind: "info", label: "Pasta das ROMs", desc: folders.romsDir || "não definida" },
+        { kind: "info", label: "Mídias do ES-DE", desc: folders.mediaDir },
+        { kind: "action", label: "Trocar as pastas", desc: "Abre os campos para digitar (pelo toque)", button: "Editar", act: () => setEditing(true) },
+        {
+          kind: "action",
+          label: "Ler a biblioteca de novo",
+          desc: scanning
+            ? "Lendo o cartão..."
+            : lastScan
+              ? `Última leitura: ${new Date(lastScan).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`
+              : "Ainda não lida",
+          button: scanning ? "Lendo" : "Ler agora",
+          act: onRescan,
         },
-      };
-    }),
-    { label: "Pastas", value: folders.romsDir || "não definida", note: "A para editar (pelo toque)", act: () => setEditing(true) },
-    {
-      label: "Ler a biblioteca de novo",
-      value: scanning ? "Lendo..." : lastScan ? `lida ${new Date(lastScan).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : "",
-      act: onRescan,
+        { kind: "choice", label: "Ordem dos jogos", desc: "Também muda pelo Select, na lista de jogos", value: store.SORT_LABEL[prefs.sort], change: (d) => set({ sort: cycle(SORTS, prefs.sort, d) }) },
+        { kind: "toggle", label: "Mostrar jogos escondidos", desc: "Aparecem apagados na grade, para você trazer de volta", on: prefs.showHidden, set: (v) => set({ showHidden: v }) },
+      ],
     },
-    { label: "Ferramentas de teste", act: onDebug },
+    {
+      id: "emulators",
+      label: "Emuladores",
+      rows: SYSTEMS.filter((s) => s.launcher.kind === "retroarch" && (CORE_OPTIONS[s.id]?.length ?? 0) > 1).map((s): Row => {
+        const options = CORE_OPTIONS[s.id];
+        const cur = prefs.cores[s.id] ?? options[0];
+        return {
+          kind: "choice",
+          label: s.name,
+          desc: cur === options[0] ? "RetroArch · core padrão" : "RetroArch · o core precisa estar instalado",
+          value: cur,
+          change: (d) => {
+            const next = cycle(options, cur, d);
+            const cores = { ...prefs.cores };
+            if (next === options[0]) delete cores[s.id];
+            else cores[s.id] = next;
+            set({ cores });
+          },
+        };
+      }),
+    },
+    {
+      id: "screen",
+      label: "Tela e som",
+      rows: [
+        { kind: "toggle", label: "Som da navegação", desc: "Clique curto ao mover e confirmar", on: prefs.sounds, set: (v) => set({ sounds: v }) },
+        { kind: "toggle", label: "Vibração ao navegar", on: prefs.haptics, set: (v) => set({ haptics: v }) },
+        { kind: "toggle", label: "Vídeo de prévia com som", desc: "O vídeo começa 2 s depois de parar num jogo", on: prefs.videoSound, set: (v) => set({ videoSound: v }) },
+        {
+          kind: "choice",
+          label: "Proteção de tela",
+          desc: "Vídeos e fanarts dos seus jogos quando o aparelho fica parado",
+          value: prefs.screensaver ? `${prefs.screensaver} min` : "Desligada",
+          change: (d) => set({ screensaver: cycle(SAVER_MINUTES, prefs.screensaver, d) }),
+        },
+      ],
+    },
+    {
+      id: "about",
+      label: "Sobre o Iserlohn",
+      rows: [
+        { kind: "info", label: "Versão 0.2", desc: "Launcher local. Saves na nuvem chegam na 0.5." },
+        { kind: "info", label: "Fotos dos consoles", desc: "Evan Amos, Wikimedia Commons (domínio público, CC0 e CC BY-SA 3.0)" },
+        { kind: "action", label: "Ferramentas de teste", desc: "Testes do controle, do cartão SD e do servidor", button: "Abrir", act: onDebug },
+      ],
+    },
   ];
 
+  const cur = sections[sec];
+  const rows = cur.rows;
+  const firstRow = rows.findIndex(selectable);
+
   useEffect(() => {
-    listRef.current?.children[index]?.scrollIntoView({ block: "nearest" });
-  }, [index]);
+    if (zone === "rows") rowsRef.current?.children[row]?.scrollIntoView({ block: "nearest" });
+  }, [zone, row]);
+
+  const activate = (r: Row, d = 1) => {
+    if (r.kind === "toggle") r.set(!r.on);
+    else if (r.kind === "choice") r.change(d);
+    else if (r.kind === "action") r.act();
+  };
+  const step = (dir: 1 | -1) => {
+    let i = row + dir;
+    while (i >= 0 && i < rows.length && !selectable(rows[i])) i += dir;
+    if (i < 0 || i >= rows.length) return;
+    sound("move");
+    setRow(i);
+  };
 
   useInput((a: Action) => {
     if (editing) return;
-    const row = rows[index];
-    if (a === "up" || a === "down") {
-      const i = Math.min(rows.length - 1, Math.max(0, index + (a === "up" ? -1 : 1)));
-      if (i !== index) sound("move");
-      setIndex(i);
-    } else if ((a === "left" || a === "right") && row.change) {
-      sound("move");
-      row.change(a === "left" ? -1 : 1);
-    } else if (a === "a") {
+    if (zone === "nav") {
+      if (a === "up" || a === "down") {
+        const i = Math.min(sections.length - 1, Math.max(0, sec + (a === "up" ? -1 : 1)));
+        if (i !== sec) sound("move");
+        setSec(i);
+      } else if ((a === "right" || a === "a") && firstRow >= 0) {
+        sound("ok");
+        setZone("rows");
+        setRow(firstRow);
+      } else if (a === "b" || a === "start") {
+        sound("back");
+        onClose();
+      }
+      return;
+    }
+    const r = rows[row];
+    if (a === "up") step(-1);
+    else if (a === "down") step(1);
+    else if (a === "a") {
       sound("ok");
-      if (row.act) row.act();
-      else row.change?.(1);
-    } else if (a === "b" || a === "start") {
+      activate(r);
+    } else if ((a === "left" || a === "right") && r.kind === "choice") {
+      sound("move");
+      r.change(a === "left" ? -1 : 1);
+    } else if (a === "left" || a === "b") {
+      sound("back");
+      setZone("nav");
+    } else if (a === "start") {
       sound("back");
       onClose();
     }
@@ -102,30 +178,71 @@ export function Settings({
 
   return (
     <div className="screen settings">
-      <header className="topbar">
-        <span className="brand">Configurações</span>
+      <header className="topbar settings-top">
+        <button type="button" className="sq solid" onClick={onClose} aria-label="Voltar">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+        <h1>Configurações</h1>
       </header>
-      <div className="settings-list" ref={listRef}>
-        {rows.map((r, i) => (
-          <button
-            key={r.label}
-            type="button"
-            className={`setting${i === index ? " on" : ""}`}
-            onClick={() => (i === index ? (r.act ? r.act() : r.change?.(1)) : setIndex(i))}
-          >
-            {i === index && <span className="isl-corners" aria-hidden="true" />}
-            <span className="setting-label">{r.label}</span>
-            {r.note && i === index && <span className="setting-note">{r.note}</span>}
-            {r.value !== undefined && (
-              <span className="setting-value">
-                {r.change && "◀ "}
-                {r.value}
-                {r.change && " ▶"}
-              </span>
-            )}
-          </button>
-        ))}
+
+      <div className="settings-body">
+        <nav className="settings-nav" aria-label="Seções das configurações">
+          {sections.map((s, i) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`settings-sec${i === sec ? " on" : ""}`}
+              onClick={() => {
+                setSec(i);
+                setZone("nav");
+              }}
+            >
+              {i === sec && zone === "nav" && <span className="isl-corners" aria-hidden="true" />}
+              {s.label}
+            </button>
+          ))}
+        </nav>
+
+        <section className="settings-rows" ref={rowsRef} aria-label={cur.label}>
+          {rows.map((r, i) => {
+            const focus = zone === "rows" && i === row;
+            return (
+              <div
+                key={r.label}
+                className={`settings-card${focus ? " on" : ""}${r.kind === "info" ? " info" : ""}`}
+                onClick={() => {
+                  if (!selectable(r)) return;
+                  setZone("rows");
+                  setRow(i);
+                  activate(r);
+                }}
+              >
+                {focus && <span className="isl-corners" aria-hidden="true" />}
+                <span className="settings-text">
+                  <span className="settings-label">{r.label}</span>
+                  {r.desc && <span className="settings-desc">{r.desc}</span>}
+                </span>
+                {r.kind === "toggle" && (
+                  <span role="switch" aria-checked={r.on} aria-label={r.label} className={`switch${r.on ? " on" : ""}`}>
+                    <span />
+                  </span>
+                )}
+                {r.kind === "choice" && (
+                  <span className="choice">
+                    <span className="arrow">◀</span>
+                    {r.value}
+                    <span className="arrow">▶</span>
+                  </span>
+                )}
+                {r.kind === "action" && <span className="card-btn">{r.button}</span>}
+              </div>
+            );
+          })}
+        </section>
       </div>
+
       {editing && (
         <FolderEditor
           folders={folders}
@@ -136,12 +253,16 @@ export function Settings({
           onCancel={() => setEditing(false)}
         />
       )}
+
       <footer className="hints">
+        {zone === "rows" && rows[row]?.kind === "choice" && (
+          <span className="hint">
+            <span className="key">◀ ▶</span>Trocar
+          </span>
+        )}
         <span className="hint">
-          <span className="key">▲ ▼</span>Escolher
-        </span>
-        <span className="hint">
-          <span className="key">◀ ▶</span>Mudar
+          <span className="key round primary">A</span>
+          {zone === "nav" ? "Abrir" : "Alterar"}
         </span>
         <span className="hint">
           <span className="key round">B</span>Voltar
