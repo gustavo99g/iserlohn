@@ -36,6 +36,7 @@ Faltam só confirmar no Odin: a tela inicial (HOME) e os cores alternativos das 
 - Scraper próprio (ScreenScraper, com SteamGridDB de apoio), sem depender do ES-DE
 - Fanart de fundo e capas na proporção de cada console
 - Coleções criadas por você
+- Telas que faltam do protótipo: Abrindo o jogo (4), Fim da sessão (5), Detalhes do jogo (3), Biblioteca e sistema vazios (17a, 17b), Primeiro uso (10) e Abertura (19a)
 
 ## 0.4: emuladores standalone
 
