@@ -6,6 +6,8 @@ import { Menu, MenuRow, cycle } from "./Menu";
 import { Settings } from "./Settings";
 import { Ended, Launching, Opening, SessionEnd, coreName } from "./Play";
 import { Details } from "./Details";
+import { EmptyLibrary, EmptySystem, Splash } from "./States";
+import { Setup } from "./Setup";
 import { CORE_OPTIONS, SYSTEMS, SystemDef, displayTitle, launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
 import { Sound, playSound } from "./sound";
 import * as store from "./store";
@@ -71,6 +73,8 @@ export default function App() {
   const [nav, setNav] = useState(store.loadNav);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [details, setDetails] = useState(false);
+  // Primeiro uso: quem já tinha a pasta das ROMs da 0.2 não passa por ele.
+  const [setup, setSetup] = useState<null | { step: number }>(() => (store.loadSetupDone() || store.loadFolders().romsDir ? null : { step: 0 }));
   const [opening, setOpening] = useState<{ game: Entry; rom: string; op: Opening } | null>(null);
   const [ended, setEnded] = useState<(Ended & { game: string; system: string }) | null>(null);
   const libraryRef = useRef(library);
@@ -99,7 +103,7 @@ export default function App() {
 
   // 2) Pasta de ROMs: na primeira vez, procura o cartão SD e usa <SD>/games.
   useEffect(() => {
-    if (!access || folders.romsDir) return;
+    if (!access || folders.romsDir || setup || store.loadSetupDone()) return;
     if (!api.isAndroid) return;
     api
       .listVolumes()
@@ -111,20 +115,19 @@ export default function App() {
         setFolders(next);
       })
       .catch((e) => setError(String(e)));
-  }, [access, folders]);
+  }, [access, folders, setup]);
 
   // 3) Varre a biblioteca. Com a leitura anterior guardada, o app já abre com ela e atualiza por trás.
   const scan = useCallback(() => {
-    if (!folders.romsDir) return;
+    const dirs = store.romsDirsOf(folders);
+    if (!dirs.length) return;
     setError("");
     setScanning(true);
-    api
-      .scanLibrary(
-        folders.romsDir,
-        folders.mediaDir,
-        SYSTEMS.map((s) => ({ id: s.id, extensions: s.extensions })),
-      )
-      .then((lib) => {
+    const specs = SYSTEMS.map((s) => ({ id: s.id, extensions: s.extensions }));
+    // A primeira pasta é obrigatória; as outras, se falharem (cartão fora), só ficam de fora.
+    Promise.all(dirs.map((d, i) => api.scanLibrary(d, folders.mediaDir, specs).catch((e) => (i === 0 ? Promise.reject(e) : []))))
+      .then((libs) => {
+        const lib = libs[0].map((sg) => ({ ...sg, games: [...sg.games, ...libs.slice(1).flatMap((l) => l.find((x) => x.id === sg.id)?.games ?? [])] }));
         const at = Date.now();
         setLibrary(lib);
         setLastScan(at);
@@ -207,13 +210,13 @@ export default function App() {
       const def = systemById(sg.id);
       if (!def) continue;
       const games = sg.games.map((g) => ({ ...g, system: sg.id })).filter((g) => prefs.showHidden || !hidden.has(g.path));
-      if (games.length === 0) continue;
+      if (games.length === 0 && !prefs.showEmpty) continue;
       favorites.push(...games.filter((g) => favs.has(g.path)));
       list.push(make(def.id, def.name, `${def.maker} · ${def.year}`, games, def));
     }
     if (favorites.length) list.unshift(make(FAVS, "Favoritos", "Os jogos que você marcou", favorites));
     return list;
-  }, [library, plays, favs, hidden, filters, prefs.sort, prefs.showHidden]);
+  }, [library, plays, favs, hidden, filters, prefs.sort, prefs.showHidden, prefs.showEmpty]);
 
   const shelfIndex = Math.max(0, shelves.findIndex((s) => s.id === nav.system));
   const shelf = shelves[shelfIndex];
@@ -432,7 +435,7 @@ export default function App() {
   useInput((a: Action) => {
     lastInput.current = Date.now();
     if (saver) return setSaver(false);
-    if (debug || settings || menu || opening || ended) return;
+    if (debug || settings || menu || opening || ended || setup) return;
     if (viewer && game) {
       const n = game.media.extras.length;
       const page = (d: number) => {
@@ -513,6 +516,10 @@ export default function App() {
             setSettings(false);
             setDebug(true);
           }}
+          onSetup={() => {
+            setSettings(false);
+            setSetup({ step: 0 });
+          }}
           onClose={() => setSettings(false)}
           sound={sound}
         />
@@ -520,12 +527,32 @@ export default function App() {
     );
   }
 
+  if (setup && access) {
+    return (
+      <Stage>
+        <Setup
+          initialName={prefs.deviceName}
+          initialDirs={store.romsDirsOf(folders)}
+          startStep={setup.step}
+          sound={sound}
+          onDone={({ deviceName, romsDirs }) => {
+            setPrefs({ ...prefs, deviceName });
+            saveFolders({ ...folders, romsDir: romsDirs[0] ?? "", extraRoms: romsDirs.slice(1) });
+            store.saveSetupDone();
+            setSetup(null);
+            setNav({ screen: "systems", system: "", game: 0 });
+          }}
+        />
+      </Stage>
+    );
+  }
   if (ended) {
     const again = library?.find((sg) => sg.id === ended.system)?.games.find((g) => g.path === ended.game);
     return (
       <Stage>
         <SessionEnd
           ended={ended}
+          device={prefs.deviceName}
           sound={sound}
           onHome={() => setEnded(null)}
           onAgain={() => {
@@ -574,13 +601,19 @@ export default function App() {
       </Message>
     );
   }
-  if (!library) return <Message title="Lendo a biblioteca...">{folders.romsDir}</Message>;
+  if (!library && store.romsDirsOf(folders).length) {
+    return (
+      <Stage>
+        <Splash status={access === null ? "Conferindo o acesso aos arquivos…" : "Lendo a biblioteca…"} device={prefs.deviceName || "Odin 3"} />
+      </Stage>
+    );
+  }
   if (!shelf) {
     return (
-      <Message title="Nenhum jogo encontrado">
-        Não achei jogos dos sistemas conhecidos em <span className="mono">{folders.romsDir}</span>.
-        <FolderForm folders={folders} onSave={saveFolders} />
-      </Message>
+      <Stage>
+        <EmptyLibrary folders={store.romsDirsOf(folders)} scanning={scanning} onRescan={scan} onFolders={() => setSetup({ step: 1 })} sound={sound} />
+        {toast && <div className="toast">{toast}</div>}
+      </Stage>
     );
   }
 
@@ -612,6 +645,7 @@ export default function App() {
           onPlay={() => game && play(game)}
           onDetails={() => setDetails(true)}
           onFav={() => game && toggleFav(game)}
+          empty={{ dir: `${folders.romsDir || "games"}/${shelf.id}`, onRescan: scan, onFolders: () => setSetup({ step: 1 }), sound }}
           onBack={toSystems}
           onMove={(d) => moveShelf(d, "games")}
         />
@@ -965,6 +999,7 @@ function Games({
   onFav,
   onBack,
   onMove,
+  empty,
 }: {
   shelf: Shelf;
   shelfPos: number;
@@ -982,6 +1017,8 @@ function Games({
   onFav: () => void;
   onBack: () => void;
   onMove: (d: number) => void;
+  /** Sistema sem jogos (17b): pasta onde os jogos deveriam estar e as ações da tela vazia. */
+  empty: { dir: string; onRescan: () => void; onFolders: () => void; sound: (s: Sound) => void };
 }) {
   const g = shelf.games[index];
   const gridRef = useRef<HTMLDivElement>(null);
@@ -1006,6 +1043,47 @@ function Games({
     [ratioKey],
   );
 
+  const header = (
+    <header className="topbar games-top">
+      <button type="button" className="sq solid" onClick={onBack} aria-label="Voltar para os sistemas">
+        <Chevron dir="left" />
+      </button>
+      <button type="button" className="shoulder" onClick={() => onMove(-1)} aria-label="Sistema anterior">
+        L1
+      </button>
+      <div className="sys-title">
+        <h1>{shelf.name}</h1>
+        <span className="dim">{shelf.games.length === shelf.all.length ? `${shelf.games.length} jogos` : `${shelf.games.length} de ${shelf.all.length}`}</span>
+      </div>
+      <button type="button" className="shoulder" onClick={() => onMove(1)} aria-label="Próximo sistema">
+        R1
+      </button>
+      <span className="dim right">
+        {[filter?.genre, filter?.decade && `anos ${filter.decade.slice(2)}`].filter(Boolean).join(" · ") || store.SORT_LABEL[prefs.sort]}
+        {shelf.games.length > 0 && ` · jogo ${index + 1} de ${shelf.games.length}`}
+        {shelfCount > 1 && ` · sistema ${shelfPos + 1} de ${shelfCount}`}
+      </span>
+    </header>
+  );
+  if (!g) {
+    return (
+      <div className="screen">
+        <div className="shade shade-games" aria-hidden="true" />
+        {header}
+        <EmptySystem name={shelf.def?.name ?? shelf.name} dir={empty.dir} onRescan={empty.onRescan} onFolders={empty.onFolders} sound={empty.sound} />
+        <footer className="hints">
+          <Hint b="L1 R1">Sistema</Hint>
+          <Hint b="A" round primary>
+            Confirmar
+          </Hint>
+          <Hint b="B" round>
+            Sistemas
+          </Hint>
+        </footer>
+      </div>
+    );
+  }
+
   const def = systemById(g.system);
   const play = plays[g.path];
   const tags = tagsOf(g.stem);
@@ -1021,26 +1099,7 @@ function Games({
       <Backdrop path={bg} />
       <div className="shade shade-games" aria-hidden="true" />
 
-      <header className="topbar games-top">
-        <button type="button" className="sq solid" onClick={onBack} aria-label="Voltar para os sistemas">
-          <Chevron dir="left" />
-        </button>
-        <button type="button" className="shoulder" onClick={() => onMove(-1)} aria-label="Sistema anterior">
-          L1
-        </button>
-        <div className="sys-title">
-          <h1>{shelf.name}</h1>
-          <span className="dim">{shelf.games.length === shelf.all.length ? `${shelf.games.length} jogos` : `${shelf.games.length} de ${shelf.all.length}`}</span>
-        </div>
-        <button type="button" className="shoulder" onClick={() => onMove(1)} aria-label="Próximo sistema">
-          R1
-        </button>
-        <span className="dim right">
-          {[filter?.genre, filter?.decade && `anos ${filter.decade.slice(2)}`].filter(Boolean).join(" · ") || store.SORT_LABEL[prefs.sort]} · jogo {index + 1} de{" "}
-          {shelf.games.length}
-          {shelfCount > 1 && ` · sistema ${shelfPos + 1} de ${shelfCount}`}
-        </span>
-      </header>
+      {header}
 
       <div className="games-body">
         <aside className="panel" aria-label="Jogo selecionado">

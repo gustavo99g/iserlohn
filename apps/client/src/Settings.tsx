@@ -28,6 +28,7 @@ export function Settings({
   onFolders,
   onRescan,
   onDebug,
+  onSetup,
   onClose,
   sound,
 }: {
@@ -39,6 +40,7 @@ export function Settings({
   onFolders: (f: store.Folders) => void;
   onRescan: () => void;
   onDebug: () => void;
+  onSetup: () => void;
   onClose: () => void;
   sound: (s: Sound) => void;
 }) {
@@ -54,7 +56,7 @@ export function Settings({
       id: "library",
       label: "Biblioteca",
       rows: [
-        { kind: "info", label: "Pasta das ROMs", desc: folders.romsDir || "não definida" },
+        { kind: "info", label: "Pasta das ROMs", desc: store.romsDirsOf(folders).join(" · ") || "não definida" },
         { kind: "info", label: "Mídias do ES-DE", desc: folders.mediaDir },
         { kind: "action", label: "Trocar as pastas", desc: "Abre os campos para digitar (pelo toque)", button: "Editar", act: () => setEditing(true) },
         {
@@ -69,6 +71,8 @@ export function Settings({
           act: onRescan,
         },
         { kind: "choice", label: "Ordem dos jogos", desc: "Também muda pelo Select, na lista de jogos", value: store.SORT_LABEL[prefs.sort], change: (d) => set({ sort: cycle(SORTS, prefs.sort, d) }) },
+        { kind: "toggle", label: "Mostrar sistemas sem jogos", desc: "Todos os sistemas conhecidos aparecem no carrossel, mesmo vazios", on: prefs.showEmpty, set: (v) => set({ showEmpty: v }) },
+        { kind: "action", label: "Refazer o primeiro uso", desc: prefs.deviceName ? `Nome do aparelho: ${prefs.deviceName}` : "Nome do aparelho e pastas de jogos", button: "Abrir", act: onSetup },
         { kind: "toggle", label: "Mostrar jogos escondidos", desc: "Aparecem apagados na grade, para você trazer de volta", on: prefs.showHidden, set: (v) => set({ showHidden: v }) },
       ],
     },

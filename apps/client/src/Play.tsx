@@ -204,7 +204,7 @@ const fileName = (p: string) => p.split("/").pop() ?? p;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Tela 5: quanto você jogou, os números da semana e os saves que mudaram no jogo. */
-export function SessionEnd({ ended, onHome, onAgain, sound }: { ended: Ended; onHome: () => void; onAgain: () => void; sound: (s: Sound) => void }) {
+export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: Ended; device?: string; onHome: () => void; onAgain: () => void; sound: (s: Sound) => void }) {
   const [rows, setRows] = useState<SaveRow[] | null>(null);
   const [focus, setFocus] = useState(0);
 
@@ -247,7 +247,7 @@ export function SessionEnd({ ended, onHome, onAgain, sound }: { ended: Ended; on
         <span className="eyebrow">Sessão encerrada · {ended.title}</span>
         <h1>Você jogou {played}</h1>
         <p>
-          De {store.formatClock(ended.startedAt)} a {store.formatClock(ended.endedAt)} neste aparelho. Total no jogo agora: {store.formatDuration(ended.totalMs)}.
+          De {store.formatClock(ended.startedAt)} a {store.formatClock(ended.endedAt)} {device ? `no ${device}` : "neste aparelho"}. Total no jogo agora: {store.formatDuration(ended.totalMs)}.
         </p>
       </div>
 

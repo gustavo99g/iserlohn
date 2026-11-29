@@ -21,7 +21,13 @@ const write = (key: string, value: unknown) => {
 
 export const DEFAULT_MEDIA = "/storage/emulated/0/ES-DE/downloaded_media";
 
-export type Folders = { romsDir: string; mediaDir: string };
+/** `romsDir` é a pasta principal; `extraRoms`, as outras marcadas no primeiro uso. */
+export type Folders = { romsDir: string; mediaDir: string; extraRoms?: string[] };
+export const romsDirsOf = (f: Folders) => [f.romsDir, ...(f.extraRoms ?? [])].filter(Boolean);
+
+/** O primeiro uso já foi feito (ou pulado por quem veio da 0.2). */
+export const loadSetupDone = () => read<boolean>("lib:setup", false);
+export const saveSetupDone = () => write("lib:setup", true);
 export const loadFolders = () => read<Folders>("lib:folders", { romsDir: "", mediaDir: DEFAULT_MEDIA });
 export const saveFolders = (f: Folders) => write("lib:folders", f);
 
@@ -110,8 +116,12 @@ export type Prefs = {
   /** Minutos parado até a proteção de tela (0 desliga). */
   screensaver: number;
   showHidden: boolean;
+  /** Sistemas conhecidos sem nenhum jogo aparecem no carrossel (tela 17b). */
+  showEmpty: boolean;
+  /** Nome deste aparelho, escolhido no primeiro uso. */
+  deviceName: string;
 };
-const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, screensaver: 3, showHidden: false };
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "" };
 export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
 export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 
