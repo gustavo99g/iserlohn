@@ -12,7 +12,7 @@ export type SystemDef = {
   /** Nome curto, para os cartões menores do carrossel. */
   short: string;
   desc: string;
-  /** Tem ilustração em public/consoles/<id>.svg (vinda do protótipo). */
+  /** Tem foto em public/consoles/<id>.webp (créditos em CREDITS.md). */
   art?: boolean;
   maker: string;
   year: number;

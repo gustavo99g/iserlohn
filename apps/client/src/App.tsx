@@ -324,7 +324,7 @@ function backdropOf(games: Entry[], plays: Record<string, store.PlayRecord>) {
 }
 
 function ConsoleArt({ shelf, size }: { shelf: Shelf; size: "big" | "small" }) {
-  if (shelf.def?.art) return <img className={`console-art ${size}`} src={`/consoles/${shelf.def.id}.svg`} alt="" />;
+  if (shelf.def?.art) return <img className={`console-art ${size}`} src={`/consoles/${shelf.def.id}.webp`} alt="" />;
   if (shelf.id === RECENT) {
     return (
       <svg className={`console-art ${size}`} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="#c8e0f4" strokeWidth="1.4" strokeLinecap="round">
