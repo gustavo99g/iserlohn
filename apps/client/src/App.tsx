@@ -4,6 +4,8 @@ import { Debug } from "./Debug";
 import { Extras, Viewer } from "./Extras";
 import { Menu, MenuRow, cycle } from "./Menu";
 import { ScrapeStatus, Settings } from "./Settings";
+import { Thumb, warmThumb } from "./Thumb";
+import { ALL, CollectionView, CollectionsHome, GamePicker, NameEditor, RECENT, StartMenu, collectionGames } from "./Collections";
 import { Ended, Launching, Opening, SessionEnd, coreName } from "./Play";
 import { Details } from "./Details";
 import { EmptyLibrary, EmptySystem, Splash } from "./States";
@@ -74,6 +76,13 @@ export default function App() {
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [details, setDetails] = useState(false);
   const [keys, setKeys] = useState(store.loadScraperKeys);
+  const [startMenu, setStartMenu] = useState(false);
+  const [coll, setColl] = useState<null | { id: string | null }>(null);
+  const [collections, setCollections] = useState(store.loadCollections);
+  const [collGame, setCollGame] = useState<Entry | null>(null);
+  const [picker, setPicker] = useState(false);
+  const [naming, setNaming] = useState<null | { mode: "new" } | { mode: "rename"; id: string }>(null);
+  const [collMenu, setCollMenu] = useState<null | { focused?: Entry; confirm?: boolean }>(null);
   const [scrape, setScrape] = useState<ScrapeStatus | null>(null);
   const stopScrape = useRef(false);
   // Primeiro uso: quem já tinha a pasta das ROMs da 0.2 não passa por ele.
@@ -458,14 +467,14 @@ export default function App() {
     const touch = () => (lastInput.current = Date.now());
     window.addEventListener("pointerdown", touch);
     const t = window.setInterval(() => {
-      if (!active || viewer || menu || settings || debug || opening || ended) return touch();
+      if (!active || viewer || menu || settings || debug || opening || ended || coll || startMenu) return touch();
       if (Date.now() - lastInput.current > prefs.screensaver * 60000) setSaver(true);
     }, 5000);
     return () => {
       window.clearInterval(t);
       window.removeEventListener("pointerdown", touch);
     };
-  }, [prefs.screensaver, viewer, menu, settings, debug, active, opening, ended]);
+  }, [prefs.screensaver, viewer, menu, settings, debug, active, opening, ended, coll, startMenu]);
 
   // Miniaturas de todos os sistemas, uma por vez, por trás: a primeira visita a um sistema já fica rápida.
   useEffect(() => {
@@ -489,8 +498,47 @@ export default function App() {
     };
   }, [library]);
 
+  // Coleções: todos os jogos (menos os escondidos) e as ações das suas coleções.
+  const entries = useMemo<Entry[]>(
+    () => (library ?? []).flatMap((sg) => sg.games.map((g) => ({ ...g, system: sg.id }))).filter((g) => systemById(g.system) && (prefs.showHidden || !hidden.has(g.path))),
+    [library, hidden, prefs.showHidden],
+  );
+  const putCollections = (next: store.Collection[]) => {
+    store.saveCollections(next);
+    setCollections(next);
+  };
+  const editColl = (id: string, f: (c: store.Collection) => store.Collection) => putCollections(collections.map((c) => (c.id === id ? f(c) : c)));
+  const collRows = (id: string): MenuRow[] => {
+    const c = collections.find((x) => x.id === id);
+    if (!c) return [];
+    const f = collMenu?.focused;
+    const rows: MenuRow[] = [{ label: "Renomear", act: () => (setCollMenu(null), setNaming({ mode: "rename", id })) }];
+    if (f)
+      rows.push({
+        label: `Tirar ${titleOf(f)} da coleção`,
+        act: () => {
+          editColl(id, (x) => ({ ...x, games: x.games.filter((p) => p !== f.path) }));
+          setCollMenu(null);
+          flash(`${titleOf(f)} saiu de ${c.name}`);
+        },
+      });
+    rows.push({
+      label: collMenu?.confirm ? "Aperte A de novo para apagar" : "Apagar a coleção",
+      act: () => {
+        if (!collMenu?.confirm) return setCollMenu({ ...collMenu, confirm: true });
+        putCollections(collections.filter((x) => x.id !== id));
+        setCollMenu(null);
+        setColl({ id: null });
+        flash(`A coleção ${c.name} foi apagada. Os jogos continuam na biblioteca.`);
+      },
+    });
+    return rows;
+  };
+
+  /** Jogo com extras abertos: o dos detalhes de uma coleção ou o da grade. */
+  const vGame = collGame ?? game;
   const openExtras = () => {
-    if (!game?.media.extras.length) return;
+    if (!vGame?.media.extras.length) return;
     sound("ok");
     setViewer({ i: 0, page: 0, pages: 0 });
   };
@@ -499,8 +547,8 @@ export default function App() {
     lastInput.current = Date.now();
     if (saver) return setSaver(false);
     if (debug || settings || menu || opening || ended || setup) return;
-    if (viewer && game) {
-      const n = game.media.extras.length;
+    if (viewer && vGame) {
+      const n = vGame.media.extras.length;
       const page = (d: number) => {
         const p = Math.max(0, Math.min(viewer.pages - 1, viewer.page + d));
         if (p !== viewer.page) sound("move");
@@ -520,10 +568,10 @@ export default function App() {
       }
       return;
     }
-    if (details) return;
+    if (details || startMenu || coll) return;
     if (a === "start") {
       sound("ok");
-      return setSettings(true);
+      return setStartMenu(true);
     }
     if (!shelf) return;
     if (nav.screen === "systems") {
@@ -663,6 +711,97 @@ export default function App() {
     );
   }
 
+  if (coll && library) {
+    const open = coll.id;
+    const mine = collections.find((c) => c.id === open);
+    const name = open === RECENT ? "Jogados recentemente" : open === ALL ? "Todos os jogos" : (mine?.name ?? "");
+    const games = open ? collectionGames(open, entries, plays, collections) : [];
+    const def = collGame ? systemById(collGame.system) : undefined;
+    return (
+      <Stage>
+        {open === null || (!mine && open !== RECENT && open !== ALL) ? (
+          <CollectionsHome
+            entries={entries}
+            plays={plays}
+            collections={collections}
+            paused={!!naming}
+            sound={sound}
+            onOpen={(id) => setColl({ id })}
+            onNew={() => setNaming({ mode: "new" })}
+            onBack={() => setColl(null)}
+          />
+        ) : (
+          <CollectionView
+            name={name}
+            editable={!!mine}
+            games={games}
+            plays={plays}
+            paused={!!(picker || naming || collMenu || collGame)}
+            sound={sound}
+            onGame={(g) => setCollGame(g)}
+            onAdd={() => setPicker(true)}
+            onEdit={(focused) => setCollMenu({ focused })}
+            onBack={() => setColl({ id: null })}
+          />
+        )}
+        {collGame && def && (
+          <div className="overlay-screen">
+            <Details
+              game={collGame}
+              title={titleOf(collGame)}
+              def={def}
+              play={plays[collGame.path]}
+              cores={prefs.cores}
+              fav={favs.has(collGame.path)}
+              paused={!!viewer}
+              onPlay={() => play(collGame)}
+              onCore={() => cycleCore(collGame.system)}
+              onExtras={openExtras}
+              onFav={() => toggleFav(collGame)}
+              onBack={() => setCollGame(null)}
+              sound={sound}
+            />
+          </div>
+        )}
+        {viewer && collGame && collGame.media.extras.length > 0 && (
+          <Extras title={titleOf(collGame)} extras={collGame.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
+        )}
+        {picker && mine && (
+          <div className="overlay-screen">
+            <GamePicker
+              name={mine.name}
+              entries={entries}
+              selected={new Set(mine.games)}
+              sound={sound}
+              onToggle={(g) => editColl(mine.id, (c) => ({ ...c, games: c.games.includes(g.path) ? c.games.filter((p) => p !== g.path) : [...c.games, g.path] }))}
+              onClose={() => setPicker(false)}
+            />
+          </div>
+        )}
+        {collMenu && mine && <Menu title={`${mine.name}: editar`} rows={collRows(mine.id)} onClose={() => setCollMenu(null)} sound={sound} />}
+        {naming && (
+          <NameEditor
+            title={naming.mode === "new" ? "Nova coleção" : "Renomear coleção"}
+            initial={naming.mode === "rename" ? (collections.find((c) => c.id === naming.id)?.name ?? "") : ""}
+            sound={sound}
+            onCancel={() => setNaming(null)}
+            onSave={(n) => {
+              if (naming.mode === "rename") editColl(naming.id, (c) => ({ ...c, name: n }));
+              else {
+                const c = { id: `c${Date.now()}`, name: n, games: [], createdAt: Date.now() };
+                putCollections([...collections, c]);
+                setColl({ id: c.id });
+                setPicker(true);
+              }
+              setNaming(null);
+            }}
+          />
+        )}
+        {toast && <div className="toast">{toast}</div>}
+      </Stage>
+    );
+  }
+
   if (access === false) {
     return (
       <Message title="Liberar acesso aos arquivos">
@@ -704,6 +843,8 @@ export default function App() {
     <Stage>
       {nav.screen === "systems" ? (
         <Systems
+          menuOpen={startMenu}
+          onMenu={() => setStartMenu(!startMenu)}
           shelves={shelves}
           index={shelfIndex}
           plays={plays}
@@ -753,6 +894,20 @@ export default function App() {
       )}
       {viewer && game && game.media.extras.length > 0 && (
         <Extras title={titleOf(game)} extras={game.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
+      )}
+      {startMenu && (
+        <StartMenu
+          sound={sound}
+          onClose={() => setStartMenu(false)}
+          onCollections={() => {
+            setStartMenu(false);
+            setColl({ id: null });
+          }}
+          onSettings={() => {
+            setStartMenu(false);
+            setSettings(true);
+          }}
+        />
       )}
       {menu && shelf && nav.screen === "games" && <Menu title={`${shelf.name}: opções`} rows={menuRows()} onClose={() => setMenu(false)} sound={sound} />}
       {saver && <Screensaver library={library} />}
@@ -841,73 +996,14 @@ const Star = ({ size = 16 }: { size?: number }) => (
 // ---------- Miniaturas ----------
 
 /** Miniaturas já prontas nesta abertura do app (caminho original -> miniatura). */
-const thumbs = new Map<string, api.Thumb>();
 /** Proporção das capas de cada sistema, medida nas próprias capas (caminho -> largura/altura). */
 const coverRatios = new Map<string, Map<string, number>>();
-
-/** Gera a miniatura sem mostrar (usada para preparar por trás). */
-async function warmThumb(path: string, width: number) {
-  const key = `${path}@${width}`;
-  if (thumbs.has(key)) return;
-  try {
-    thumbs.set(key, await api.thumbnail(path, width));
-  } catch {
-    // imagem com problema: a grade mostra a original
-  }
-}
 
 function medianRatio(system: string) {
   const all = [...(coverRatios.get(system)?.values() ?? [])].sort((a, b) => a - b);
   return all.length >= 3 ? all[Math.floor(all.length / 2)] : undefined;
 }
 
-/**
- * Imagem do aparelho mostrada pela miniatura em cache. Só pede a miniatura quando chega perto da tela.
- * Se a miniatura falhar (ou fora do Android), mostra a imagem original.
- */
-function Thumb({ path, width, alt, eager, onSize }: { path: string; width: number; alt: string; eager?: boolean; onSize?: (t: api.Thumb) => void }) {
-  const key = `${path}@${width}`;
-  const [thumb, setThumb] = useState(() => thumbs.get(key));
-  const ref = useRef<HTMLImageElement>(null);
-  const sizeRef = useRef(onSize);
-  sizeRef.current = onSize;
-
-  useEffect(() => {
-    const known = thumbs.get(key);
-    setThumb(known);
-    if (known) return sizeRef.current?.(known);
-    let dead = false;
-    const load = () =>
-      api
-        .thumbnail(path, width)
-        .then((t) => {
-          thumbs.set(key, t);
-          if (dead) return;
-          setThumb(t);
-          sizeRef.current?.(t);
-        })
-        .catch(() => !dead && setThumb({ path, width: 0, height: 0 }));
-    if (eager || !ref.current) {
-      load();
-      return () => void (dead = true);
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        io.disconnect();
-        load();
-      },
-      { rootMargin: "400px" },
-    );
-    io.observe(ref.current);
-    return () => {
-      dead = true;
-      io.disconnect();
-    };
-  }, [key, path, width, eager]);
-
-  return <img ref={ref} src={thumb ? api.fileUrl(thumb.path) : undefined} alt={alt} className={thumb ? "" : "loading"} />;
-}
 
 /** Fundo em tela cheia. Imagem pequena (print de 256 px, fanart fraco) fica desfocada em vez de pixelada. */
 function Backdrop({ path }: { path?: string }) {
@@ -951,6 +1047,8 @@ function Systems({
   cores,
   onPick,
   onMove,
+  menuOpen,
+  onMenu,
 }: {
   shelves: Shelf[];
   index: number;
@@ -958,6 +1056,8 @@ function Systems({
   cores: Record<string, string>;
   onPick: (i: number) => void;
   onMove: (d: number) => void;
+  menuOpen: boolean;
+  onMenu: () => void;
 }) {
   const s = shelves[index];
   const n = shelves.length;
@@ -979,6 +1079,14 @@ function Systems({
         <nav className="tabs" aria-label="Seções">
           <span className="tab on">Biblioteca</span>
         </nav>
+        <div className="top-right">
+          <button type="button" className={`menu-btn${menuOpen ? " open" : ""}`} onClick={onMenu} aria-label="Menu" aria-expanded={menuOpen}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+            <span className="menu-btn-key">START</span>
+          </button>
+        </div>
       </header>
 
       <div className="flex1" />
@@ -1058,7 +1166,7 @@ function Systems({
         <Hint b="A" round primary>
           Abrir
         </Hint>
-        <Hint b="START">Configurações</Hint>
+        <Hint b="START">Menu</Hint>
       </footer>
     </div>
   );

@@ -145,3 +145,8 @@ export const scraperSignature = (k: ScraperKeys) => ["libretro", k.steamgriddb &
 /** Jogos (caminho da ROM) em que o scraper não achou tudo, com as fontes usadas na tentativa. */
 export const loadScrapeMissed = () => read<Record<string, string>>("lib:scrape-missed", {});
 export const saveScrapeMissed = (m: Record<string, string>) => write("lib:scrape-missed", m);
+
+/** Coleções criadas por você (caminhos das ROMs). Ficam neste aparelho até o sync da 0.5. */
+export type Collection = { id: string; name: string; games: string[]; createdAt: number };
+export const loadCollections = () => read<Collection[]>("lib:collections", []);
+export const saveCollections = (c: Collection[]) => write("lib:collections", c);
