@@ -47,6 +47,23 @@ const letterOf = (g: api.Game) => {
   return /[A-Z]/.test(c) ? c : "#";
 };
 
+// Teclado na tela: no Odin ele cobre a metade de baixo e a WebView não encolhe. Enquanto um campo de
+// texto tem o foco, as janelas sobem para a metade de cima (classe "typing") e o campo rola para a vista.
+if (typeof document !== "undefined") {
+  document.addEventListener("focusin", (e) => {
+    if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
+    document.body.classList.add("typing");
+    const el = e.target;
+    setTimeout(() => el.scrollIntoView({ block: "nearest" }), 50);
+  });
+  document.addEventListener("focusout", () => {
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (!(a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement)) document.body.classList.remove("typing");
+    }, 0);
+  });
+}
+
 export default function App() {
   const [debug, setDebug] = useState(false);
   const [settings, setSettings] = useState(false);

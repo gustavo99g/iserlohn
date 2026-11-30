@@ -638,3 +638,8 @@ html, body, #root { height: 100%; }
 .scrape-count { font: 13px var(--mono); color: var(--amber); letter-spacing: 0.06em; text-transform: uppercase; }
 .scrape-empty { display: flex; flex-direction: column; gap: 6px; padding: 28px 20px; background: #1e2c3b; color: var(--muted); font-size: 15px; }
 .scrape-empty strong { color: var(--text); font-size: 17px; }
+
+/* ---------- Teclado na tela aberto: janelas na metade de cima ---------- */
+.typing .folder-editor { top: 12px !important; transform: translateX(-50%) !important; max-height: 330px; overflow-y: auto; scrollbar-width: none; }
+.typing .folder-editor::-webkit-scrollbar { display: none; }
+.typing .scrape-dialog .scrape-hints, .typing .scrape-dialog .scrape-note.dim { display: none; }
