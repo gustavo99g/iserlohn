@@ -23,7 +23,8 @@
         "enable": true,
         "scope": [
           "/storage/**",
-          "$APPCACHE/**"
+          "$APPCACHE/**",
+          "$APPDATA/**"
         ]
       }
     }
