@@ -1,0 +1,11 @@
+{
+  "id": "redream",
+  "name": "Redream",
+  "packages": ["io.recompiled.redream"],
+  "systems": ["dreamcast"],
+  "launch": { "action": "android.intent.action.VIEW", "data": "{provider}" },
+  "install": "https://play.google.com/store/apps/details?id=io.recompiled.redream",
+  "note": "Não precisa de BIOS",
+  "noBios": ["dreamcast"],
+  "status": "a conferir"
+}

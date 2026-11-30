@@ -96,6 +96,13 @@ Nem todo jogo tem mídia: sem capa, o app mostra um cartão com o nome.
 | Vita3K | `org.vita3k.emulator` | ? | ? | A conferir |
 | Cemu (Wii U) | `info.cemu.cemu` | ? | ? | A conferir |
 | Lemon | `dev.lemon.lemon_emulator` | ? | ? | A conferir |
+| ePSXe | `com.epsxe.ePSXe` | `com.epsxe.ePSXe.ePSXe` | Extra `com.epsxe.ePSXe.isoName` com `{path}` | A conferir (0.4) |
+| Flycast | `com.flycast.emulator` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
+| Redream | `io.recompiled.redream` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
+| Yaba Sanshiro 2 | `org.devmiyax.yabasanshioro2(.pro)` | `org.uoyabause.android.Yabause` | Extra `org.uoyabause.android.FileNameEx` com `{path}` | A conferir (0.4) |
+| Pizza Boy GB / GBA | `it.dbtecno.pizzaboy(gba)(pro)` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
+| Snes9x EX+ | `com.explusalpha.Snes9xPlus` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
+| Citron (Switch) | `org.citron.citron_emu` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
 | GameNative (Steam) | `app.gamenative` | — | Intent `app.gamenative.LAUNCH_GAME` com `app_id` | Depois |
 | DroidDeck | `com.droiddeck.launcher` | — | — | Depois |
 
@@ -105,7 +112,12 @@ Como a ROM chega no emulador:
 
 - `{saf}` (NetherSX2, Dolphin): um `content://` do armazenamento do Android. O emulador só abre se tiver acesso à pasta dos jogos, liberada dentro dele (no NetherSX2, Game Directories; no Dolphin, a pasta de jogos).
 - `{provider}` (PPSSPP, ARMSX2, Azahar, Eden): um `content://` do próprio Iserlohn (`FileProvider`, `res/xml/iserlohn_roms.xml`), com permissão de leitura dada na intent.
+- Sem activity e com a ação VIEW: a intent vai para o pacote e o Android escolhe a tela que abre o arquivo. Usado quando a activity não é conhecida.
 - Pacote em branco com `data`: o Android abre o link (usado em "Instalar", para a loja ou a página de releases).
+
+### BIOS
+
+A tela "Emuladores" lê a pasta comum (`games/BIOS`) e as pastas de BIOS de cada emulador (campo `bios` do manifesto). Para cada opção ela diz: BIOS encontrada, BIOS só em `games/BIOS` (falta copiar para a pasta do emulador), BIOS faltando ou "não dá para conferir" quando a pasta fica em `Android/data`, que o Android esconde dos outros apps.
 
 ## Volta do jogo
 

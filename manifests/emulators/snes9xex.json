@@ -1,0 +1,9 @@
+{
+  "id": "snes9xex",
+  "name": "Snes9x EX+",
+  "packages": ["com.explusalpha.Snes9xPlus"],
+  "systems": ["snes"],
+  "launch": { "action": "android.intent.action.VIEW", "data": "{provider}" },
+  "install": "https://play.google.com/store/apps/details?id=com.explusalpha.Snes9xPlus",
+  "status": "a conferir"
+}

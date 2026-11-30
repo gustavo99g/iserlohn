@@ -4,11 +4,12 @@
 // Configurações. O que lá fala do servidor ("seu save está seguro no servidor") vira o equivalente local.
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
-import { EmuOption, Manifest, SystemDef, biosOf, chosenOption, installedPackage, launcherOf, optionsFor, type EmuPrefs } from "./systems";
+import { EmuOption, Manifest, SystemDef, biosCheck, biosText, chosenOption, installedPackage, launcherOf, optionsFor, type EmuPrefs } from "./systems";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
 
-type Bios = { name: string; size: number }[] | null;
+/** As pastas de BIOS lidas e quais delas são a pasta comum (`games/BIOS`). */
+type Bios = { scan: api.BiosDir[]; shared: string[] } | null;
 
 /** A situação do sistema neste aparelho, para a lista e o selo do cabeçalho. */
 export function healthOf(def: SystemDef, prefs: EmuPrefs, installed: Set<string> | null, bios: Bios) {
@@ -23,7 +24,10 @@ export function healthOf(def: SystemDef, prefs: EmuPrefs, installed: Set<string>
       ? { ok: false, status: "Emulador não encontrado", current }
       : { ok: false, status: "Nenhum instalado", current: "Instale um emulador" };
   }
-  if (bios && biosOf(def.id, bios) === null) return { ok: false, status: "BIOS faltando", current };
+  if (bios && l.kind !== "soon") {
+    const b = biosCheck(def.id, l.app, bios.scan, bios.shared);
+    if (b.state === "missing" || b.state === "copy") return { ok: false, status: "BIOS faltando", current };
+  }
   return { ok: true, status: "Pronto", current };
 }
 
@@ -81,9 +85,13 @@ export function EmulatorsScreen({
   const [zone, setZone] = useState<"systems" | "options">("systems");
   const [opt, setOpt] = useState(0);
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
+  const optRows = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
     rows.current[sel]?.scrollIntoView({ block: "nearest" });
   }, [sel]);
+  useEffect(() => {
+    if (zone === "options") optRows.current[opt]?.scrollIntoView({ block: "nearest" });
+  }, [zone, opt]);
 
   const def = systems[Math.min(sel, systems.length - 1)];
   const opts = def ? optionsFor(def) : [];
@@ -93,7 +101,9 @@ export function EmulatorsScreen({
   const health = systems.map((d) => healthOf(d, prefs, installed, bios));
   const issues = health.filter((h) => !h.ok && h.status !== "Em breve").length;
   const exc = def ? (exceptions[def.id] ?? []) : [];
-  const biosFile = def && bios ? biosOf(def.id, bios) : undefined;
+  const biosFor = (o: EmuOption) => (def && bios ? biosCheck(def.id, o.app, bios.scan, bios.shared) : undefined);
+  const chosenOpt = opts.find((o) => o.id === chosen);
+  const chosenBios = chosenOpt ? biosFor(chosenOpt) : undefined;
   const soon = def?.launcher.kind === "soon";
 
   useInput((a: Action) => {
@@ -206,6 +216,9 @@ export function EmulatorsScreen({
                 {usable.map((o, i) => (
                   <button
                     key={o.id}
+                    ref={(el) => {
+                      optRows.current[i] = el;
+                    }}
                     type="button"
                     role="radio"
                     aria-checked={o.id === chosen}
@@ -215,7 +228,7 @@ export function EmulatorsScreen({
                     <Radio on={o.id === chosen} />
                     <span className="t">
                       <span className="n">{o.name}</span>
-                      <span className="m">{[installed ? (o.core ? "Núcleo do RetroArch" : "App instalado") : "", o.note, o.app.status === "a conferir" ? "abertura a conferir no Odin" : ""].filter(Boolean).join(" · ")}</span>
+                      <span className="m">{[installed && !o.core ? "App instalado" : "", o.note, biosText(biosFor(o) ?? { state: "none" }), o.app.status === "a conferir" ? "abertura a conferir no Odin" : ""].filter(Boolean).join(" · ")}</span>
                     </span>
                     {o.recommended && <span className="badge">Recomendado</span>}
                   </button>
@@ -241,8 +254,18 @@ export function EmulatorsScreen({
             <div className="emus-facts">
               <span>
                 <span className="k">BIOS</span>
-                <span className={biosFile === null ? "warn" : biosFile ? "good" : ""}>
-                  {biosFile === undefined ? (bios ? "Não precisa" : "Procurando…") : biosFile === null ? "Faltando · coloque em games/BIOS" : `${biosFile} encontrada`}
+                <span className={chosenBios?.state === "ok" ? "good" : chosenBios && ["missing", "copy"].includes(chosenBios.state) ? "warn" : ""}>
+                  {!bios
+                    ? "Procurando…"
+                    : !chosenBios || chosenBios.state === "none"
+                      ? `${chosenOpt?.name ?? "O emulador"} não precisa`
+                      : chosenBios.state === "ok"
+                        ? `${chosenBios.file} encontrada`
+                        : chosenBios.state === "copy"
+                          ? `${chosenBios.file} está em games/BIOS · copie para ${chosenBios.dir}`
+                          : chosenBios.state === "missing"
+                            ? `Faltando · coloque em ${chosenBios.dir}`
+                            : `Não dá para ler a pasta do ${chosenOpt?.name}. Confira dentro dele`}
                 </span>
               </span>
               <span>

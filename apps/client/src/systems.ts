@@ -1,3 +1,4 @@
+import type { BiosDir } from "./api";
 // Sistemas que o Iserlohn conhece. O `id` é o nome da pasta no padrão do ES-DE.
 // Para trocar um core, mude aqui (o nome é o do arquivo `<core>_libretro_android.so`).
 // Os emuladores vêm dos manifestos em manifests/emulators (um JSON por emulador).
@@ -13,6 +14,10 @@ export type Manifest = {
   launch: { kind?: "retroarch"; activity?: string; action?: string; category?: string; data?: string; extras?: Record<string, string> };
   install?: string;
   note?: string;
+  /** Pastas onde o emulador procura a BIOS, a partir da memória interna (`RetroArch/system`). */
+  bios?: string[];
+  /** Sistemas em que ele roda sem BIOS (HLE), mesmo o sistema pedindo uma. */
+  noBios?: string[];
   status: "validado" | "a conferir";
 };
 
@@ -131,7 +136,7 @@ export function optionsFor(def: SystemDef): EmuOption[] {
     out.push({
       id,
       name: `RetroArch · ${coreName(core)}`,
-      note: i === 0 && def.launcher.kind === "retroarch" ? "Núcleo padrão" : "O núcleo precisa estar baixado no RetroArch",
+      note: i === 0 && def.launcher.kind === "retroarch" ? "Núcleo padrão" : "",
       app: RA(),
       core,
       recommended: id === dflt,
@@ -189,6 +194,51 @@ export function biosOf(id: string, found: { name: string; size: number }[]): str
   const hit = found.find((f) => b.files?.includes(f.name.toLowerCase()) || b.test?.(f.name.toLowerCase(), f.size));
   return hit ? hit.name : null;
 }
+
+const INTERNAL = "/storage/emulated/0";
+/** As pastas de BIOS de um emulador, com o caminho completo. */
+export const biosDirsOf = (m: Manifest) => (m.bios ?? []).map((d) => `${INTERNAL}/${d}`);
+/** Todas as pastas de BIOS que a tela 9 lê: a pasta comum (`games/BIOS`) e as de cada emulador. */
+export const allBiosDirs = (shared: string[]) => [...new Set([...shared, ...MANIFESTS.flatMap(biosDirsOf)])];
+
+/**
+ * A BIOS do sistema para um emulador:
+ * - `none`: não precisa (o sistema não pede ou o emulador roda sem);
+ * - `ok`: está numa pasta que o emulador lê;
+ * - `copy`: só está na pasta comum (`games/BIOS`), falta copiar para a pasta do emulador;
+ * - `missing`: as pastas do emulador foram lidas e não tem;
+ * - `unknown`: o Iserlohn não consegue ler as pastas do emulador (Android/data) nem achou na pasta comum.
+ */
+export type BiosState = { state: "none" | "ok" | "copy" | "missing" | "unknown"; file?: string; dir?: string };
+export function biosCheck(system: string, m: Manifest, scan: BiosDir[], shared: string[]): BiosState {
+  if (!BIOS[system] || m.noBios?.includes(system)) return { state: "none" };
+  const own = biosDirsOf(m);
+  const inDirs = (dirs: string[]) => {
+    for (const d of scan.filter((x) => dirs.includes(x.dir))) {
+      const f = biosOf(system, d.files);
+      if (f) return { file: f, dir: d.dir };
+    }
+  };
+  const mine = inDirs(own);
+  if (mine) return { state: "ok", ...mine };
+  const common = inDirs(shared);
+  const where = own[0]?.replace(`${INTERNAL}/`, "");
+  if (common) return { state: "copy", file: common.file, dir: where };
+  const readable = scan.some((x) => own.includes(x.dir) && x.readable);
+  return { state: readable ? "missing" : "unknown", dir: where };
+}
+
+/** O texto curto da BIOS, para a lista de opções e os Detalhes. */
+export const biosText = (b: BiosState) =>
+  b.state === "ok"
+    ? `BIOS ${b.file} encontrada`
+    : b.state === "copy"
+      ? `BIOS em games/BIOS · copie para ${b.dir ?? "a pasta do emulador"}`
+      : b.state === "missing"
+        ? `BIOS faltando${b.dir ? ` em ${b.dir}` : ""}`
+        : b.state === "unknown"
+          ? "BIOS: não dá para conferir a pasta dele"
+          : "";
 
 /**
  * "2467 - Super Robot Taisen - Original Generation (U)(Jam Project)" -> "Super Robot Taisen - Original Generation"

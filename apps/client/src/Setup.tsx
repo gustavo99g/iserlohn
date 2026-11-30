@@ -3,7 +3,7 @@
 // Controle: ▲▼ troca de linha, ◀▶ anda na linha, A confirma, B volta um passo.
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
-import { MANIFESTS, systemById } from "./systems";
+import { MANIFESTS, SYSTEMS, systemById } from "./systems";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
 
@@ -44,14 +44,16 @@ async function findCandidates(): Promise<{ list: Candidate[]; vols: api.Volume[]
   return { list, vols };
 }
 
-type Emu = { name: string; pkgs: string[]; systems: string; soon?: string };
+type Emu = { name: string; pkgs: string[]; systems: string; soon?: string; main: boolean };
 const shortOf = (ids: string[]) => ids.map((id) => systemById(id)?.short).filter(Boolean).join(", ");
 // Os manifestos (manifests/emulators), na ordem: RetroArch, DuckStation e os outros apps.
+// `main`: padrão de algum sistema. Os outros só aparecem quando estão instalados.
+const isMain = (id: string) => id === "retroarch" || SYSTEMS.some((d) => d.launcher.kind === "app" && d.launcher.id === id);
 const EMULATORS: Emu[] = [
   ...MANIFESTS.filter((m) => m.id === "retroarch" || m.id === "duckstation")
     .sort((a) => (a.id === "retroarch" ? -1 : 1))
-    .map((m) => ({ name: m.name, pkgs: m.packages, systems: shortOf(m.recommended ?? m.systems) })),
-  ...MANIFESTS.filter((m) => m.id !== "retroarch" && m.id !== "duckstation").map((m) => ({ name: m.name, pkgs: m.packages, systems: shortOf(m.systems) })),
+    .map((m) => ({ name: m.name, pkgs: m.packages, systems: shortOf(m.recommended ?? m.systems), main: true })),
+  ...MANIFESTS.filter((m) => m.id !== "retroarch" && m.id !== "duckstation").map((m) => ({ name: m.name, pkgs: m.packages, systems: shortOf(m.systems), main: isMain(m.id) })),
 ];
 
 export function Setup({
@@ -251,6 +253,7 @@ export function Setup({
             <div className="setup-emus">
             {EMULATORS.map((e) => {
               const ok = e.pkgs.some((p) => installed?.has(p));
+              if (!e.main && !ok) return null;
               return (
                 <div key={e.name} className="setup-folder static">
                   <span className="setup-folder-text">

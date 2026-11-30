@@ -7,5 +7,6 @@
   "launch": { "activity": ".EmulationActivity", "extras": { "bootPath": "{path}" } },
   "install": "https://github.com/stenzek/duckstation/releases",
   "note": "Melhor compatibilidade com PS1",
+  "bios": ["DuckStation/bios", "duckstation/bios", "Android/data/com.github.stenzek.duckstation/files/bios"],
   "status": "validado"
 }

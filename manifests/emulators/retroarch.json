@@ -7,5 +7,6 @@
   "launch": { "kind": "retroarch", "activity": "com.retroarch.browser.retroactivity.RetroActivityFuture" },
   "install": "https://play.google.com/store/apps/details?id=com.retroarch.aarch64",
   "note": "Abre com o núcleo escolhido para o sistema. O núcleo precisa estar baixado no RetroArch (Online Updater).",
+  "bios": ["RetroArch/system"],
   "status": "validado"
 }

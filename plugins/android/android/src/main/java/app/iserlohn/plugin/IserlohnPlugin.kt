@@ -70,6 +70,18 @@ private val KNOWN_EMULATORS = linkedMapOf(
     "org.dolphinemu.dolphinemu" to "Dolphin",
     "org.azahar_emu.azahar" to "Azahar",
     "dev.eden.eden_emulator" to "Eden",
+    "io.github.lime3ds.android" to "Azahar",
+    "org.citron.citron_emu" to "Citron",
+    "com.epsxe.ePSXe" to "ePSXe",
+    "com.flycast.emulator" to "Flycast",
+    "it.dbtecno.pizzaboypro" to "Pizza Boy GB",
+    "it.dbtecno.pizzaboy" to "Pizza Boy GB",
+    "it.dbtecno.pizzaboygbapro" to "Pizza Boy GBA",
+    "it.dbtecno.pizzaboygba" to "Pizza Boy GBA",
+    "io.recompiled.redream" to "Redream",
+    "com.explusalpha.Snes9xPlus" to "Snes9x EX+",
+    "org.devmiyax.yabasanshioro2.pro" to "Yaba Sanshiro 2",
+    "org.devmiyax.yabasanshioro2" to "Yaba Sanshiro 2",
 )
 
 private const val PREFS = "iserlohn"

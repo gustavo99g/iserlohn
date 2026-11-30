@@ -1,0 +1,10 @@
+{
+  "id": "citron",
+  "name": "Citron",
+  "packages": ["org.citron.citron_emu"],
+  "systems": ["switch"],
+  "launch": { "action": "android.intent.action.VIEW", "data": "{provider}" },
+  "install": "https://citron-emu.org",
+  "note": "Precisa das chaves (prod.keys) e do firmware instalados dentro dele",
+  "status": "a conferir"
+}

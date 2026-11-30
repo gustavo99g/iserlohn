@@ -22,6 +22,17 @@
         <package android:name="org.azahar_emu.azahar" />
         <package android:name="dev.eden.eden_emulator" />
         <package android:name="io.github.lime3ds.android" />
+        <package android:name="org.citron.citron_emu" />
+        <package android:name="com.epsxe.ePSXe" />
+        <package android:name="com.flycast.emulator" />
+        <package android:name="it.dbtecno.pizzaboypro" />
+        <package android:name="it.dbtecno.pizzaboy" />
+        <package android:name="it.dbtecno.pizzaboygbapro" />
+        <package android:name="it.dbtecno.pizzaboygba" />
+        <package android:name="io.recompiled.redream" />
+        <package android:name="com.explusalpha.Snes9xPlus" />
+        <package android:name="org.devmiyax.yabasanshioro2.pro" />
+        <package android:name="org.devmiyax.yabasanshioro2" />
     </queries>
 
     <!-- Deixa o Iserlohn ser escolhido como tela inicial (Configurações > Apps padrão > App de início).

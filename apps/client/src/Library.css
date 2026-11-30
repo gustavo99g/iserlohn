@@ -733,7 +733,9 @@ html, body, #root { height: 100%; }
 .emus-panel { background: #141e2a; padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; min-height: 0; align-self: start; max-height: 100%; overflow: hidden; }
 .emus-panel-head { display: flex; flex-direction: column; gap: 4px; }
 .emus-panel-head h2 { margin: 0; font: 700 29px var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
-.emus-opts { display: flex; flex-direction: column; gap: 6px; }
+.emus-opts { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; flex: 0 1 auto; }
+.emus-panel > :not(.emus-opts) { flex-shrink: 0; }
+.emus-opts .emu-opt { flex-shrink: 0; }
 .emu-opt {
   min-height: 56px; padding: 8px 14px !important; display: flex; align-items: center; gap: 14px;
   background: #1b2837 !important; color: var(--text) !important; font-family: var(--body) !important; text-transform: none !important; letter-spacing: 0 !important; text-align: left;

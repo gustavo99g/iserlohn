@@ -7,5 +7,6 @@
   "launch": { "action": "android.intent.action.VIEW", "data": "{provider}" },
   "install": "https://github.com/ARMSX2/ARMSX2/releases",
   "note": "Sem activity conhecida: o Android escolhe a tela do ARMSX2 que abre o arquivo",
+  "bios": ["Android/data/com.armsx2/files/bios", "ARMSX2/bios"],
   "status": "a conferir"
 }

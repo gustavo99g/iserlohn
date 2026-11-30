@@ -1,0 +1,12 @@
+{
+  "id": "flycast",
+  "name": "Flycast",
+  "packages": ["com.flycast.emulator"],
+  "systems": ["dreamcast"],
+  "launch": { "action": "android.intent.action.VIEW", "data": "{provider}" },
+  "install": "https://play.google.com/store/apps/details?id=com.flycast.emulator",
+  "note": "Roda sem a BIOS do Dreamcast (HLE), mas alguns jogos pedem a original",
+  "bios": ["Android/data/com.flycast.emulator/files/data"],
+  "noBios": ["dreamcast"],
+  "status": "a conferir"
+}

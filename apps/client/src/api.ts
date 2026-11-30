@@ -146,7 +146,8 @@ export const raProgress = (key: string, user: string, system: string, romPath: s
 export const raDate = (s: string) => Date.parse(s.replace(" ", "T") + "Z");
 
 /** Arquivos (nome e tamanho) nas pastas de BIOS e uma subpasta abaixo. */
-export const findBios = (dirs: string[]) => invoke<{ name: string; size: number }[]>("find_bios", { dirs });
+export type BiosDir = { dir: string; readable: boolean; files: { name: string; size: number }[] };
+export const findBios = (dirs: string[]) => invoke<BiosDir[]>("find_bios", { dirs });
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
 export const scanRoms = (root: string) => invoke<SystemFolder[]>("scan_roms", { root });
 

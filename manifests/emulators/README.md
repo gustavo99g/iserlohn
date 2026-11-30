@@ -10,6 +10,8 @@ Um arquivo por emulador. O app junta todos na hora do build (`apps/client/src/sy
 | `recommended` | Sistemas em que ele é o padrão |
 | `launch` | Como abrir o jogo: `activity` (começando com `.` vem depois do pacote; sem ela e com `action`, o Android escolhe a activity do pacote), `action`, `category`, `data` e `extras` |
 | `install` | Onde baixar (loja ou página de releases) |
+| `bios` | Pastas onde o emulador procura a BIOS, a partir da memória interna (`RetroArch/system`). A tela "Emuladores" confere a BIOS de cada sistema nessas pastas |
+| `noBios` | Sistemas em que ele roda sem BIOS (HLE), como o Redream no Dreamcast |
 | `status` | `validado` (testado no Odin) ou `a conferir` |
 
 Em `data` e nos `extras`, a ROM entra por modelos, como o `es_systems.xml` do ES-DE:

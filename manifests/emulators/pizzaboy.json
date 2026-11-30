@@ -1,0 +1,9 @@
+{
+  "id": "pizzaboy",
+  "name": "Pizza Boy GB",
+  "packages": ["it.dbtecno.pizzaboypro", "it.dbtecno.pizzaboy"],
+  "systems": ["gb"],
+  "launch": { "action": "android.intent.action.VIEW", "data": "{provider}" },
+  "install": "https://play.google.com/store/apps/details?id=it.dbtecno.pizzaboy",
+  "status": "a conferir"
+}

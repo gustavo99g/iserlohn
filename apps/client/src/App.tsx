@@ -11,7 +11,7 @@ import { Ended, Launching, Opening, SessionEnd } from "./Play";
 import { Details } from "./Details";
 import { EmptyLibrary, EmptySystem, Splash } from "./States";
 import { Setup } from "./Setup";
-import { EmuPrefs, Launcher, Manifest, SYSTEMS, SystemDef, chosenOption, displayTitle, installedPackage, launcherFor, launcherLabel, launcherOf, optionsFor, systemById, tagsOf } from "./systems";
+import { EmuPrefs, allBiosDirs, Launcher, Manifest, SYSTEMS, SystemDef, chosenOption, displayTitle, installedPackage, launcherFor, launcherLabel, launcherOf, optionsFor, systemById, tagsOf } from "./systems";
 import { EmuMissing, EmuPicker, EmulatorsScreen } from "./Emulators";
 import { Sound, playSound } from "./sound";
 import * as store from "./store";
@@ -112,7 +112,7 @@ export default function App() {
   // tela 9 (pelas Configurações), 9b (escolher ao jogar ou trocar) e 9c (emulador não encontrado).
   const [installed, setInstalled] = useState<Set<string> | null>(null);
   const [emuScreen, setEmuScreen] = useState<null | { at: number }>(null);
-  const [bios, setBios] = useState<{ name: string; size: number }[] | null>(null);
+  const [bios, setBios] = useState<{ scan: api.BiosDir[]; shared: string[] } | null>(null);
   const [storageOk, setStorageOk] = useState<boolean | null>(null);
   const [emuPick, setEmuPick] = useState<null | { game: Entry; mode: "play" | "change" }>(null);
   const [emuMissing, setEmuMissing] = useState<null | { game: Entry; app: Manifest; perGame: boolean }>(null);
@@ -387,11 +387,12 @@ export default function App() {
   const openEmulators = () => {
     refreshInstalled();
     setEmuScreen({ at: Date.now() });
-    const dirs = [...store.romsDirsOf(folders).map((d) => `${d}/BIOS`), "/storage/emulated/0/RetroArch/system", "/storage/emulated/0/DuckStation/bios", "/storage/emulated/0/duckstation/bios"];
+    // A pasta comum (games/BIOS, como no ES-DE) e as pastas de cada emulador (manifestos).
+    const shared = store.romsDirsOf(folders).map((d) => `${d}/BIOS`);
     if (api.isAndroid) {
-      api.findBios(dirs).then(setBios).catch(() => setBios([]));
+      api.findBios(allBiosDirs(shared)).then((scan) => setBios({ scan, shared })).catch(() => setBios({ scan: [], shared }));
       api.storageAccess(false).then(setStorageOk).catch(() => setStorageOk(null));
-    } else setBios([]);
+    } else setBios({ scan: [], shared });
   };
 
   /**

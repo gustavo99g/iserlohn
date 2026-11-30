@@ -6,5 +6,6 @@
   "launch": { "activity": "xyz.aethersx2.android.EmulationActivity", "extras": { "bootPath": "{saf}" } },
   "install": "https://github.com/Trixarian/NetherSX2-patch/releases",
   "note": "Precisa da pasta dos jogos liberada dentro dele (Game Directories)",
+  "bios": ["Android/data/xyz.aethersx2.tturnip/files/bios", "Android/data/xyz.aethersx2.android/files/bios"],
   "status": "a conferir"
 }

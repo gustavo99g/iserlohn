@@ -387,13 +387,21 @@ pub struct BiosFile {
     size: u64,
 }
 
+/// Uma pasta de BIOS: se deu para ler (o Android esconde `Android/data` dos outros apps) e os arquivos.
+#[derive(Serialize)]
+pub struct BiosDir {
+    dir: String,
+    readable: bool,
+    files: Vec<BiosFile>,
+}
+
 /// Arquivos nas pastas de BIOS (e uma subpasta abaixo, como `system/dc`), para a tela Emuladores
-/// dizer se a BIOS de cada sistema está lá.
+/// dizer se a BIOS de cada sistema está na pasta que cada emulador lê.
 #[tauri::command]
-pub async fn find_bios(dirs: Vec<String>) -> Vec<BiosFile> {
-    fn walk(dir: &Path, depth: u32, out: &mut Vec<BiosFile>) {
+pub async fn find_bios(dirs: Vec<String>) -> Vec<BiosDir> {
+    fn walk(dir: &Path, depth: u32, out: &mut Vec<BiosFile>) -> bool {
         let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
+            return false;
         };
         for e in rd.flatten() {
             let Ok(meta) = e.metadata() else { continue };
@@ -408,12 +416,15 @@ pub async fn find_bios(dirs: Vec<String>) -> Vec<BiosFile> {
                 });
             }
         }
+        true
     }
-    let mut out = Vec::new();
-    for d in dirs {
-        walk(Path::new(&d), 1, &mut out);
-    }
-    out
+    dirs.into_iter()
+        .map(|dir| {
+            let mut files = Vec::new();
+            let readable = walk(Path::new(&dir), 1, &mut files);
+            BiosDir { dir, readable, files }
+        })
+        .collect()
 }
 
 fn cache_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {

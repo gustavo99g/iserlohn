@@ -1,0 +1,9 @@
+{
+  "id": "pizzaboygba",
+  "name": "Pizza Boy GBA",
+  "packages": ["it.dbtecno.pizzaboygbapro", "it.dbtecno.pizzaboygba"],
+  "systems": ["gba"],
+  "launch": { "action": "android.intent.action.VIEW", "data": "{provider}" },
+  "install": "https://play.google.com/store/apps/details?id=it.dbtecno.pizzaboygba",
+  "status": "a conferir"
+}
