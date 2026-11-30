@@ -136,19 +136,22 @@ export type ScraperKeys = {
   ss: { devId: string; devPassword: string; user: string; password: string };
   /** Chave da API web do RetroAchievements. */
   ra: string;
+  /** Usuário do RetroAchievements (para o progresso nas conquistas). */
+  raUser: string;
   /** Client ID e Client Secret da Twitch, para o IGDB. */
   igdb: { clientId: string; clientSecret: string };
 };
-const NO_KEYS: ScraperKeys = { steamgriddb: "", ss: { devId: "", devPassword: "", user: "", password: "" }, ra: "", igdb: { clientId: "", clientSecret: "" } };
+const NO_KEYS: ScraperKeys = { steamgriddb: "", ss: { devId: "", devPassword: "", user: "", password: "" }, ra: "", raUser: "", igdb: { clientId: "", clientSecret: "" } };
 /** Chave do SteamGridDB que o build do APK embute (segredo STEAMGRIDDB_KEY no GitHub); vale enquanto a pessoa não puser outra. */
 export const BUILT_IN_SGDB: string = import.meta.env.VITE_STEAMGRIDDB_KEY ?? "";
 /** Idem para o RetroAchievements (segredo RA_API_KEY) e o IGDB (IGDB_CLIENT_ID e IGDB_CLIENT_SECRET). */
 export const BUILT_IN_RA: string = import.meta.env.VITE_RA_API_KEY ?? "";
+export const BUILT_IN_RA_USER: string = import.meta.env.VITE_RA_USER ?? "";
 export const BUILT_IN_IGDB = { clientId: import.meta.env.VITE_IGDB_CLIENT_ID ?? "", clientSecret: import.meta.env.VITE_IGDB_CLIENT_SECRET ?? "" };
 export const loadScraperKeys = (): ScraperKeys => {
   const k = read<Partial<ScraperKeys>>("lib:scraper-keys", {});
   const igdb = k.igdb?.clientId && k.igdb.clientSecret ? k.igdb : BUILT_IN_IGDB;
-  return { steamgriddb: k.steamgriddb || BUILT_IN_SGDB, ss: { ...NO_KEYS.ss, ...k.ss }, ra: k.ra || BUILT_IN_RA, igdb: { ...igdb } };
+  return { steamgriddb: k.steamgriddb || BUILT_IN_SGDB, ss: { ...NO_KEYS.ss, ...k.ss }, ra: k.ra || BUILT_IN_RA, raUser: k.raUser || BUILT_IN_RA_USER, igdb: { ...igdb } };
 };
 export const hasIgdb = (k: ScraperKeys) => !!(k.igdb.clientId && k.igdb.clientSecret);
 /** Os campos de chave que vão em cada pedido ao scraper. */

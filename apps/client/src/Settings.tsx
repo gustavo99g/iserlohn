@@ -377,10 +377,16 @@ function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSav
         Chave do SteamGridDB
         <input value={k.steamgriddb} onChange={(e) => setK({ ...k, steamgriddb: e.target.value.trim() })} />
       </label>
-      <label>
-        Chave do RetroAchievements
-        <input value={k.ra} onChange={(e) => setK({ ...k, ra: e.target.value.trim() })} />
-      </label>
+      <div className="row">
+        <label>
+          RetroAchievements: usuário
+          <input value={k.raUser} onChange={(e) => setK({ ...k, raUser: e.target.value.trim() })} />
+        </label>
+        <label>
+          Chave da API web
+          <input value={k.ra} onChange={(e) => setK({ ...k, ra: e.target.value.trim() })} />
+        </label>
+      </div>
       <div className="row">
         <label>
           IGDB: Client ID
