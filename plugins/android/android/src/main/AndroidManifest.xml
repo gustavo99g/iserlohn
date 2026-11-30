@@ -29,7 +29,7 @@
         <!-- Entrega a ROM aos emuladores que pedem um content:// (PPSSPP, Azahar), como o %ROMPROVIDER%
              do ES-DE. O emulador ganha permissão de leitura só para o arquivo do jogo aberto. -->
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="app.iserlohn.plugin.RomsProvider"
             android:authorities="${applicationId}.iserlohn.roms"
             android:exported="false"
             android:grantUriPermissions="true">
