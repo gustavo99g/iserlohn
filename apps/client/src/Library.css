@@ -609,3 +609,20 @@ html, body, #root { height: 100%; }
 }
 .menu-btn.open { background: #c8e0f4 !important; color: #0f1620 !important; }
 .menu-btn-key { font: 10px var(--mono); letter-spacing: 0.08em; border: 1px solid currentColor; padding: 1px 4px; }
+
+/* ---------- Baixar artes de um jogo (sem artboard; modal das Configurações) ---------- */
+.scrape-shade { position: absolute; inset: 0; z-index: 24; background: rgba(8, 12, 18, 0.72); }
+.scrape-dialog { width: 680px; z-index: 25; gap: 18px; }
+.scrape-dialog .menu-title { margin-bottom: 0; }
+.scrape-game { margin-top: -12px; font-size: 15px; color: var(--amber); }
+.scrape-field { display: flex; flex-direction: column; gap: 8px; }
+.scrape-label { font: 13px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.scrape-note { font-size: 14px; line-height: 1.4; color: var(--muted); }
+.scrape-note.dim { opacity: 0.7; font-size: 13px; }
+.scrape-dialog .setup-chip.picked { background: #c8e0f4 !important; color: #0f1620 !important; }
+.scrape-dialog .setup-chip:disabled { opacity: 0.35; }
+.scrape-input { width: 100%; text-transform: none !important; letter-spacing: 0.02em !important; font: 600 17px var(--body, inherit) !important; }
+.scrape-dialog .row button.on { box-shadow: 0 0 0 3px #141e2a, 0 0 0 4px #c8e0f4; }
+.scrape-hints { display: flex; gap: 18px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid #243647; padding-top: 14px; }
+.scrape-dialog .setup-chip { background: #1e2c3b !important; }
+.scrape-dialog .setup-input { background: #0f1620; }

@@ -2,7 +2,7 @@
 // tempo e sessões, ações e as abas de saves. O que lá depende do servidor (sync, histórico)
 // vira o equivalente local; Conquistas (RetroAchievements) fica para depois e o lugar vai para os Extras.
 // Controle: ◀▶ escolhe a ação, A confirma, L1/R1 troca a aba, X favorita, B volta.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import * as store from "./store";
 import { CORE_OPTIONS, SystemDef, launcherFor } from "./systems";
@@ -37,6 +37,7 @@ export function Details({
   onCore,
   onExtras,
   onScrape,
+  scrapeKeys,
   scraping,
   onFav,
   onBack,
@@ -52,8 +53,10 @@ export function Details({
   onPlay: () => void;
   onCore: () => void;
   onExtras: () => void;
-  /** Baixa de novo as artes só deste jogo (troca as que vieram erradas). */
-  onScrape: () => void;
+  /** Baixa de novo as artes só deste jogo (troca as que vieram erradas), na fonte e com o nome escolhidos. */
+  onScrape: (source: api.ScrapeSource, query: string) => void;
+  /** Quais fontes com conta/chave estão configuradas. */
+  scrapeKeys: { ss: boolean; sgdb: boolean };
   scraping: boolean;
   onFav: () => void;
   onBack: () => void;
@@ -62,6 +65,7 @@ export function Details({
   const [tab, setTab] = useState<Tab>("saves");
   const [files, setFiles] = useState<api.GameSaves | null>(null);
   const [focus, setFocus] = useState(0);
+  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     setFiles(null);
@@ -75,10 +79,10 @@ export function Details({
   const actions: { label: string; act: () => void }[] = [{ label: soon ? "Em breve" : "Jogar", act: onPlay }];
   if (canSwap) actions.push({ label: "Trocar emulador", act: onCore });
   if (extras) actions.push({ label: `Extras`, act: onExtras });
-  actions.push({ label: scraping ? "Baixando…" : "Baixar artes", act: () => !scraping && onScrape() });
+  actions.push({ label: scraping ? "Baixando…" : "Baixar artes", act: () => !scraping && setAsking(true) });
 
   useInput((a: Action) => {
-    if (paused) return;
+    if (paused || asking) return;
     if (a === "left" || a === "right") {
       const next = Math.max(0, Math.min(actions.length - 1, focus + (a === "left" ? -1 : 1)));
       if (next !== focus) sound("move");
@@ -199,6 +203,20 @@ export function Details({
         </div>
       </div>
 
+      {asking && (
+        <ScrapeDialog
+          title={title}
+          stem={game.stem}
+          keys={scrapeKeys}
+          sound={sound}
+          onCancel={() => setAsking(false)}
+          onSearch={(src, q) => {
+            setAsking(false);
+            onScrape(src, q);
+          }}
+        />
+      )}
+
       <footer className="hints details-hints">
         <span className="hint">
           <span className="key round primary">A</span>
@@ -219,5 +237,146 @@ export function Details({
         </span>
       </footer>
     </div>
+  );
+}
+
+const SOURCES: { id: api.ScrapeSource; label: string; note: string }[] = [
+  { id: "", label: "Automático", note: "Tenta ScreenScraper, libretro e SteamGridDB, nessa ordem, até achar cada arte." },
+  { id: "screenscraper", label: "ScreenScraper", note: "Capa, print, tela de título, fanart e logo. Busca pelo nome, ou pelo arquivo da ROM se você não mudar o nome." },
+  { id: "libretro", label: "libretro", note: "Capa, print e tela de título. O nome precisa estar no padrão No-Intro/Redump, com a região." },
+  { id: "steamgriddb", label: "SteamGridDB", note: "Capa, fanart e logo, feitas pela comunidade. Busca pelo título." },
+];
+
+/** Antes de baixar as artes de um jogo: escolhe a fonte e o nome a buscar. Sem artboard no protótipo; usa o modal das Configurações. */
+export function ScrapeDialog({
+  title,
+  stem,
+  keys,
+  onSearch,
+  onCancel,
+  sound,
+}: {
+  title: string;
+  stem: string;
+  keys: { ss: boolean; sgdb: boolean };
+  onSearch: (source: api.ScrapeSource, query: string) => void;
+  onCancel: () => void;
+  sound: (s: Sound) => void;
+}) {
+  const ok = (id: api.ScrapeSource) => (id === "screenscraper" ? keys.ss : id === "steamgriddb" ? keys.sgdb : true);
+  const [src, setSrc] = useState(0);
+  const [name, setName] = useState<string | null>(null); // null: a pessoa não mexeu no nome
+  const [row, setRow] = useState(0); // 0 fonte, 1 nome, 2 botões
+  const [btn, setBtn] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const source = SOURCES[src].id;
+  const shown = name ?? (source === "libretro" ? stem : title);
+
+  useEffect(() => {
+    if (row === 1) input.current?.focus();
+    else input.current?.blur();
+  }, [row]);
+
+  const search = () => {
+    sound("ok");
+    onSearch(source, name === null ? "" : name.trim());
+  };
+  const cancel = () => {
+    sound("back");
+    onCancel();
+  };
+
+  useInput((a: Action) => {
+    if (a === "up" || a === "down") {
+      const next = Math.max(0, Math.min(2, row + (a === "up" ? -1 : 1)));
+      if (next !== row) sound("move");
+      setRow(next);
+    } else if (a === "left" || a === "right") {
+      const d = a === "left" ? -1 : 1;
+      if (row === 0) {
+        let i = src + d;
+        while (i >= 0 && i < SOURCES.length && !ok(SOURCES[i].id)) i += d;
+        if (i >= 0 && i < SOURCES.length) {
+          sound("move");
+          setSrc(i);
+        }
+      } else if (row === 2) {
+        const next = Math.max(0, Math.min(1, btn + d));
+        if (next !== btn) sound("move");
+        setBtn(next);
+      }
+    } else if (a === "a") {
+      if (row === 2 && btn === 1) cancel();
+      else search();
+    } else if (a === "b") cancel();
+  });
+
+  const missing = [!keys.ss && "ScreenScraper (conta)", !keys.sgdb && "SteamGridDB (chave)"].filter(Boolean);
+
+  return (
+    <>
+      <div className="scrape-shade" aria-hidden="true" onClick={cancel} />
+      <div className="folder-editor scrape-dialog" role="dialog" aria-label="Baixar artes">
+        <span className="menu-title">Baixar artes</span>
+        <span className="scrape-game">{title}</span>
+
+        <div className="scrape-field">
+          <span className="scrape-label">Fonte</span>
+          <div className="setup-chips">
+            {SOURCES.map((x, i) => (
+              <button
+                key={x.label}
+                type="button"
+                disabled={!ok(x.id)}
+                className={`setup-chip${src === i ? " picked" : ""}${row === 0 && src === i ? " on" : ""}`}
+                onClick={() => {
+                  setSrc(i);
+                  setRow(0);
+                }}
+              >
+                {x.label}
+              </button>
+            ))}
+          </div>
+          <span className="scrape-note">{SOURCES[src].note}</span>
+          {missing.length > 0 && <span className="scrape-note dim">Para usar {missing.join(" e ")}, preencha em Configurações, Artes.</span>}
+        </div>
+
+        <label className="scrape-field">
+          <span className="scrape-label">Nome para buscar</span>
+          <input
+            ref={input}
+            className={`setup-input scrape-input${row === 1 ? " on" : ""}`}
+            value={shown}
+            onChange={(e) => setName(e.target.value)}
+            onFocus={() => setRow(1)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") search();
+              else if (e.key === "Escape") cancel();
+            }}
+            spellCheck={false}
+          />
+          <span className="scrape-note">
+            {name === null ? "Este é o nome do jogo. Mude se a busca trouxer o jogo errado ou não achar nada." : "Vai buscar exatamente este nome."}
+          </span>
+        </label>
+
+        <div className="row">
+          <button type="button" className={`primary${row === 2 && btn === 0 ? " on" : ""}`} onClick={search}>
+            Buscar e baixar
+          </button>
+          <button type="button" className={row === 2 && btn === 1 ? "on" : ""} onClick={cancel}>
+            Cancelar
+          </button>
+        </div>
+
+        <div className="scrape-hints">
+          <span className="hint"><span className="key round">▲</span><span className="key round">▼</span>Campo</span>
+          <span className="hint"><span className="key round">◀</span><span className="key round">▶</span>Fonte</span>
+          <span className="hint"><span className="key round primary">A</span>Buscar</span>
+          <span className="hint"><span className="key round">B</span>Cancelar</span>
+        </div>
+      </div>
+    </>
   );
 }

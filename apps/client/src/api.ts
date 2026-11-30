@@ -100,7 +100,12 @@ export type ScrapeRequest = {
   want: ("cover" | "screenshot" | "titlescreen" | "fanart" | "marquee")[];
   steamgriddbKey?: string;
   screenscraper?: ScreenScraperLogin | null;
+  /** Fonte escolhida na busca de um jogo; vazio tenta todas, na ordem. */
+  source?: ScrapeSource;
+  /** Nome digitado na busca; vazio usa o nome do arquivo. */
+  query?: string;
 };
+export type ScrapeSource = "" | "screenscraper" | "libretro" | "steamgriddb";
 export type ScrapeResult = { got: string[]; missed: string[]; errors: string[] };
 /** Baixa as artes que faltam de um jogo para a memória do app (ScreenScraper, libretro e SteamGridDB). */
 export const scrapeGame = (req: ScrapeRequest) => invoke<ScrapeResult>("scrape_game", { req });

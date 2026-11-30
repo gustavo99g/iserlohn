@@ -47,6 +47,21 @@ pub struct ScrapeRequest {
     pub steamgriddb_key: String,
     #[serde(default)]
     pub screenscraper: Option<ScreenScraperLogin>,
+    /// Fonte escolhida na tela de busca: `screenscraper`, `libretro`, `steamgriddb` ou vazio (todas, na ordem).
+    #[serde(default)]
+    pub source: String,
+    /// Nome digitado na tela de busca. Vazio: cada fonte usa o nome do arquivo / título.
+    #[serde(default)]
+    pub query: String,
+}
+
+impl ScrapeRequest {
+    fn uses(&self, source: &str) -> bool {
+        self.source.is_empty() || self.source == "auto" || self.source == source
+    }
+    fn query(&self) -> Option<&str> {
+        Some(self.query.trim()).filter(|q| !q.is_empty())
+    }
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -179,6 +194,24 @@ async fn screenscraper(
     let size = std::fs::metadata(&req.rom_path)
         .map(|m| m.len())
         .unwrap_or(0);
+    let creds = format!(
+        "devid={}&devpassword={}&softname=iserlohn&output=json&ssid={}&sspassword={}",
+        encode(&login.dev_id),
+        encode(&login.dev_password),
+        encode(&login.user),
+        encode(&login.password),
+    );
+    // Com nome digitado, busca por nome (jeuRecherche) e fica com o primeiro resultado.
+    if let Some(q) = req.query() {
+        let url = format!(
+            "https://api.screenscraper.fr/api2/jeuRecherche.php?{creds}&systemeid={sys}&recherche={}",
+            encode(q)
+        );
+        let json = screenscraper_get(client, &url).await?;
+        return Ok(json
+            .map(|j| screenscraper_medias(&j["response"]["jeux"][0]))
+            .unwrap_or_default());
+    }
     let url = format!(
         "https://api.screenscraper.fr/api2/jeuInfos.php?devid={}&devpassword={}&softname=iserlohn&output=json&ssid={}&sspassword={}&systemeid={sys}&romtype=rom&romnom={}&romtaille={size}",
         encode(&login.dev_id),
@@ -187,25 +220,34 @@ async fn screenscraper(
         encode(&login.password),
         encode(&file),
     );
-    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    let json = screenscraper_get(client, &url).await?;
+    Ok(json
+        .map(|j| screenscraper_medias(&j["response"]["jeu"]))
+        .unwrap_or_default())
+}
+
+async fn screenscraper_get(
+    client: &reqwest::Client,
+    url: &str,
+) -> Result<Option<serde_json::Value>, String> {
+    let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
     match resp.status().as_u16() {
         200 => {}
-        404 => return Ok(Vec::new()),
+        404 => return Ok(None),
         401 | 403 => return Err("ScreenScraper recusou as credenciais".into()),
         429 => return Err("ScreenScraper: limite de pedidos por minuto, tente mais tarde".into()),
         430 | 431 => return Err("ScreenScraper: cota do dia acabou".into()),
         code => return Err(format!("ScreenScraper respondeu {code}")),
     }
-    let json: serde_json::Value = resp
-        .json()
+    resp.json()
         .await
-        .map_err(|e| format!("ScreenScraper: {e}"))?;
-    Ok(screenscraper_medias(&json))
+        .map(Some)
+        .map_err(|e| format!("ScreenScraper: {e}"))
 }
 
 /// Escolhe, para cada tipo de arte, a mídia da melhor região (Brasil, EUA, mundo, Europa, Japão).
-pub fn screenscraper_medias(json: &serde_json::Value) -> Vec<(String, String)> {
-    let medias = json["response"]["jeu"]["medias"]
+pub fn screenscraper_medias(jeu: &serde_json::Value) -> Vec<(String, String)> {
+    let medias = jeu["medias"]
         .as_array()
         .cloned()
         .unwrap_or_default();
@@ -263,11 +305,15 @@ async fn steamgriddb(
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
-    for (kind, path) in [("fanart", "heroes"), ("marquee", "logos")] {
+    for (kind, path) in [
+        ("cover", "grids/game/{id}?dimensions=600x900"),
+        ("fanart", "heroes/game/{id}"),
+        ("marquee", "logos/game/{id}"),
+    ] {
         if !want.contains(&kind) {
             continue;
         }
-        let resp = get(format!("{api}/{path}/game/{id}"))
+        let resp = get(format!("{api}/{}", path.replace("{id}", &id.to_string())))
             .await
             .map_err(|e| e.to_string())?;
         let json: serde_json::Value = resp.json().await.unwrap_or_default();
@@ -320,6 +366,7 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
         .screenscraper
         .as_ref()
         .filter(|l| !l.dev_id.is_empty() && !l.user.is_empty())
+        .filter(|_| req.uses("screenscraper"))
     {
         match screenscraper(&client, &req, login).await {
             Ok(urls) => {
@@ -339,10 +386,11 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
     }
 
     // 2) libretro (capa, print e tela de título)
-    if let Some(sys) = libretro_system(&req.system) {
+    if let Some(sys) = libretro_system(&req.system).filter(|_| req.uses("libretro")) {
+        let base = req.query().unwrap_or(&req.stem);
         let names = [
-            libretro_name(&req.stem),
-            libretro_name(&format!("{} (Disc 1)", req.stem)),
+            libretro_name(base),
+            libretro_name(&format!("{base} (Disc 1)")),
         ];
         for (kind, folder) in [
             ("cover", "Named_Boxarts"),
@@ -373,14 +421,16 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
         }
     }
 
-    // 3) SteamGridDB (fanart e logo)
+    // 3) SteamGridDB (fanart e logo; capa só quando a pessoa escolhe esta fonte)
+    let only = req.source == "steamgriddb";
     let rest: Vec<&str> = want
         .iter()
         .map(String::as_str)
-        .filter(|k| *k == "fanart" || *k == "marquee")
+        .filter(|k| *k == "fanart" || *k == "marquee" || (only && *k == "cover"))
         .collect();
-    if !req.steamgriddb_key.is_empty() && !rest.is_empty() {
-        match steamgriddb(&client, &req.title, &req.steamgriddb_key, &rest).await {
+    if !req.steamgriddb_key.is_empty() && !rest.is_empty() && req.uses("steamgriddb") {
+        let title = req.query().unwrap_or(&req.title);
+        match steamgriddb(&client, title, &req.steamgriddb_key, &rest).await {
             Ok(urls) => {
                 for (kind, url) in urls {
                     match get_bytes(&client, &url).await {
@@ -423,7 +473,7 @@ mod tests {
             { "type": "ss", "region": "wor", "url": "http://x/ss" },
             { "type": "wheel", "region": "eu", "url": "http://x/wheel" },
         ] } } });
-        let got = screenscraper_medias(&json);
+        let got = screenscraper_medias(&json["response"]["jeu"]);
         assert!(got.contains(&("cover".into(), "http://x/us".into())));
         assert!(got.contains(&("screenshot".into(), "http://x/ss".into())));
         assert!(got.contains(&("marquee".into(), "http://x/wheel".into())));
