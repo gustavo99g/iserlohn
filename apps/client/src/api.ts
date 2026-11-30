@@ -104,14 +104,16 @@ export type ScrapeRequest = {
   source?: ScrapeSource;
   /** Nome digitado na busca; vazio usa o nome do arquivo. */
   query?: string;
+  raKey?: string;
+  igdb?: { clientId: string; clientSecret: string } | null;
   /** Resultado escolhido na lista da busca. */
   pick?: Candidate | null;
 };
-export type Candidate = { source: "screenscraper" | "steamgriddb"; id: string; name: string; year?: string | null; platform?: string | null; thumb?: string | null; medias: [string, string][] };
+export type Candidate = { source: "screenscraper" | "retroachievements" | "igdb" | "steamgriddb"; id: string; name: string; year?: string | null; platform?: string | null; thumb?: string | null; medias: [string, string][] };
 export type SearchResult = { candidates: Candidate[]; errors: string[] };
 /** Busca o jogo por nome e devolve os resultados para a pessoa escolher. */
 export const scrapeSearch = (req: ScrapeRequest) => invoke<SearchResult>("scrape_search", { req });
-export type ScrapeSource = "" | "screenscraper" | "libretro" | "steamgriddb";
+export type ScrapeSource = "" | "screenscraper" | "retroachievements" | "libretro" | "igdb" | "steamgriddb";
 export type ScrapeResult = { got: string[]; missed: string[]; errors: string[] };
 /** Baixa as artes que faltam de um jogo para a memória do app (ScreenScraper, libretro e SteamGridDB). */
 export const scrapeGame = (req: ScrapeRequest) => invoke<ScrapeResult>("scrape_game", { req });

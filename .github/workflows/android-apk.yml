@@ -66,6 +66,9 @@ jobs:
           CARGO_PROFILE_DEV_INCREMENTAL: "false"
           # Chave do SteamGridDB embutida no APK. Fica nos segredos do repositório, nunca no código.
           VITE_STEAMGRIDDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
+          VITE_RA_API_KEY: ${{ secrets.RA_API_KEY }}
+          VITE_IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
+          VITE_IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           pnpm tauri android build --debug --apk --target aarch64 --ci

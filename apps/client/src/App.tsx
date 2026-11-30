@@ -335,7 +335,7 @@ export default function App() {
     if (!library || scrape?.running) return;
     if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
     const sig = store.scraperSignature(keys);
-    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
+    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys) || store.hasIgdb(keys);
     const missed = retry ? {} : store.loadScrapeMissed();
     const jobs = library.flatMap((sg) =>
       sg.games
@@ -365,8 +365,7 @@ export default function App() {
           romPath: g.path,
           title: titleOf(g),
           want,
-          steamgriddbKey: keys.steamgriddb,
-          screenscraper: store.hasScreenScraper(keys) ? keys.ss : null,
+          ...store.scraperAuth(keys),
         });
         got += r.got.length;
         if (r.missed.length) nextMissed[g.path] = sig;
@@ -397,8 +396,7 @@ export default function App() {
       romPath: g.path,
       title: titleOf(g),
       want: source || pick ? ["cover", "screenshot", "titlescreen", "fanart", "marquee"] : extra ? ["cover", "screenshot", "fanart", "marquee"] : ["cover", "screenshot"],
-      steamgriddbKey: keys.steamgriddb,
-      screenscraper: store.hasScreenScraper(keys) ? keys.ss : null,
+      ...store.scraperAuth(keys),
       source,
       query,
       pick: pick ?? null,
@@ -798,7 +796,7 @@ export default function App() {
               onExtras={openExtras}
               onScrape={(src, q, pick) => scrapeOne(collGame, src, q, pick)}
               onFind={(src, q) => findOne(collGame, src, q)}
-              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb }}
+              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
               scraping={scrapingOne === collGame.path}
               onFav={() => toggleFav(collGame)}
               onBack={() => setCollGame(null)}
@@ -931,7 +929,7 @@ export default function App() {
             onExtras={openExtras}
             onScrape={(src, q, pick) => scrapeOne(game, src, q, pick)}
               onFind={(src, q) => findOne(game, src, q)}
-              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb }}
+              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
             scraping={scrapingOne === game.path}
             onFav={() => toggleFav(game)}
             onBack={() => setDetails(false)}

@@ -291,18 +291,26 @@ fn own_media_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
 #[tauri::command]
 pub async fn scrape_game(
     app: tauri::AppHandle,
-    req: crate::scraper::ScrapeRequest,
+    mut req: crate::scraper::ScrapeRequest,
 ) -> CmdResult<crate::scraper::ScrapeResult> {
     let dir = own_media_dir(&app)?;
+    req.cache = cache_dir(&app)?;
     Ok(crate::scraper::scrape(&dir, req).await)
 }
 
 /// Busca o jogo por nome no ScreenScraper / SteamGridDB e devolve os resultados para escolher.
 #[tauri::command]
 pub async fn scrape_search(
-    req: crate::scraper::ScrapeRequest,
+    app: tauri::AppHandle,
+    mut req: crate::scraper::ScrapeRequest,
 ) -> CmdResult<crate::scraper::SearchResult> {
+    req.cache = cache_dir(&app)?;
     Ok(crate::scraper::search(req).await)
+}
+
+fn cache_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
+    use tauri::Manager;
+    app.path().app_cache_dir().map_err(|e| e.to_string())
 }
 
 /// Apaga as artes baixadas pelo scraper (as do ES-DE ficam).

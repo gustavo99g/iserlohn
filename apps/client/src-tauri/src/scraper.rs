@@ -56,6 +56,15 @@ pub struct ScrapeRequest {
     /// Resultado escolhido na lista da busca: baixa dele, sem buscar de novo.
     #[serde(default)]
     pub pick: Option<Candidate>,
+    /// Chave da API web do RetroAchievements.
+    #[serde(default)]
+    pub ra_key: String,
+    /// Client ID e Client Secret da Twitch, para o IGDB.
+    #[serde(default)]
+    pub igdb: Option<crate::sources::IgdbLogin>,
+    /// Pasta de cache do app (lista de jogos do RetroAchievements); quem chama preenche.
+    #[serde(skip)]
+    pub cache: PathBuf,
 }
 
 /// Um jogo achado na busca por nome, para a pessoa escolher.
@@ -86,6 +95,14 @@ pub struct SearchResult {
 }
 
 impl ScrapeRequest {
+    fn igdb_login(&self) -> Option<&crate::sources::IgdbLogin> {
+        self.igdb
+            .as_ref()
+            .filter(|l| !l.client_id.is_empty() && !l.client_secret.is_empty())
+    }
+    fn pick_of(&self, source: &str) -> Option<&Candidate> {
+        self.pick.as_ref().filter(|p| p.source == source)
+    }
     fn uses(&self, source: &str) -> bool {
         self.source.is_empty() || self.source == "auto" || self.source == source
     }
@@ -439,7 +456,43 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
         }
     }
 
-    // 2) libretro (capa, print e tela de título)
+    // 2) RetroAchievements (capa, tela de título e print; acha pelo hash da ROM)
+    if !req.ra_key.is_empty()
+        && req.uses("retroachievements")
+        && want
+            .iter()
+            .any(|k| k == "cover" || k == "titlescreen" || k == "screenshot")
+    {
+        let name = req.query().unwrap_or(&req.stem);
+        let pick = req.pick_of("retroachievements").map(|p| p.id.as_str());
+        match crate::sources::retroachievements(
+            &client,
+            &req.ra_key,
+            &req.system,
+            Path::new(&req.rom_path),
+            name,
+            pick,
+            &req.cache,
+        )
+        .await
+        {
+            Ok(urls) => {
+                for (kind, url) in urls {
+                    if !want.contains(&kind) {
+                        continue;
+                    }
+                    match get_bytes(&client, &url).await {
+                        Ok(Some(b)) => take(&kind, "RetroAchievements", &b, &mut want, &mut result),
+                        Ok(None) => {}
+                        Err(e) => result.errors.push(format!("RetroAchievements: {e}")),
+                    }
+                }
+            }
+            Err(e) => result.errors.push(e),
+        }
+    }
+
+    // 3) libretro (capa, print e tela de título)
     if let Some(sys) = libretro_system(&req.system).filter(|_| req.uses("libretro")) {
         let base = req.query().unwrap_or(&req.stem);
         let names = [
@@ -475,7 +528,42 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
         }
     }
 
-    // 3) SteamGridDB (fanart e logo; capa só quando a pessoa escolhe esta fonte)
+    // 4) IGDB (capa, print e artwork como fanart; busca pelo nome)
+    if let Some(login) = req.igdb_login().filter(|_| req.uses("igdb")) {
+        if want
+            .iter()
+            .any(|k| k == "cover" || k == "screenshot" || k == "fanart")
+        {
+            let urls = match req.pick_of("igdb") {
+                Some(p) => Ok(p.medias.clone()),
+                None => crate::sources::igdb_search(
+                    &client,
+                    login,
+                    &req.system,
+                    req.query().unwrap_or(&req.title),
+                )
+                .await
+                .map(|c| c.into_iter().next().map(|c| c.medias).unwrap_or_default()),
+            };
+            match urls {
+                Ok(urls) => {
+                    for (kind, url) in urls {
+                        if !want.contains(&kind) {
+                            continue;
+                        }
+                        match get_bytes(&client, &url).await {
+                            Ok(Some(b)) => take(&kind, "IGDB", &b, &mut want, &mut result),
+                            Ok(None) => {}
+                            Err(e) => result.errors.push(format!("IGDB: {e}")),
+                        }
+                    }
+                }
+                Err(e) => result.errors.push(e),
+            }
+        }
+    }
+
+    // 5) SteamGridDB (fanart e logo; capa só quando a pessoa escolhe esta fonte)
     let only = req.source == "steamgriddb";
     let rest: Vec<&str> = want
         .iter()
@@ -595,6 +683,23 @@ pub async fn search(req: ScrapeRequest) -> SearchResult {
             Ok(Some(json)) => out.candidates = screenscraper_candidates(&json),
             Ok(None) => {}
             Err(e) => out.errors.push(e),
+        }
+    }
+
+    if out.candidates.is_empty() && !req.ra_key.is_empty() && req.uses("retroachievements") {
+        match crate::sources::ra_search(&client, &req.ra_key, &req.system, &query, &req.cache).await
+        {
+            Ok(c) => out.candidates = c,
+            Err(e) => out.errors.push(e),
+        }
+    }
+
+    if out.candidates.is_empty() && req.uses("igdb") {
+        if let Some(login) = req.igdb_login() {
+            match crate::sources::igdb_search(&client, login, &req.system, &query).await {
+                Ok(c) => out.candidates = c,
+                Err(e) => out.errors.push(e),
+            }
         }
     }
 

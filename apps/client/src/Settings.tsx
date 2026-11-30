@@ -113,6 +113,20 @@ export function Settings({
           button: "Editar",
           act: () => setEditing("keys"),
         },
+        {
+          kind: "action",
+          label: "Chave do RetroAchievements",
+          desc: keys.ra && keys.ra === store.BUILT_IN_RA ? "A do app · capa, tela de título e print, pelo arquivo da ROM" : keys.ra ? "Definida · capa, tela de título e print" : "Não definida · gere no seu perfil em retroachievements.org, Configurações, Chave da API web",
+          button: "Editar",
+          act: () => setEditing("keys"),
+        },
+        {
+          kind: "action",
+          label: "IGDB (Twitch)",
+          desc: store.hasIgdb(keys) ? (keys.igdb.clientId === store.BUILT_IN_IGDB.clientId ? "A do app · capa, print e fanart" : "Definida · capa, print e fanart") : "Não definida · crie um app em dev.twitch.tv e use o Client ID e o Client Secret",
+          button: "Editar",
+          act: () => setEditing("keys"),
+        },
         { kind: "info", label: "Sem chave nenhuma", desc: "Usa as capas do libretro, que batem com ROMs no padrão No-Intro e Redump" },
         { kind: "action", label: "Apagar as artes baixadas", desc: "As mídias do ES-DE continuam", button: "Apagar", act: onClearScraped },
       ],
@@ -356,12 +370,27 @@ export type ScrapeStatus = { running: boolean; done: number; total: number; curr
 function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSave: (k: store.ScraperKeys) => void; onCancel: () => void }) {
   const [k, setK] = useState(keys);
   const ss = (patch: Partial<store.ScraperKeys["ss"]>) => setK({ ...k, ss: { ...k.ss, ...patch } });
+  const igdb = (patch: Partial<store.ScraperKeys["igdb"]>) => setK({ ...k, igdb: { ...k.igdb, ...patch } });
   return (
     <div className="folder-editor">
       <label>
         Chave do SteamGridDB
         <input value={k.steamgriddb} onChange={(e) => setK({ ...k, steamgriddb: e.target.value.trim() })} />
       </label>
+      <label>
+        Chave do RetroAchievements
+        <input value={k.ra} onChange={(e) => setK({ ...k, ra: e.target.value.trim() })} />
+      </label>
+      <div className="row">
+        <label>
+          IGDB: Client ID
+          <input value={k.igdb.clientId} onChange={(e) => igdb({ clientId: e.target.value.trim() })} />
+        </label>
+        <label>
+          Client Secret
+          <input type="password" value={k.igdb.clientSecret} onChange={(e) => igdb({ clientSecret: e.target.value.trim() })} />
+        </label>
+      </div>
       <div className="row">
         <label>
           ScreenScraper: devid

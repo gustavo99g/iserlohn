@@ -131,18 +131,37 @@ export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>("lib:cach
 export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write("lib:cache", c);
 
 /** Credenciais do scraper. Ficam só neste aparelho, nunca no código. */
-export type ScraperKeys = { steamgriddb: string; ss: { devId: string; devPassword: string; user: string; password: string } };
-const NO_KEYS: ScraperKeys = { steamgriddb: "", ss: { devId: "", devPassword: "", user: "", password: "" } };
+export type ScraperKeys = {
+  steamgriddb: string;
+  ss: { devId: string; devPassword: string; user: string; password: string };
+  /** Chave da API web do RetroAchievements. */
+  ra: string;
+  /** Client ID e Client Secret da Twitch, para o IGDB. */
+  igdb: { clientId: string; clientSecret: string };
+};
+const NO_KEYS: ScraperKeys = { steamgriddb: "", ss: { devId: "", devPassword: "", user: "", password: "" }, ra: "", igdb: { clientId: "", clientSecret: "" } };
 /** Chave do SteamGridDB que o build do APK embute (segredo STEAMGRIDDB_KEY no GitHub); vale enquanto a pessoa não puser outra. */
 export const BUILT_IN_SGDB: string = import.meta.env.VITE_STEAMGRIDDB_KEY ?? "";
+/** Idem para o RetroAchievements (segredo RA_API_KEY) e o IGDB (IGDB_CLIENT_ID e IGDB_CLIENT_SECRET). */
+export const BUILT_IN_RA: string = import.meta.env.VITE_RA_API_KEY ?? "";
+export const BUILT_IN_IGDB = { clientId: import.meta.env.VITE_IGDB_CLIENT_ID ?? "", clientSecret: import.meta.env.VITE_IGDB_CLIENT_SECRET ?? "" };
 export const loadScraperKeys = (): ScraperKeys => {
   const k = read<Partial<ScraperKeys>>("lib:scraper-keys", {});
-  return { steamgriddb: k.steamgriddb || BUILT_IN_SGDB, ss: { ...NO_KEYS.ss, ...k.ss } };
+  const igdb = k.igdb?.clientId && k.igdb.clientSecret ? k.igdb : BUILT_IN_IGDB;
+  return { steamgriddb: k.steamgriddb || BUILT_IN_SGDB, ss: { ...NO_KEYS.ss, ...k.ss }, ra: k.ra || BUILT_IN_RA, igdb: { ...igdb } };
 };
+export const hasIgdb = (k: ScraperKeys) => !!(k.igdb.clientId && k.igdb.clientSecret);
+/** Os campos de chave que vão em cada pedido ao scraper. */
+export const scraperAuth = (k: ScraperKeys) => ({
+  steamgriddbKey: k.steamgriddb,
+  screenscraper: hasScreenScraper(k) ? k.ss : null,
+  raKey: k.ra,
+  igdb: hasIgdb(k) ? k.igdb : null,
+});
 export const saveScraperKeys = (k: ScraperKeys) => write("lib:scraper-keys", k);
 export const hasScreenScraper = (k: ScraperKeys) => !!(k.ss.devId && k.ss.devPassword && k.ss.user && k.ss.password);
 /** Quais fontes estavam ligadas: jogo que nada achou só é tentado de novo quando isso muda. */
-export const scraperSignature = (k: ScraperKeys) => ["libretro", k.steamgriddb && "sgdb", hasScreenScraper(k) && "ss"].filter(Boolean).join("+");
+export const scraperSignature = (k: ScraperKeys) => ["libretro", k.steamgriddb && "sgdb", hasScreenScraper(k) && "ss", k.ra && "ra", hasIgdb(k) && "igdb"].filter(Boolean).join("+");
 
 /** Jogos (caminho da ROM) em que o scraper não achou tudo, com as fontes usadas na tentativa. */
 export const loadScrapeMissed = () => read<Record<string, string>>("lib:scrape-missed", {});
