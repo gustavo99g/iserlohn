@@ -389,6 +389,37 @@ export default function App() {
     if (got) scan();
   };
 
+  /** "Baixar artes" nos detalhes: procura todas as artes deste jogo, mesmo as que já existem. */
+  const [scrapingOne, setScrapingOne] = useState("");
+  const scrapeOne = async (g: Entry) => {
+    if (scrapingOne) return;
+    if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
+    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
+    setScrapingOne(g.path);
+    sound("ok");
+    try {
+      const r = await api.scrapeGame({
+        system: g.system,
+        stem: g.stem,
+        romPath: g.path,
+        title: titleOf(g),
+        want: extra ? ["cover", "screenshot", "fanart", "marquee"] : ["cover", "screenshot"],
+        steamgriddbKey: keys.steamgriddb,
+        screenscraper: store.hasScreenScraper(keys) ? keys.ss : null,
+      });
+      const names: Record<string, string> = { cover: "capa", screenshot: "print", fanart: "fanart", marquee: "logo", titlescreen: "tela de título" };
+      const got = r.got.map((x) => names[x.split(":")[0]] ?? x);
+      if (got.length) {
+        flash(`${titleOf(g)}: ${got.join(", ")} baixad${got.length > 1 ? "os" : "o"}`);
+        scan();
+      } else flash(r.errors[0] ? `Não baixou: ${r.errors[0]}` : `Nenhuma fonte tem artes de ${titleOf(g)}${extra ? "" : ". Com a chave do SteamGridDB, dá para buscar fanart e logo"}`);
+    } catch (e) {
+      flash(`Não baixou: ${e}`);
+    } finally {
+      setScrapingOne("");
+    }
+  };
+
   /** "Trocar emulador" nos detalhes: passa para o próximo core do sistema (vale para o sistema todo até a 0.4). */
   const cycleCore = (system: string) => {
     const opts = CORE_OPTIONS[system];
@@ -757,6 +788,8 @@ export default function App() {
               onPlay={() => play(collGame)}
               onCore={() => cycleCore(collGame.system)}
               onExtras={openExtras}
+              onScrape={() => scrapeOne(collGame)}
+              scraping={scrapingOne === collGame.path}
               onFav={() => toggleFav(collGame)}
               onBack={() => setCollGame(null)}
               sound={sound}
@@ -886,6 +919,8 @@ export default function App() {
             onPlay={() => play(game)}
             onCore={() => cycleCore(game.system)}
             onExtras={openExtras}
+            onScrape={() => scrapeOne(game)}
+            scraping={scrapingOne === game.path}
             onFav={() => toggleFav(game)}
             onBack={() => setDetails(false)}
             sound={sound}

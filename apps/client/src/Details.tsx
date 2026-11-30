@@ -36,6 +36,8 @@ export function Details({
   onPlay,
   onCore,
   onExtras,
+  onScrape,
+  scraping,
   onFav,
   onBack,
   sound,
@@ -50,6 +52,9 @@ export function Details({
   onPlay: () => void;
   onCore: () => void;
   onExtras: () => void;
+  /** Baixa de novo as artes só deste jogo (troca as que vieram erradas). */
+  onScrape: () => void;
+  scraping: boolean;
   onFav: () => void;
   onBack: () => void;
   sound: (s: Sound) => void;
@@ -70,6 +75,7 @@ export function Details({
   const actions: { label: string; act: () => void }[] = [{ label: soon ? "Em breve" : "Jogar", act: onPlay }];
   if (canSwap) actions.push({ label: "Trocar emulador", act: onCore });
   if (extras) actions.push({ label: `Extras`, act: onExtras });
+  actions.push({ label: scraping ? "Baixando…" : "Baixar artes", act: () => !scraping && onScrape() });
 
   useInput((a: Action) => {
     if (paused) return;
@@ -196,7 +202,7 @@ export function Details({
       <footer className="hints details-hints">
         <span className="hint">
           <span className="key round primary">A</span>
-          {actions[Math.min(focus, actions.length - 1)].label === "Trocar emulador" ? "Trocar" : actions[Math.min(focus, actions.length - 1)].label === "Extras" ? "Abrir" : "Jogar"}
+          {actions[Math.min(focus, actions.length - 1)].label === "Trocar emulador" ? "Trocar" : actions[Math.min(focus, actions.length - 1)].label === "Extras" ? "Abrir" : actions[Math.min(focus, actions.length - 1)].act === onPlay ? "Jogar" : "Baixar"}
         </span>
         <span className="hint">
           <span className="key round">L1</span>

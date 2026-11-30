@@ -54,8 +54,16 @@ jobs:
           cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
 
       # --debug: o APK sai assinado com a chave de depuração e instala direto no Odin.
+      # O --debug usa o perfil "dev" do Cargo, que sai sem otimização e com símbolos de depuração
+      # (o APK passava de 190 MB e o Rust rodava devagar). Aqui o perfil dev vira otimizado e sem
+      # símbolos só no APK; o `cargo` local continua com o dev normal.
       - name: Compilar o APK (arm64)
         working-directory: apps/client
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: "3"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_DEV_STRIP: symbols
+          CARGO_PROFILE_DEV_INCREMENTAL: "false"
         run: |
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           pnpm tauri android build --debug --apk --target aarch64 --ci
