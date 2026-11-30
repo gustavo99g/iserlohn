@@ -114,6 +114,76 @@ fn is_save_of(path: &Path, stem: &str) -> bool {
     same_stem && ext_ok
 }
 
+/// Nome reduzido para comparar: sem o que vem entre parênteses/colchetes, só letras e números.
+fn loose(name: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0i32;
+    for c in name.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            _ if depth > 0 => {}
+            c if c.is_alphanumeric() => out.extend(c.to_lowercase()),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Cartões de memória do DuckStation (`memcards/<nome>_1.mcd` e `_2.mcd`) de um jogo de PS1.
+/// O DuckStation nomeia o cartão pelo título do jogo (o do banco de dados dele, sem região nem
+/// disco) ou pelo nome do arquivo, conforme a configuração; `names` traz os dois. O cartão
+/// compartilhado (`shared_card_1.mcd`) só entra quando o jogo não tem um cartão próprio.
+pub fn find_memcards(names: &[String], dirs: &[PathBuf]) -> Vec<FoundSave> {
+    let wanted: Vec<String> = names
+        .iter()
+        .map(|n| loose(n))
+        .filter(|n| !n.is_empty())
+        .collect();
+    let mut own = Vec::new();
+    let mut shared = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_card = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("mcd"));
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            // "Final Fantasy VII_1" -> "Final Fantasy VII"
+            let base = stem
+                .rsplit_once('_')
+                .filter(|(_, n)| n.chars().all(|c| c.is_ascii_digit()))
+                .map_or(stem, |(b, _)| b);
+            let target = if !is_card {
+                continue;
+            } else if base.eq_ignore_ascii_case("shared_card") {
+                &mut shared
+            } else if wanted.contains(&loose(base)) {
+                &mut own
+            } else {
+                continue;
+            };
+            let Ok(meta) = entry.metadata() else { continue };
+            let Ok(sha1) = sha1_file(&path) else { continue };
+            target.push(FoundSave {
+                size: meta.len(),
+                modified_ms: meta.modified().map(to_ms).unwrap_or(0),
+                sha1,
+                path,
+            });
+        }
+    }
+    let mut found = if own.is_empty() { shared } else { own };
+    found.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
+    found
+}
+
 fn to_ms(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -169,6 +239,37 @@ mod tests {
                 "Jogo (USA).state1"
             ]
         );
+    }
+
+    #[test]
+    fn acha_os_cartoes_do_duckstation_pelo_titulo() {
+        let dir = tempfile::tempdir().unwrap();
+        let cards = dir.path().join("memcards");
+        fs::create_dir_all(&cards).unwrap();
+        for f in [
+            "Final Fantasy VII_1.mcd",
+            "Final Fantasy VII_2.mcd",
+            "Final Fantasy IX_1.mcd",
+            "shared_card_1.mcd",
+            "Final Fantasy VII_1.mcd.bak",
+        ] {
+            fs::write(cards.join(f), b"c").unwrap();
+        }
+        let names = [
+            "Final Fantasy VII (USA)".to_string(),
+            "Final Fantasy VII (USA) (Disc 1)".to_string(),
+        ];
+        let mut got: Vec<String> = find_memcards(&names, &[cards.clone()])
+            .iter()
+            .map(|s| s.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        got.sort();
+        assert_eq!(got, ["Final Fantasy VII_1.mcd", "Final Fantasy VII_2.mcd"]);
+
+        // Sem cartão próprio, mostra o compartilhado.
+        let other = find_memcards(&["Crash Bandicoot (USA)".to_string()], &[cards]);
+        assert_eq!(other.len(), 1);
+        assert!(other[0].path.ends_with("shared_card_1.mcd"));
     }
 
     #[test]

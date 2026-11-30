@@ -76,10 +76,52 @@ fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// Saves e save states da ROM nas pastas padrão do RetroArch.
+/// Pastas de cartões de memória do DuckStation. No Android, a pasta de dados padrão fica em
+/// `Android/data` (que o Android 11+ pode esconder dos outros apps); quem muda a pasta de dados
+/// nas configurações dele costuma usar uma pasta "DuckStation" na raiz da memória interna.
+fn duckstation_card_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if cfg!(target_os = "android") {
+        let root = PathBuf::from("/storage/emulated/0");
+        dirs.push(root.join("Android/data/com.github.stenzek.duckstation/files/memcards"));
+        if let Ok(rd) = std::fs::read_dir(&root) {
+            for e in rd.flatten() {
+                if e.file_name()
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .contains("duck")
+                {
+                    dirs.push(e.path().join("memcards"));
+                }
+            }
+        }
+    } else if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        dirs.push(home.join(".local/share/duckstation/memcards"));
+        dirs.push(home.join("Documents/DuckStation/memcards"));
+    }
+    dirs
+}
+
+/// Saves e save states da ROM nas pastas padrão do RetroArch. No PS1 (aberto pelo DuckStation),
+/// os saves são os cartões de memória do DuckStation, achados pelo título do jogo (`names`).
 #[tauri::command]
-pub async fn game_saves(rom_path: String) -> GameSaves {
+pub async fn game_saves(
+    rom_path: String,
+    system: Option<String>,
+    names: Option<Vec<String>>,
+) -> GameSaves {
     let rom = PathBuf::from(&rom_path);
+    if system.as_deref() == Some("psx") {
+        let mut names = names.unwrap_or_default();
+        if let Some(stem) = rom.file_stem() {
+            names.push(stem.to_string_lossy().into_owned());
+        }
+        return GameSaves {
+            saves: iserlohn_core::saves::find_memcards(&names, &duckstation_card_dirs()),
+            states: Vec::new(),
+        };
+    }
     GameSaves {
         saves: iserlohn_core::saves::find_saves(&rom, &default_save_dirs(&rom)),
         states: iserlohn_core::saves::find_states(&rom, &default_state_dirs(&rom)),

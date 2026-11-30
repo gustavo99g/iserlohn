@@ -101,8 +101,11 @@ export function Details({
 
   useEffect(() => {
     setFiles(null);
-    api.gameSaves(game.path).then(setFiles).catch(() => setFiles({ saves: [], states: [] }));
-  }, [game.path]);
+    api
+      .gameSaves(game.path, def.id, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)])
+      .then(setFiles)
+      .catch(() => setFiles({ saves: [], states: [] }));
+  }, [game.path, game.stem, game.discs, def.id, title]);
 
   useEffect(() => {
     if (!raOn) return;
@@ -163,13 +166,24 @@ export function Details({
   const romShown = game.path.replace(/^\/storage\/[^/]+\//, "/");
 
   const list = files ? (tab === "saves" ? files.saves : files.states) : null;
+  const duck = l.kind === "duckstation";
+  const cardName = (p: string) => {
+    const m = (p.split("/").pop() ?? p).match(/^(.*)_(\d+)\.mcd$/i);
+    return !m ? p.split("/").pop() ?? p : m[1].toLowerCase() === "shared_card" ? `Cartão compartilhado ${m[2]}` : `Cartão de memória ${m[2]}`;
+  };
   const rows =
     list === null
-      ? [{ name: "Procurando…", meta: "RetroArch/saves e RetroArch/states" }]
+      ? [{ name: "Procurando…", meta: duck ? "Cartões de memória do DuckStation" : "RetroArch/saves e RetroArch/states" }]
       : list.length === 0
-        ? [{ name: tab === "saves" ? "Nenhum save ainda" : "Nenhum save state ainda", meta: tab === "saves" ? "O save aparece aqui depois que você salvar no jogo" : "Os states do RetroArch aparecem aqui (menu do RetroArch, Salvar state)" }]
+        ? [
+            duck
+              ? tab === "saves"
+                ? { name: "Nenhum cartão de memória ainda", meta: "O cartão do DuckStation aparece aqui depois que você salvar no jogo" }
+                : { name: "Save states do DuckStation", meta: "Ainda não aparecem aqui: o DuckStation dá a eles o código do disco, não o nome" }
+              : { name: tab === "saves" ? "Nenhum save ainda" : "Nenhum save state ainda", meta: tab === "saves" ? "O save aparece aqui depois que você salvar no jogo" : "Os states do RetroArch aparecem aqui (menu do RetroArch, Salvar state)" },
+          ]
         : list.slice(0, 4).map((f) => ({
-            name: tab === "saves" ? f.path.split("/").pop() ?? f.path : slotOf(f.path),
+            name: tab === "saves" ? (duck ? cardName(f.path) : f.path.split("/").pop() ?? f.path) : slotOf(f.path),
             meta: `${tab === "saves" ? "Salvo " + when(f.modified_ms).toLowerCase() : when(f.modified_ms)} neste aparelho · ${kb(f.size)}`,
             badge: "Só neste aparelho",
           }));
