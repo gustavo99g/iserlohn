@@ -297,6 +297,14 @@ pub async fn scrape_game(
     Ok(crate::scraper::scrape(&dir, req).await)
 }
 
+/// Busca o jogo por nome no ScreenScraper / SteamGridDB e devolve os resultados para escolher.
+#[tauri::command]
+pub async fn scrape_search(
+    req: crate::scraper::ScrapeRequest,
+) -> CmdResult<crate::scraper::SearchResult> {
+    Ok(crate::scraper::search(req).await)
+}
+
 /// Apaga as artes baixadas pelo scraper (as do ES-DE ficam).
 #[tauri::command]
 pub fn clear_scraped(app: tauri::AppHandle) -> CmdResult<()> {

@@ -37,6 +37,7 @@ export function Details({
   onCore,
   onExtras,
   onScrape,
+  onFind,
   scrapeKeys,
   scraping,
   onFav,
@@ -54,7 +55,9 @@ export function Details({
   onCore: () => void;
   onExtras: () => void;
   /** Baixa de novo as artes só deste jogo (troca as que vieram erradas), na fonte e com o nome escolhidos. */
-  onScrape: (source: api.ScrapeSource, query: string) => void;
+  onScrape: (source: api.ScrapeSource, query: string, pick?: api.Candidate) => void;
+  /** Busca por nome, para a lista de resultados. */
+  onFind: (source: api.ScrapeSource, query: string) => Promise<api.SearchResult>;
   /** Quais fontes com conta/chave estão configuradas. */
   scrapeKeys: { ss: boolean; sgdb: boolean };
   scraping: boolean;
@@ -66,6 +69,26 @@ export function Details({
   const [files, setFiles] = useState<api.GameSaves | null>(null);
   const [focus, setFocus] = useState(0);
   const [asking, setAsking] = useState(false);
+  // O que a pessoa escolheu na janela, para voltar a ela com B na lista de resultados.
+  const [ask, setAsk] = useState<AskState>({ src: 0, name: null });
+  const [found, setFound] = useState<null | { source: api.ScrapeSource; query: string; result: api.SearchResult | null; error?: string }>(null);
+  const search = (st: AskState) => {
+    const source = SOURCES[st.src].id;
+    const query = st.name === null ? "" : st.name.trim();
+    setAsk(st);
+    setAsking(false);
+    // libretro só aceita o nome exato; sem nome digitado, o automático e o ScreenScraper procuram pelo arquivo da ROM.
+    if (source === "libretro" || (st.name === null && source !== "steamgriddb")) return onScrape(source, query);
+    setFound({ source, query, result: null });
+    onFind(source, query)
+      .then((result) => {
+        if (result.candidates.length === 1) {
+          setFound(null);
+          onScrape(source, query, result.candidates[0]);
+        } else setFound({ source, query, result });
+      })
+      .catch((e) => setFound({ source, query, result: { candidates: [], errors: [] }, error: String(e) }));
+  };
 
   useEffect(() => {
     setFiles(null);
@@ -82,7 +105,7 @@ export function Details({
   actions.push({ label: scraping ? "Baixando…" : "Baixar artes", act: () => !scraping && setAsking(true) });
 
   useInput((a: Action) => {
-    if (paused || asking) return;
+    if (paused || asking || found) return;
     if (a === "left" || a === "right") {
       const next = Math.max(0, Math.min(actions.length - 1, focus + (a === "left" ? -1 : 1)));
       if (next !== focus) sound("move");
@@ -204,15 +227,23 @@ export function Details({
       </div>
 
       {asking && (
-        <ScrapeDialog
+        <ScrapeDialog title={title} stem={game.stem} keys={scrapeKeys} initial={ask} sound={sound} onCancel={() => setAsking(false)} onSearch={search} />
+      )}
+      {found && (
+        <ScrapeResults
           title={title}
-          stem={game.stem}
-          keys={scrapeKeys}
+          query={found.query || title}
+          source={found.source}
+          result={found.result}
+          error={found.error}
           sound={sound}
-          onCancel={() => setAsking(false)}
-          onSearch={(src, q) => {
-            setAsking(false);
-            onScrape(src, q);
+          onBack={() => {
+            setFound(null);
+            setAsking(true);
+          }}
+          onPick={(c) => {
+            setFound(null);
+            onScrape(found.source, found.query, c);
           }}
         />
       )}
@@ -240,6 +271,8 @@ export function Details({
   );
 }
 
+type AskState = { src: number; name: string | null };
+
 const SOURCES: { id: api.ScrapeSource; label: string; note: string }[] = [
   { id: "", label: "Automático", note: "Tenta ScreenScraper, libretro e SteamGridDB, nessa ordem, até achar cada arte." },
   { id: "screenscraper", label: "ScreenScraper", note: "Capa, print, tela de título, fanart e logo. Busca pelo nome, ou pelo arquivo da ROM se você não mudar o nome." },
@@ -252,6 +285,7 @@ export function ScrapeDialog({
   title,
   stem,
   keys,
+  initial,
   onSearch,
   onCancel,
   sound,
@@ -259,13 +293,14 @@ export function ScrapeDialog({
   title: string;
   stem: string;
   keys: { ss: boolean; sgdb: boolean };
-  onSearch: (source: api.ScrapeSource, query: string) => void;
+  initial: AskState;
+  onSearch: (state: AskState) => void;
   onCancel: () => void;
   sound: (s: Sound) => void;
 }) {
   const ok = (id: api.ScrapeSource) => (id === "screenscraper" ? keys.ss : id === "steamgriddb" ? keys.sgdb : true);
-  const [src, setSrc] = useState(0);
-  const [name, setName] = useState<string | null>(null); // null: a pessoa não mexeu no nome
+  const [src, setSrc] = useState(initial.src);
+  const [name, setName] = useState<string | null>(initial.name); // null: a pessoa não mexeu no nome
   const [row, setRow] = useState(0); // 0 fonte, 1 nome, 2 botões
   const [btn, setBtn] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -279,7 +314,7 @@ export function ScrapeDialog({
 
   const search = () => {
     sound("ok");
-    onSearch(source, name === null ? "" : name.trim());
+    onSearch({ src, name: name === null || name.trim() === "" ? null : name });
   };
   const cancel = () => {
     sound("back");
@@ -375,6 +410,104 @@ export function ScrapeDialog({
           <span className="hint"><span className="key round">◀</span><span className="key round">▶</span>Fonte</span>
           <span className="hint"><span className="key round primary">A</span>Buscar</span>
           <span className="hint"><span className="key round">B</span>Cancelar</span>
+        </div>
+      </div>
+    </>
+  );
+}
+
+const SOURCE_NAME: Record<string, string> = { screenscraper: "ScreenScraper", steamgriddb: "SteamGridDB" };
+
+/** Resultados da busca por nome: a pessoa escolhe o jogo certo antes de baixar. Sem artboard no app; protótipo 3d. */
+export function ScrapeResults({
+  title,
+  query,
+  source,
+  result,
+  error,
+  onPick,
+  onBack,
+  sound,
+}: {
+  title: string;
+  query: string;
+  source: api.ScrapeSource;
+  result: api.SearchResult | null;
+  error?: string;
+  onPick: (c: api.Candidate) => void;
+  onBack: () => void;
+  sound: (s: Sound) => void;
+}) {
+  const [focus, setFocus] = useState(0);
+  const list = result?.candidates ?? [];
+  const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  useEffect(() => rowRefs.current[focus]?.scrollIntoView({ block: "nearest" }), [focus]);
+
+  useInput((a: Action) => {
+    if (a === "up" || a === "down") {
+      const next = Math.max(0, Math.min(list.length - 1, focus + (a === "up" ? -1 : 1)));
+      if (next !== focus) sound("move");
+      setFocus(next);
+    } else if (a === "a" && list[focus]) {
+      sound("ok");
+      onPick(list[focus]);
+    } else if (a === "b") {
+      sound("back");
+      onBack();
+    }
+  });
+
+  const from = source ? SOURCE_NAME[source] : list[0] ? SOURCE_NAME[list[0].source] : "ScreenScraper e SteamGridDB";
+  const why = error ?? result?.errors[0];
+
+  return (
+    <>
+      <div className="scrape-shade" aria-hidden="true" onClick={onBack} />
+      <div className="folder-editor scrape-dialog scrape-results" role="dialog" aria-label="Escolha o jogo">
+        <span className="menu-title">Escolha o jogo</span>
+        <span className="scrape-game">
+          {title} · busca por “{query}” no {from}
+        </span>
+
+        <div className="scrape-list">
+          {result === null ? (
+            <div className="scrape-empty">Buscando…</div>
+          ) : list.length === 0 ? (
+            <div className="scrape-empty">
+              <strong>Nada encontrado</strong>
+              <span>{why ? `Não deu para buscar: ${why}` : "Volte, mude o nome ou a fonte e busque de novo."}</span>
+            </div>
+          ) : (
+            list.map((c, i) => (
+              <button
+                key={c.source + c.id}
+                ref={(el) => {
+                  rowRefs.current[i] = el;
+                }}
+                type="button"
+                className={`scrape-row${focus === i ? " on" : ""}`}
+                onClick={() => onPick(c)}
+                onMouseEnter={() => setFocus(i)}
+              >
+                {c.thumb ? <img src={c.thumb} alt="" loading="lazy" /> : <span className="scrape-nothumb" aria-hidden="true" />}
+                <span className="scrape-row-text">
+                  <span className="n">{c.name}</span>
+                  <span className="m">{[c.year, c.platform, SOURCE_NAME[c.source]].filter(Boolean).join(" · ")}</span>
+                </span>
+                {c.source === "screenscraper" && c.medias.length > 0 && <span className="scrape-count">{c.medias.length} {c.medias.length > 1 ? "artes" : "arte"}</span>}
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="scrape-hints">
+          {list.length > 0 && (
+            <>
+              <span className="hint"><span className="key round">▲</span><span className="key round">▼</span>Resultado</span>
+              <span className="hint"><span className="key round primary">A</span>Baixar deste</span>
+            </>
+          )}
+          <span className="hint"><span className="key round">B</span>Mudar a busca</span>
         </div>
       </div>
     </>

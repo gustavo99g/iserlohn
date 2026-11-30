@@ -17,6 +17,7 @@ pub fn run() {
             commands::scan_library,
             commands::thumbnail,
             commands::scrape_game,
+            commands::scrape_search,
             commands::clear_scraped,
         ])
         .run(tauri::generate_context!())
