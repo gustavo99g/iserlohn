@@ -21,7 +21,13 @@ const write = (key: string, value: unknown) => {
 
 export const DEFAULT_MEDIA = "/storage/emulated/0/ES-DE/downloaded_media";
 
-export type Folders = { romsDir: string; mediaDir: string };
+/** `romsDir` é a pasta principal; `extraRoms`, as outras marcadas no primeiro uso. */
+export type Folders = { romsDir: string; mediaDir: string; extraRoms?: string[] };
+export const romsDirsOf = (f: Folders) => [f.romsDir, ...(f.extraRoms ?? [])].filter(Boolean);
+
+/** O primeiro uso já foi feito (ou pulado por quem veio da 0.2). */
+export const loadSetupDone = () => read<boolean>("lib:setup", false);
+export const saveSetupDone = () => write("lib:setup", true);
 export const loadFolders = () => read<Folders>("lib:folders", { romsDir: "", mediaDir: DEFAULT_MEDIA });
 export const saveFolders = (f: Folders) => write("lib:folders", f);
 
@@ -32,8 +38,24 @@ export function recordSession(path: string, system: string, durationMs: number, 
   const prev = plays[path] ?? { system, totalMs: 0, lastAt: 0, sessions: 0 };
   plays[path] = { system, totalMs: prev.totalMs + durationMs, lastAt: endedAt, sessions: prev.sessions + 1 };
   write("lib:plays", plays);
+  const log = loadSessions();
+  log.push({ game: path, system, startedAt: endedAt - durationMs, endedAt });
+  write("lib:sessions", log.slice(-MAX_SESSIONS));
   return plays;
 }
+
+/** Cada sessão, para os números da semana (as mais antigas saem quando passa do limite). */
+export type Session = { game: string; system: string; startedAt: number; endedAt: number };
+const MAX_SESSIONS = 2000;
+export const loadSessions = () => read<Session[]>("lib:sessions", []);
+
+/** Segunda-feira 0h da semana de `at`, no horário do aparelho. */
+export const weekStart = (at = Date.now()) => {
+  const d = new Date(at);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
+};
 
 /** O jogo que acabou de ser aberto, para saber de qual sistema era quando o emulador fechar. */
 /** `path` é o arquivo aberto (o disco); `game` é o caminho do jogo, onde o tempo fica guardado. */
@@ -54,6 +76,16 @@ export const formatPlaytime = (ms: number) => {
   const h = Math.floor(min / 60);
   return `${h} h ${String(min % 60).padStart(2, "0")}`;
 };
+
+/** "47 min", "1 h 12 min": o formato longo das telas de sessão e de detalhes. */
+export const formatDuration = (ms: number) => {
+  const min = Math.max(1, Math.round(ms / 60000));
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
+};
+
+/** "01:58" */
+export const formatClock = (at: number) => new Date(at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 export const formatWhen = (at: number) => {
   const days = Math.floor((Date.now() - at) / 86400000);
@@ -84,8 +116,12 @@ export type Prefs = {
   /** Minutos parado até a proteção de tela (0 desliga). */
   screensaver: number;
   showHidden: boolean;
+  /** Sistemas conhecidos sem nenhum jogo aparecem no carrossel (tela 17b). */
+  showEmpty: boolean;
+  /** Nome deste aparelho, escolhido no primeiro uso. */
+  deviceName: string;
 };
-const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, screensaver: 3, showHidden: false };
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "" };
 export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
 export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 
@@ -93,3 +129,48 @@ export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 export type LibraryCache<T> = { romsDir: string; mediaDir: string; at: number; library: T };
 export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>("lib:cache", null);
 export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write("lib:cache", c);
+
+/** Credenciais do scraper. Ficam só neste aparelho, nunca no código. */
+export type ScraperKeys = {
+  steamgriddb: string;
+  ss: { devId: string; devPassword: string; user: string; password: string };
+  /** Chave da API web do RetroAchievements. */
+  ra: string;
+  /** Usuário do RetroAchievements (para o progresso nas conquistas). */
+  raUser: string;
+  /** Client ID e Client Secret da Twitch, para o IGDB. */
+  igdb: { clientId: string; clientSecret: string };
+};
+const NO_KEYS: ScraperKeys = { steamgriddb: "", ss: { devId: "", devPassword: "", user: "", password: "" }, ra: "", raUser: "", igdb: { clientId: "", clientSecret: "" } };
+/** Chave do SteamGridDB que o build do APK embute (segredo STEAMGRIDDB_KEY no GitHub); vale enquanto a pessoa não puser outra. */
+export const BUILT_IN_SGDB: string = import.meta.env.VITE_STEAMGRIDDB_KEY ?? "";
+/** Idem para o RetroAchievements (segredo RA_API_KEY) e o IGDB (IGDB_CLIENT_ID e IGDB_CLIENT_SECRET). */
+export const BUILT_IN_RA: string = import.meta.env.VITE_RA_API_KEY ?? "";
+export const BUILT_IN_RA_USER: string = import.meta.env.VITE_RA_USER ?? "";
+export const BUILT_IN_IGDB = { clientId: import.meta.env.VITE_IGDB_CLIENT_ID ?? "", clientSecret: import.meta.env.VITE_IGDB_CLIENT_SECRET ?? "" };
+export const loadScraperKeys = (): ScraperKeys => {
+  const k = read<Partial<ScraperKeys>>("lib:scraper-keys", {});
+  const igdb = k.igdb?.clientId && k.igdb.clientSecret ? k.igdb : BUILT_IN_IGDB;
+  return { steamgriddb: k.steamgriddb || BUILT_IN_SGDB, ss: { ...NO_KEYS.ss, ...k.ss }, ra: k.ra || BUILT_IN_RA, raUser: k.raUser || BUILT_IN_RA_USER, igdb: { ...igdb } };
+};
+export const hasIgdb = (k: ScraperKeys) => !!(k.igdb.clientId && k.igdb.clientSecret);
+/** Os campos de chave que vão em cada pedido ao scraper. */
+export const scraperAuth = (k: ScraperKeys) => ({
+  steamgriddbKey: k.steamgriddb,
+  screenscraper: hasScreenScraper(k) ? k.ss : null,
+  raKey: k.ra,
+  igdb: hasIgdb(k) ? k.igdb : null,
+});
+export const saveScraperKeys = (k: ScraperKeys) => write("lib:scraper-keys", k);
+export const hasScreenScraper = (k: ScraperKeys) => !!(k.ss.devId && k.ss.devPassword && k.ss.user && k.ss.password);
+/** Quais fontes estavam ligadas: jogo que nada achou só é tentado de novo quando isso muda. */
+export const scraperSignature = (k: ScraperKeys) => ["libretro", k.steamgriddb && "sgdb", hasScreenScraper(k) && "ss", k.ra && "ra", hasIgdb(k) && "igdb"].filter(Boolean).join("+");
+
+/** Jogos (caminho da ROM) em que o scraper não achou tudo, com as fontes usadas na tentativa. */
+export const loadScrapeMissed = () => read<Record<string, string>>("lib:scrape-missed", {});
+export const saveScrapeMissed = (m: Record<string, string>) => write("lib:scrape-missed", m);
+
+/** Coleções criadas por você (caminhos das ROMs). Ficam neste aparelho até o sync da 0.5. */
+export type Collection = { id: string; name: string; games: string[]; createdAt: number };
+export const loadCollections = () => read<Collection[]>("lib:collections", []);
+export const saveCollections = (c: Collection[]) => write("lib:collections", c);

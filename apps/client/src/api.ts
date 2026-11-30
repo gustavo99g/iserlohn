@@ -23,6 +23,9 @@ export const pingServer = (server: string, token: string) =>
   invoke<string>("ping_server", { server, token });
 export const findSaves = (romPath: string, extraDirs: string[] = []) =>
   invoke<FoundSave[]>("find_saves", { romPath, extraDirs });
+export type GameSaves = { saves: FoundSave[]; states: FoundSave[] };
+/** Saves (`.srm`) e save states do jogo nas pastas do RetroArch, do mais novo para o mais antigo. */
+export const gameSaves = (romPath: string) => invoke<GameSaves>("game_saves", { romPath });
 export const uploadSave = (args: {
   server: string;
   token: string;
@@ -87,6 +90,35 @@ export const thumbnail = (path: string, width: number) => invoke<Thumb>("thumbna
 
 /** Caminho no aparelho -> URL que a WebView consegue mostrar (protocolo asset do Tauri). */
 export const fileUrl = (path?: string) => (path ? convertFileSrc(path) : undefined);
+
+export type ScreenScraperLogin = { devId: string; devPassword: string; user: string; password: string };
+export type ScrapeRequest = {
+  system: string;
+  stem: string;
+  romPath: string;
+  title: string;
+  want: ("cover" | "screenshot" | "titlescreen" | "fanart" | "marquee")[];
+  steamgriddbKey?: string;
+  screenscraper?: ScreenScraperLogin | null;
+  /** Fonte escolhida na busca de um jogo; vazio tenta todas, na ordem. */
+  source?: ScrapeSource;
+  /** Nome digitado na busca; vazio usa o nome do arquivo. */
+  query?: string;
+  raKey?: string;
+  igdb?: { clientId: string; clientSecret: string } | null;
+  /** Resultado escolhido na lista da busca. */
+  pick?: Candidate | null;
+};
+export type Candidate = { source: "screenscraper" | "retroachievements" | "igdb" | "steamgriddb"; id: string; name: string; year?: string | null; platform?: string | null; thumb?: string | null; medias: [string, string][] };
+export type SearchResult = { candidates: Candidate[]; errors: string[] };
+/** Busca o jogo por nome e devolve os resultados para a pessoa escolher. */
+export const scrapeSearch = (req: ScrapeRequest) => invoke<SearchResult>("scrape_search", { req });
+export type ScrapeSource = "" | "screenscraper" | "retroachievements" | "libretro" | "igdb" | "steamgriddb";
+export type ScrapeResult = { got: string[]; missed: string[]; errors: string[] };
+/** Baixa as artes que faltam de um jogo para a memória do app (ScreenScraper, libretro e SteamGridDB). */
+export const scrapeGame = (req: ScrapeRequest) => invoke<ScrapeResult>("scrape_game", { req });
+/** Apaga as artes baixadas pelo scraper (as do ES-DE ficam). */
+export const clearScraped = () => invoke<void>("clear_scraped");
 
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
 export const scanRoms = (root: string) => invoke<SystemFolder[]>("scan_roms", { root });

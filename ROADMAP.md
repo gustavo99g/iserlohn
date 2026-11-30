@@ -31,12 +31,17 @@ Fora da 0.2: servidor, sync, download de jogos, scraper próprio e Explorar.
 
 Faltam só confirmar no Odin: a tela inicial (HOME) e os cores alternativos das configurações.
 
-## 0.3: artes próprias e coleções
+## 0.3: artes próprias e coleções (em teste)
 
-- Scraper próprio (ScreenScraper, com SteamGridDB de apoio), sem depender do ES-DE
-- Fanart de fundo e capas na proporção de cada console
-- Coleções criadas por você
-- Telas que faltam do protótipo: Abrindo o jogo (4), Fim da sessão (5), Detalhes do jogo (3), Biblioteca e sistema vazios (17a, 17b), Primeiro uso (10) e Abertura (19a)
+1. [x] Scraper próprio, sem depender do ES-DE: capas, prints e telas de título do libretro (sem chave), ScreenScraper e SteamGridDB com as credenciais nas Configurações. As artes ficam na memória do app e passam na frente das do ES-DE
+2. [x] Fanart de fundo (grade e detalhes) e capas na proporção de cada console
+3. [x] Coleções: automáticas (Jogados recentemente, Todos os jogos) e criadas por você, pelo menu do Start
+4. [x] Telas do protótipo: Abrindo o jogo (4), Fim da sessão (5), Detalhes do jogo (3), Biblioteca e sistema vazios (17a, 17b), Primeiro uso (10) e Abertura (19a)
+5. [x] Cada sessão fica guardada (números da semana) e os save states do RetroArch aparecem nos detalhes
+
+Enquanto o servidor não chega (0.5), o que essas telas falam de servidor e sync aparece como o equivalente local ("Só neste aparelho", sem o passo Servidor no primeiro uso).
+
+Faltam confirmar no Odin: o scraper (a rede deste ambiente não alcança as fontes) e os saves de PS1, que o DuckStation guarda no cartão de memória dele.
 
 ## 0.4: emuladores standalone
 

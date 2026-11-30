@@ -3,8 +3,14 @@ import * as api from "./api";
 import { Debug } from "./Debug";
 import { Extras, Viewer } from "./Extras";
 import { Menu, MenuRow, cycle } from "./Menu";
-import { Settings } from "./Settings";
-import { SYSTEMS, SystemDef, displayTitle, launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
+import { ScrapeStatus, Settings } from "./Settings";
+import { Thumb, warmThumb } from "./Thumb";
+import { ALL, CollectionView, CollectionsHome, GamePicker, NameEditor, RECENT, StartMenu, collectionGames } from "./Collections";
+import { Ended, Launching, Opening, SessionEnd, coreName } from "./Play";
+import { Details } from "./Details";
+import { EmptyLibrary, EmptySystem, Splash } from "./States";
+import { Setup } from "./Setup";
+import { CORE_OPTIONS, SYSTEMS, SystemDef, displayTitle, launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
 import { Sound, playSound } from "./sound";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
@@ -18,6 +24,8 @@ type Shelf = { id: string; name: string; subtitle: string; def?: SystemDef; game
 type Filter = { genre?: string; decade?: string };
 
 const FAVS = "favorites";
+const RETROARCH = "com.retroarch.aarch64";
+const DUCKSTATION = "com.github.stenzek.duckstation";
 const COLS = 5;
 /** Largura das miniaturas: a grade e o painel da capa. */
 const TILE_W = 320;
@@ -38,6 +46,23 @@ const letterOf = (g: api.Game) => {
   const c = titleOf(g).normalize("NFD").replace(/\p{Diacritic}/gu, "").charAt(0).toUpperCase();
   return /[A-Z]/.test(c) ? c : "#";
 };
+
+// Teclado na tela: no Odin ele cobre a metade de baixo e a WebView não encolhe. Enquanto um campo de
+// texto tem o foco, as janelas sobem para a metade de cima (classe "typing") e o campo rola para a vista.
+if (typeof document !== "undefined") {
+  document.addEventListener("focusin", (e) => {
+    if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
+    document.body.classList.add("typing");
+    const el = e.target;
+    setTimeout(() => el.scrollIntoView({ block: "nearest" }), 50);
+  });
+  document.addEventListener("focusout", () => {
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (!(a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement)) document.body.classList.remove("typing");
+    }, 0);
+  });
+}
 
 export default function App() {
   const [debug, setDebug] = useState(false);
@@ -66,6 +91,23 @@ export default function App() {
   const [prefs, setPrefs] = useState(store.loadPrefs);
   const [nav, setNav] = useState(store.loadNav);
   const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [details, setDetails] = useState(false);
+  const [keys, setKeys] = useState(store.loadScraperKeys);
+  const [startMenu, setStartMenu] = useState(false);
+  const [coll, setColl] = useState<null | { id: string | null }>(null);
+  const [collections, setCollections] = useState(store.loadCollections);
+  const [collGame, setCollGame] = useState<Entry | null>(null);
+  const [picker, setPicker] = useState(false);
+  const [naming, setNaming] = useState<null | { mode: "new" } | { mode: "rename"; id: string }>(null);
+  const [collMenu, setCollMenu] = useState<null | { focused?: Entry; confirm?: boolean }>(null);
+  const [scrape, setScrape] = useState<ScrapeStatus | null>(null);
+  const stopScrape = useRef(false);
+  // Primeiro uso: quem já tinha a pasta das ROMs da 0.2 não passa por ele.
+  const [setup, setSetup] = useState<null | { step: number }>(() => (store.loadSetupDone() || store.loadFolders().romsDir ? null : { step: 0 }));
+  const [opening, setOpening] = useState<{ game: Entry; rom: string; op: Opening } | null>(null);
+  const [ended, setEnded] = useState<(Ended & { game: string; system: string }) | null>(null);
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
 
   useEffect(() => store.saveNav(nav), [nav]);
   useEffect(() => store.savePrefs(prefs), [prefs]);
@@ -90,7 +132,7 @@ export default function App() {
 
   // 2) Pasta de ROMs: na primeira vez, procura o cartão SD e usa <SD>/games.
   useEffect(() => {
-    if (!access || folders.romsDir) return;
+    if (!access || folders.romsDir || setup || store.loadSetupDone()) return;
     if (!api.isAndroid) return;
     api
       .listVolumes()
@@ -102,20 +144,19 @@ export default function App() {
         setFolders(next);
       })
       .catch((e) => setError(String(e)));
-  }, [access, folders]);
+  }, [access, folders, setup]);
 
   // 3) Varre a biblioteca. Com a leitura anterior guardada, o app já abre com ela e atualiza por trás.
   const scan = useCallback(() => {
-    if (!folders.romsDir) return;
+    const dirs = store.romsDirsOf(folders);
+    if (!dirs.length) return;
     setError("");
     setScanning(true);
-    api
-      .scanLibrary(
-        folders.romsDir,
-        folders.mediaDir,
-        SYSTEMS.map((s) => ({ id: s.id, extensions: s.extensions })),
-      )
-      .then((lib) => {
+    const specs = SYSTEMS.map((s) => ({ id: s.id, extensions: s.extensions }));
+    // A primeira pasta é obrigatória; as outras, se falharem (cartão fora), só ficam de fora.
+    Promise.all(dirs.map((d, i) => api.scanLibrary(d, folders.mediaDir, specs).catch((e) => (i === 0 ? Promise.reject(e) : []))))
+      .then((libs) => {
+        const lib = libs[0].map((sg) => ({ ...sg, games: [...sg.games, ...libs.slice(1).flatMap((l) => l.find((x) => x.id === sg.id)?.games ?? [])] }));
         const at = Date.now();
         setLibrary(lib);
         setLastScan(at);
@@ -142,13 +183,36 @@ export default function App() {
     if (!active) setSaver(false);
   }, [active]);
 
-  // 4) Volta do emulador: registra a sessão do jogo que estava rodando.
+  // 4) Volta do emulador: registra a sessão do jogo que estava rodando e mostra o fim da sessão.
   useEffect(() => {
     if (!api.isAndroid) return;
     const listener = api.onGameExited((e) => {
       const running = store.takeRunning();
       if (!running || running.path !== e.romPath) return;
-      setPlays(store.recordSession(running.game ?? running.path, running.system, e.durationMs, e.endedAt));
+      const game = running.game ?? running.path;
+      const find = (path: string) => libraryRef.current?.flatMap((sg) => sg.games).find((x) => x.path === path);
+      const title = (path: string) => {
+        const g = find(path);
+        return g ? titleOf(g) : displayTitle(path.split("/").pop()?.replace(/\.[^.]+$/, "") ?? path);
+      };
+      const plays = store.recordSession(game, running.system, e.durationMs, e.endedAt);
+      setPlays(plays);
+      const since = store.weekStart(e.endedAt);
+      const week = store.loadSessions().filter((s) => s.endedAt >= since);
+      setOpening(null);
+      setEnded({
+        game,
+        system: running.system,
+        title: title(game),
+        rom: running.path,
+        startedAt: e.endedAt - e.durationMs,
+        endedAt: e.endedAt,
+        durationMs: e.durationMs,
+        totalMs: plays[game].totalMs,
+        sessions: plays[game].sessions,
+        week: { ms: week.reduce((t, s) => t + (s.endedAt - s.startedAt), 0), games: new Set(week.map((s) => s.game)).size },
+        cover: find(game)?.media.cover ?? undefined,
+      });
     });
     return () => {
       listener.then((l) => l.unregister()).catch(() => {});
@@ -173,13 +237,13 @@ export default function App() {
       const def = systemById(sg.id);
       if (!def) continue;
       const games = sg.games.map((g) => ({ ...g, system: sg.id })).filter((g) => prefs.showHidden || !hidden.has(g.path));
-      if (games.length === 0) continue;
+      if (games.length === 0 && !prefs.showEmpty) continue;
       favorites.push(...games.filter((g) => favs.has(g.path)));
       list.push(make(def.id, def.name, `${def.maker} · ${def.year}`, games, def));
     }
     if (favorites.length) list.unshift(make(FAVS, "Favoritos", "Os jogos que você marcou", favorites));
     return list;
-  }, [library, plays, favs, hidden, filters, prefs.sort, prefs.showHidden]);
+  }, [library, plays, favs, hidden, filters, prefs.sort, prefs.showHidden, prefs.showEmpty]);
 
   const shelfIndex = Math.max(0, shelves.findIndex((s) => s.id === nav.system));
   const shelf = shelves[shelfIndex];
@@ -243,32 +307,152 @@ export default function App() {
   };
 
   /** Jogo de vários discos abre sempre no disco 1 (`path`); a troca de disco fica no emulador. */
-  const play = (g: Entry) => launch(g, g.path);
+  const play = (g: Entry) => {
+    const def = systemById(g.system);
+    if (!def) return;
+    const l = launcherFor(def, prefs.cores);
+    if (l.kind === "soon") return flash(`${def.name} abre pelo ${l.emulator} a partir da 0.4. Por enquanto, use o ES-DE.`);
+    sound("ok");
+    setOpening({
+      game: g,
+      rom: g.path,
+      op: l.kind === "retroarch" ? { emulator: "RetroArch", packageName: RETROARCH, core: l.core } : { emulator: "DuckStation", packageName: DUCKSTATION },
+    });
+  };
+  /** Chamado pela tela "Abrindo" depois de conferir o save e o emulador. Erro aparece na própria tela. */
   const launch = async (g: Entry, rom: string) => {
     const def = systemById(g.system);
     if (!def) return;
     const l = launcherFor(def, prefs.cores);
-    if (!api.isAndroid) return flash("Abrir jogos por aqui só funciona no Android por enquanto.");
-    sound("ok");
+    if (!api.isAndroid) throw "abrir jogos por aqui só funciona no Android por enquanto";
     try {
       if (l.kind === "retroarch") {
         store.setRunning(rom, g.system, g.path);
-        await api.launchRetroArch("com.retroarch.aarch64", rom, l.core);
+        await api.launchRetroArch(RETROARCH, rom, l.core);
       } else if (l.kind === "duckstation") {
         store.setRunning(rom, g.system, g.path);
         await api.launchIntent({
-          packageName: "com.github.stenzek.duckstation",
+          packageName: DUCKSTATION,
           activity: ".EmulationActivity",
           extras: { bootPath: rom },
           romPath: rom,
         });
-      } else {
-        flash(`${def.name} abre pelo ${l.emulator} a partir da 0.4. Por enquanto, use o ES-DE.`);
       }
     } catch (e) {
       store.takeRunning();
-      flash(`Não abriu: ${e}`);
+      throw e;
     }
+  };
+
+  /**
+   * Scraper: passa pelos jogos sem capa ou sem print (e sem fanart e logo, se houver chave),
+   * um por vez, e lê a biblioteca de novo no fim para as artes aparecerem.
+   */
+  const runScrape = async (retry: boolean) => {
+    if (!library || scrape?.running) return;
+    if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
+    const sig = store.scraperSignature(keys);
+    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys) || store.hasIgdb(keys);
+    const missed = retry ? {} : store.loadScrapeMissed();
+    const jobs = library.flatMap((sg) =>
+      sg.games
+        .map((g) => {
+          const want: api.ScrapeRequest["want"] = [];
+          if (!g.media.cover) want.push("cover");
+          if (!g.media.screenshot) want.push("screenshot");
+          if (extra && !g.media.fanart) want.push("fanart");
+          if (extra && !g.media.marquee) want.push("marquee");
+          return { g, system: sg.id, want };
+        })
+        .filter((j) => j.want.length && missed[j.g.path] !== sig),
+    );
+    if (!jobs.length) return flash(retry ? "Nenhum jogo está sem arte." : "Nada novo para baixar. Para procurar de novo os que faltaram, use Tentar de novo.");
+    stopScrape.current = false;
+    let got = 0;
+    let error: string | undefined;
+    const nextMissed = { ...store.loadScrapeMissed() };
+    for (let i = 0; i < jobs.length; i++) {
+      if (stopScrape.current) break;
+      const { g, system, want } = jobs[i];
+      setScrape({ running: true, done: i, total: jobs.length, current: titleOf(g), got });
+      try {
+        const r = await api.scrapeGame({
+          system,
+          stem: g.stem,
+          romPath: g.path,
+          title: titleOf(g),
+          want,
+          ...store.scraperAuth(keys),
+        });
+        got += r.got.length;
+        if (r.missed.length) nextMissed[g.path] = sig;
+        else delete nextMissed[g.path];
+        // Erro de credencial ou de cota: para logo, senão repete em todos os jogos.
+        const fatal = r.errors.find((e) => /recusou|cota|limite/.test(e));
+        if (fatal) {
+          error = fatal;
+          break;
+        }
+        if (r.errors.length) error = r.errors[r.errors.length - 1];
+      } catch (e) {
+        error = String(e);
+      }
+    }
+    store.saveScrapeMissed(nextMissed);
+    setScrape({ running: false, done: jobs.length, total: jobs.length, current: "", got, error });
+    if (got) scan();
+  };
+
+  /** "Baixar artes" nos detalhes: procura todas as artes deste jogo, mesmo as que já existem. */
+  const [scrapingOne, setScrapingOne] = useState("");
+  const scrapeReq = (g: Entry, source: api.ScrapeSource, query: string, pick?: api.Candidate): api.ScrapeRequest => {
+    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
+    return {
+      system: g.system,
+      stem: g.stem,
+      romPath: g.path,
+      title: titleOf(g),
+      want: source || pick ? ["cover", "screenshot", "titlescreen", "fanart", "marquee"] : extra ? ["cover", "screenshot", "fanart", "marquee"] : ["cover", "screenshot"],
+      ...store.scraperAuth(keys),
+      source,
+      query,
+      pick: pick ?? null,
+    };
+  };
+  /** Busca por nome para a lista de resultados dos Detalhes. */
+  const findOne = (g: Entry, source: api.ScrapeSource, query: string) =>
+    api.isAndroid ? api.scrapeSearch(scrapeReq(g, source, query)) : Promise.reject("O scraper só roda no aparelho por enquanto.");
+  const scrapeOne = async (g: Entry, source: api.ScrapeSource, query: string, pick?: api.Candidate) => {
+    if (scrapingOne) return;
+    if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
+    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
+    setScrapingOne(g.path);
+    sound("ok");
+    try {
+      const r = await api.scrapeGame(scrapeReq(g, source, query, pick));
+      const names: Record<string, string> = { cover: "capa", screenshot: "print", fanart: "fanart", marquee: "logo", titlescreen: "tela de título" };
+      const got = r.got.map((x) => names[x.split(":")[0]] ?? x);
+      if (got.length) {
+        flash(`${titleOf(g)}: ${got.join(", ")} baixad${got.length > 1 ? "os" : "o"}`);
+        scan();
+      } else flash(r.errors[0] ? `Não baixou: ${r.errors[0]}` : `Nenhuma fonte tem artes de ${titleOf(g)}${extra ? "" : ". Com a chave do SteamGridDB, dá para buscar fanart e logo"}`);
+    } catch (e) {
+      flash(`Não baixou: ${e}`);
+    } finally {
+      setScrapingOne("");
+    }
+  };
+
+  /** "Trocar emulador" nos detalhes: passa para o próximo core do sistema (vale para o sistema todo até a 0.4). */
+  const cycleCore = (system: string) => {
+    const opts = CORE_OPTIONS[system];
+    const def = systemById(system);
+    if (!opts || opts.length < 2 || !def) return;
+    const cur = prefs.cores[system] ?? opts[0];
+    const next = opts[(opts.indexOf(cur) + 1) % opts.length];
+    sound("ok");
+    setPrefs({ ...prefs, cores: { ...prefs.cores, [system]: next } });
+    flash(`${def.name} agora abre no RetroArch com o núcleo ${coreName(next)}`);
   };
 
   const toggleHidden = (g: Entry) => {
@@ -337,14 +521,14 @@ export default function App() {
     const touch = () => (lastInput.current = Date.now());
     window.addEventListener("pointerdown", touch);
     const t = window.setInterval(() => {
-      if (!active || viewer || menu || settings || debug) return touch();
+      if (!active || viewer || menu || settings || debug || opening || ended || coll || startMenu) return touch();
       if (Date.now() - lastInput.current > prefs.screensaver * 60000) setSaver(true);
     }, 5000);
     return () => {
       window.clearInterval(t);
       window.removeEventListener("pointerdown", touch);
     };
-  }, [prefs.screensaver, viewer, menu, settings, debug, active]);
+  }, [prefs.screensaver, viewer, menu, settings, debug, active, opening, ended, coll, startMenu]);
 
   // Miniaturas de todos os sistemas, uma por vez, por trás: a primeira visita a um sistema já fica rápida.
   useEffect(() => {
@@ -368,8 +552,47 @@ export default function App() {
     };
   }, [library]);
 
+  // Coleções: todos os jogos (menos os escondidos) e as ações das suas coleções.
+  const entries = useMemo<Entry[]>(
+    () => (library ?? []).flatMap((sg) => sg.games.map((g) => ({ ...g, system: sg.id }))).filter((g) => systemById(g.system) && (prefs.showHidden || !hidden.has(g.path))),
+    [library, hidden, prefs.showHidden],
+  );
+  const putCollections = (next: store.Collection[]) => {
+    store.saveCollections(next);
+    setCollections(next);
+  };
+  const editColl = (id: string, f: (c: store.Collection) => store.Collection) => putCollections(collections.map((c) => (c.id === id ? f(c) : c)));
+  const collRows = (id: string): MenuRow[] => {
+    const c = collections.find((x) => x.id === id);
+    if (!c) return [];
+    const f = collMenu?.focused;
+    const rows: MenuRow[] = [{ label: "Renomear", act: () => (setCollMenu(null), setNaming({ mode: "rename", id })) }];
+    if (f)
+      rows.push({
+        label: `Tirar ${titleOf(f)} da coleção`,
+        act: () => {
+          editColl(id, (x) => ({ ...x, games: x.games.filter((p) => p !== f.path) }));
+          setCollMenu(null);
+          flash(`${titleOf(f)} saiu de ${c.name}`);
+        },
+      });
+    rows.push({
+      label: collMenu?.confirm ? "Aperte A de novo para apagar" : "Apagar a coleção",
+      act: () => {
+        if (!collMenu?.confirm) return setCollMenu({ ...collMenu, confirm: true });
+        putCollections(collections.filter((x) => x.id !== id));
+        setCollMenu(null);
+        setColl({ id: null });
+        flash(`A coleção ${c.name} foi apagada. Os jogos continuam na biblioteca.`);
+      },
+    });
+    return rows;
+  };
+
+  /** Jogo com extras abertos: o dos detalhes de uma coleção ou o da grade. */
+  const vGame = collGame ?? game;
   const openExtras = () => {
-    if (!game?.media.extras.length) return;
+    if (!vGame?.media.extras.length) return;
     sound("ok");
     setViewer({ i: 0, page: 0, pages: 0 });
   };
@@ -377,9 +600,9 @@ export default function App() {
   useInput((a: Action) => {
     lastInput.current = Date.now();
     if (saver) return setSaver(false);
-    if (debug || settings || menu) return;
-    if (viewer && game) {
-      const n = game.media.extras.length;
+    if (debug || settings || menu || opening || ended || setup) return;
+    if (viewer && vGame) {
+      const n = vGame.media.extras.length;
       const page = (d: number) => {
         const p = Math.max(0, Math.min(viewer.pages - 1, viewer.page + d));
         if (p !== viewer.page) sound("move");
@@ -399,9 +622,10 @@ export default function App() {
       }
       return;
     }
+    if (details || startMenu || coll) return;
     if (a === "start") {
       sound("ok");
-      return setSettings(true);
+      return setStartMenu(true);
     }
     if (!shelf) return;
     if (nav.screen === "systems") {
@@ -420,8 +644,10 @@ export default function App() {
       else if (a === "r1") moveShelf(1, "games");
       else if (a === "l2") jumpLetter(-1);
       else if (a === "r2") jumpLetter(1);
-      else if (a === "y" && game) toggleFav(game);
-      else if (a === "x") openExtras();
+      else if (a === "y" && game) {
+        sound("ok");
+        setDetails(true);
+      } else if (a === "x" && game) toggleFav(game);
       else if (a === "select") {
         sound("ok");
         setLetter("");
@@ -455,9 +681,181 @@ export default function App() {
             setSettings(false);
             setDebug(true);
           }}
+          scrape={scrape}
+          keys={keys}
+          onKeys={(k) => {
+            store.saveScraperKeys(k);
+            setKeys(k);
+          }}
+          onScrape={runScrape}
+          onStopScrape={() => (stopScrape.current = true)}
+          onClearScraped={() =>
+            api
+              .clearScraped()
+              .then(() => {
+                store.saveScrapeMissed({});
+                flash("As artes baixadas foram apagadas.");
+                scan();
+              })
+              .catch((e) => flash(`Não apagou: ${e}`))
+          }
+          onSetup={() => {
+            setSettings(false);
+            setSetup({ step: 0 });
+          }}
           onClose={() => setSettings(false)}
           sound={sound}
         />
+        {toast && <div className="toast">{toast}</div>}
+      </Stage>
+    );
+  }
+
+  if (setup && access) {
+    return (
+      <Stage>
+        <Setup
+          initialName={prefs.deviceName}
+          initialDirs={store.romsDirsOf(folders)}
+          startStep={setup.step}
+          sound={sound}
+          onDone={({ deviceName, romsDirs }) => {
+            setPrefs({ ...prefs, deviceName });
+            saveFolders({ ...folders, romsDir: romsDirs[0] ?? "", extraRoms: romsDirs.slice(1) });
+            store.saveSetupDone();
+            setSetup(null);
+            setNav({ screen: "systems", system: "", game: 0 });
+          }}
+        />
+      </Stage>
+    );
+  }
+  if (ended) {
+    const again = library?.find((sg) => sg.id === ended.system)?.games.find((g) => g.path === ended.game);
+    return (
+      <Stage>
+        <SessionEnd
+          ended={ended}
+          device={prefs.deviceName}
+          sound={sound}
+          onHome={() => setEnded(null)}
+          onAgain={() => {
+            setEnded(null);
+            if (again) play({ ...again, system: ended.system });
+          }}
+        />
+      </Stage>
+    );
+  }
+  if (opening) {
+    const g = opening.game;
+    return (
+      <Stage>
+        <Launching
+          title={titleOf(g)}
+          cover={g.media.cover}
+          ratio={systemById(g.system)?.coverRatio ?? 1}
+          rom={opening.rom}
+          opening={opening.op}
+          onLaunch={() => launch(g, opening.rom)}
+          onCancel={() => setOpening(null)}
+          sound={sound}
+        />
+      </Stage>
+    );
+  }
+
+  if (coll && library) {
+    const open = coll.id;
+    const mine = collections.find((c) => c.id === open);
+    const name = open === RECENT ? "Jogados recentemente" : open === ALL ? "Todos os jogos" : (mine?.name ?? "");
+    const games = open ? collectionGames(open, entries, plays, collections) : [];
+    const def = collGame ? systemById(collGame.system) : undefined;
+    return (
+      <Stage>
+        {open === null || (!mine && open !== RECENT && open !== ALL) ? (
+          <CollectionsHome
+            entries={entries}
+            plays={plays}
+            collections={collections}
+            paused={!!naming}
+            sound={sound}
+            onOpen={(id) => setColl({ id })}
+            onNew={() => setNaming({ mode: "new" })}
+            onBack={() => setColl(null)}
+          />
+        ) : (
+          <CollectionView
+            name={name}
+            editable={!!mine}
+            games={games}
+            plays={plays}
+            paused={!!(picker || naming || collMenu || collGame)}
+            sound={sound}
+            onGame={(g) => setCollGame(g)}
+            onAdd={() => setPicker(true)}
+            onEdit={(focused) => setCollMenu({ focused })}
+            onBack={() => setColl({ id: null })}
+          />
+        )}
+        {collGame && def && (
+          <div className="overlay-screen">
+            <Details
+              game={collGame}
+              title={titleOf(collGame)}
+              def={def}
+              play={plays[collGame.path]}
+              cores={prefs.cores}
+              fav={favs.has(collGame.path)}
+              paused={!!viewer}
+              onPlay={() => play(collGame)}
+              onCore={() => cycleCore(collGame.system)}
+              onExtras={openExtras}
+              onScrape={(src, q, pick) => scrapeOne(collGame, src, q, pick)}
+              onFind={(src, q) => findOne(collGame, src, q)}
+              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+              scraping={scrapingOne === collGame.path}
+              onFav={() => toggleFav(collGame)}
+              onBack={() => setCollGame(null)}
+              sound={sound}
+            />
+          </div>
+        )}
+        {viewer && collGame && collGame.media.extras.length > 0 && (
+          <Extras title={titleOf(collGame)} extras={collGame.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
+        )}
+        {picker && mine && (
+          <div className="overlay-screen">
+            <GamePicker
+              name={mine.name}
+              entries={entries}
+              selected={new Set(mine.games)}
+              sound={sound}
+              onToggle={(g) => editColl(mine.id, (c) => ({ ...c, games: c.games.includes(g.path) ? c.games.filter((p) => p !== g.path) : [...c.games, g.path] }))}
+              onClose={() => setPicker(false)}
+            />
+          </div>
+        )}
+        {collMenu && mine && <Menu title={`${mine.name}: editar`} rows={collRows(mine.id)} onClose={() => setCollMenu(null)} sound={sound} />}
+        {naming && (
+          <NameEditor
+            title={naming.mode === "new" ? "Nova coleção" : "Renomear coleção"}
+            initial={naming.mode === "rename" ? (collections.find((c) => c.id === naming.id)?.name ?? "") : ""}
+            sound={sound}
+            onCancel={() => setNaming(null)}
+            onSave={(n) => {
+              if (naming.mode === "rename") editColl(naming.id, (c) => ({ ...c, name: n }));
+              else {
+                const c = { id: `c${Date.now()}`, name: n, games: [], createdAt: Date.now() };
+                putCollections([...collections, c]);
+                setColl({ id: c.id });
+                setPicker(true);
+              }
+              setNaming(null);
+            }}
+          />
+        )}
+        {toast && <div className="toast">{toast}</div>}
       </Stage>
     );
   }
@@ -482,13 +880,19 @@ export default function App() {
       </Message>
     );
   }
-  if (!library) return <Message title="Lendo a biblioteca...">{folders.romsDir}</Message>;
+  if ((!library && store.romsDirsOf(folders).length) || (setup && access === null)) {
+    return (
+      <Stage>
+        <Splash status={access === null ? "Conferindo o acesso aos arquivos…" : "Lendo a biblioteca…"} device={prefs.deviceName || "Odin 3"} />
+      </Stage>
+    );
+  }
   if (!shelf) {
     return (
-      <Message title="Nenhum jogo encontrado">
-        Não achei jogos dos sistemas conhecidos em <span className="mono">{folders.romsDir}</span>.
-        <FolderForm folders={folders} onSave={saveFolders} />
-      </Message>
+      <Stage>
+        <EmptyLibrary folders={store.romsDirsOf(folders)} scanning={scanning} onRescan={scan} onFolders={() => setSetup({ step: 1 })} sound={sound} />
+        {toast && <div className="toast">{toast}</div>}
+      </Stage>
     );
   }
 
@@ -497,6 +901,8 @@ export default function App() {
     <Stage>
       {nav.screen === "systems" ? (
         <Systems
+          menuOpen={startMenu}
+          onMenu={() => setStartMenu(!startMenu)}
           shelves={shelves}
           index={shelfIndex}
           plays={plays}
@@ -518,14 +924,52 @@ export default function App() {
           paused={!!viewer || !active}
           onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))}
           onPlay={() => game && play(game)}
-          onExtras={openExtras}
+          onDetails={() => setDetails(true)}
           onFav={() => game && toggleFav(game)}
+          empty={{ dir: `${folders.romsDir || "games"}/${shelf.id}`, onRescan: scan, onFolders: () => setSetup({ step: 1 }), sound }}
           onBack={toSystems}
           onMove={(d) => moveShelf(d, "games")}
         />
       )}
+      {details && game && shelf && nav.screen === "games" && systemById(game.system) && (
+        <div className="overlay-screen">
+          <Details
+            game={game}
+            title={titleOf(game)}
+            def={systemById(game.system)!}
+            play={plays[game.path]}
+            cores={prefs.cores}
+            fav={favs.has(game.path)}
+            paused={!!viewer}
+            onPlay={() => play(game)}
+            onCore={() => cycleCore(game.system)}
+            onExtras={openExtras}
+            onScrape={(src, q, pick) => scrapeOne(game, src, q, pick)}
+              onFind={(src, q) => findOne(game, src, q)}
+              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+            scraping={scrapingOne === game.path}
+            onFav={() => toggleFav(game)}
+            onBack={() => setDetails(false)}
+            sound={sound}
+          />
+        </div>
+      )}
       {viewer && game && game.media.extras.length > 0 && (
         <Extras title={titleOf(game)} extras={game.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
+      )}
+      {startMenu && (
+        <StartMenu
+          sound={sound}
+          onClose={() => setStartMenu(false)}
+          onCollections={() => {
+            setStartMenu(false);
+            setColl({ id: null });
+          }}
+          onSettings={() => {
+            setStartMenu(false);
+            setSettings(true);
+          }}
+        />
       )}
       {menu && shelf && nav.screen === "games" && <Menu title={`${shelf.name}: opções`} rows={menuRows()} onClose={() => setMenu(false)} sound={sound} />}
       {saver && <Screensaver library={library} />}
@@ -614,89 +1058,47 @@ const Star = ({ size = 16 }: { size?: number }) => (
 // ---------- Miniaturas ----------
 
 /** Miniaturas já prontas nesta abertura do app (caminho original -> miniatura). */
-const thumbs = new Map<string, api.Thumb>();
 /** Proporção das capas de cada sistema, medida nas próprias capas (caminho -> largura/altura). */
 const coverRatios = new Map<string, Map<string, number>>();
-
-/** Gera a miniatura sem mostrar (usada para preparar por trás). */
-async function warmThumb(path: string, width: number) {
-  const key = `${path}@${width}`;
-  if (thumbs.has(key)) return;
-  try {
-    thumbs.set(key, await api.thumbnail(path, width));
-  } catch {
-    // imagem com problema: a grade mostra a original
-  }
-}
 
 function medianRatio(system: string) {
   const all = [...(coverRatios.get(system)?.values() ?? [])].sort((a, b) => a - b);
   return all.length >= 3 ? all[Math.floor(all.length / 2)] : undefined;
 }
 
-/**
- * Imagem do aparelho mostrada pela miniatura em cache. Só pede a miniatura quando chega perto da tela.
- * Se a miniatura falhar (ou fora do Android), mostra a imagem original.
- */
-function Thumb({ path, width, alt, eager, onSize }: { path: string; width: number; alt: string; eager?: boolean; onSize?: (t: api.Thumb) => void }) {
-  const key = `${path}@${width}`;
-  const [thumb, setThumb] = useState(() => thumbs.get(key));
-  const ref = useRef<HTMLImageElement>(null);
-  const sizeRef = useRef(onSize);
-  sizeRef.current = onSize;
 
+/**
+ * Fundo em tela cheia. Usa a miniatura de 960 px (a WebView do Odin tem 960x540, então não perde nada)
+ * em vez da imagem original, e só troca depois que o foco para um instante: decodificar um fanart
+ * grande a cada passo do direcional pesava, ainda mais transmitindo a tela.
+ * Imagem pequena (print de 256 px, fanart fraco) vira uma miniatura minúscula esticada, que já fica
+ * suave sem o desfoque em tela cheia (caro para a GPU).
+ */
+function Backdrop({ path }: { path?: string }) {
+  const [shown, setShown] = useState<{ src: string; soft: boolean } | null>(null);
   useEffect(() => {
-    const known = thumbs.get(key);
-    setThumb(known);
-    if (known) return sizeRef.current?.(known);
+    if (!path) return setShown(null);
     let dead = false;
-    const load = () =>
-      api
-        .thumbnail(path, width)
-        .then((t) => {
-          thumbs.set(key, t);
-          if (dead) return;
-          setThumb(t);
-          sizeRef.current?.(t);
-        })
-        .catch(() => !dead && setThumb({ path, width: 0, height: 0 }));
-    if (eager || !ref.current) {
-      load();
-      return () => void (dead = true);
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        io.disconnect();
-        load();
-      },
-      { rootMargin: "400px" },
-    );
-    io.observe(ref.current);
+    const t = window.setTimeout(async () => {
+      try {
+        const big = await api.thumbnail(path, BACKDROP_W);
+        const soft = big.width > 0 && big.width < 1100;
+        const pick = soft ? await api.thumbnail(path, 96) : big;
+        if (!dead) setShown({ src: api.fileUrl(pick.path)!, soft });
+      } catch {
+        if (!dead) setShown({ src: api.fileUrl(path)!, soft: false });
+      }
+    }, BACKDROP_DELAY);
     return () => {
       dead = true;
-      io.disconnect();
+      window.clearTimeout(t);
     };
-  }, [key, path, width, eager]);
-
-  return <img ref={ref} src={thumb ? api.fileUrl(thumb.path) : undefined} alt={alt} className={thumb ? "" : "loading"} />;
+  }, [path]);
+  if (!shown) return null;
+  return <img className={`bg${shown.soft ? " soft" : ""}`} src={shown.src} alt="" aria-hidden="true" />;
 }
-
-/** Fundo em tela cheia. Imagem pequena (print de 256 px, fanart fraco) fica desfocada em vez de pixelada. */
-function Backdrop({ path }: { path?: string }) {
-  const [soft, setSoft] = useState(false);
-  useEffect(() => setSoft(false), [path]);
-  if (!path) return null;
-  return (
-    <img
-      className={`bg${soft ? " soft" : ""}`}
-      src={api.fileUrl(path)}
-      alt=""
-      aria-hidden="true"
-      onLoad={(e) => setSoft(e.currentTarget.naturalWidth < 1100)}
-    />
-  );
-}
+const BACKDROP_W = 960;
+const BACKDROP_DELAY = 220;
 
 /** Fundo do sistema: o fanart do último jogado, ou o primeiro jogo que tiver fanart. */
 function backdropOf(games: Entry[], plays: Record<string, store.PlayRecord>) {
@@ -724,6 +1126,8 @@ function Systems({
   cores,
   onPick,
   onMove,
+  menuOpen,
+  onMenu,
 }: {
   shelves: Shelf[];
   index: number;
@@ -731,6 +1135,8 @@ function Systems({
   cores: Record<string, string>;
   onPick: (i: number) => void;
   onMove: (d: number) => void;
+  menuOpen: boolean;
+  onMenu: () => void;
 }) {
   const s = shelves[index];
   const n = shelves.length;
@@ -752,6 +1158,14 @@ function Systems({
         <nav className="tabs" aria-label="Seções">
           <span className="tab on">Biblioteca</span>
         </nav>
+        <div className="top-right">
+          <button type="button" className={`menu-btn${menuOpen ? " open" : ""}`} onClick={onMenu} aria-label="Menu" aria-expanded={menuOpen}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+            <span className="menu-btn-key">START</span>
+          </button>
+        </div>
       </header>
 
       <div className="flex1" />
@@ -831,7 +1245,7 @@ function Systems({
         <Hint b="A" round primary>
           Abrir
         </Hint>
-        <Hint b="START">Configurações</Hint>
+        <Hint b="START">Menu</Hint>
       </footer>
     </div>
   );
@@ -850,10 +1264,11 @@ function Games({
   paused,
   onPick,
   onPlay,
-  onExtras,
+  onDetails,
   onFav,
   onBack,
   onMove,
+  empty,
 }: {
   shelf: Shelf;
   shelfPos: number;
@@ -867,10 +1282,12 @@ function Games({
   paused: boolean;
   onPick: (i: number) => void;
   onPlay: () => void;
-  onExtras: () => void;
+  onDetails: () => void;
   onFav: () => void;
   onBack: () => void;
   onMove: (d: number) => void;
+  /** Sistema sem jogos (17b): pasta onde os jogos deveriam estar e as ações da tela vazia. */
+  empty: { dir: string; onRescan: () => void; onFolders: () => void; sound: (s: Sound) => void };
 }) {
   const g = shelf.games[index];
   const gridRef = useRef<HTMLDivElement>(null);
@@ -895,6 +1312,47 @@ function Games({
     [ratioKey],
   );
 
+  const header = (
+    <header className="topbar games-top">
+      <button type="button" className="sq solid" onClick={onBack} aria-label="Voltar para os sistemas">
+        <Chevron dir="left" />
+      </button>
+      <button type="button" className="shoulder" onClick={() => onMove(-1)} aria-label="Sistema anterior">
+        L1
+      </button>
+      <div className="sys-title">
+        <h1>{shelf.name}</h1>
+        <span className="dim">{shelf.games.length === shelf.all.length ? `${shelf.games.length} jogos` : `${shelf.games.length} de ${shelf.all.length}`}</span>
+      </div>
+      <button type="button" className="shoulder" onClick={() => onMove(1)} aria-label="Próximo sistema">
+        R1
+      </button>
+      <span className="dim right">
+        {[filter?.genre, filter?.decade && `anos ${filter.decade.slice(2)}`].filter(Boolean).join(" · ") || store.SORT_LABEL[prefs.sort]}
+        {shelf.games.length > 0 && ` · jogo ${index + 1} de ${shelf.games.length}`}
+        {shelfCount > 1 && ` · sistema ${shelfPos + 1} de ${shelfCount}`}
+      </span>
+    </header>
+  );
+  if (!g) {
+    return (
+      <div className="screen">
+        <div className="shade shade-games" aria-hidden="true" />
+        {header}
+        <EmptySystem name={shelf.def?.name ?? shelf.name} dir={empty.dir} onRescan={empty.onRescan} onFolders={empty.onFolders} sound={empty.sound} />
+        <footer className="hints">
+          <Hint b="L1 R1">Sistema</Hint>
+          <Hint b="A" round primary>
+            Confirmar
+          </Hint>
+          <Hint b="B" round>
+            Sistemas
+          </Hint>
+        </footer>
+      </div>
+    );
+  }
+
   const def = systemById(g.system);
   const play = plays[g.path];
   const tags = tagsOf(g.stem);
@@ -904,33 +1362,13 @@ function Games({
   const soon = def?.launcher.kind === "soon";
   const meta = g.meta ?? undefined;
   const fav = favs.has(g.path);
-  const extras = g.media.extras.length;
 
   return (
     <div className="screen">
       <Backdrop path={bg} />
       <div className="shade shade-games" aria-hidden="true" />
 
-      <header className="topbar games-top">
-        <button type="button" className="sq solid" onClick={onBack} aria-label="Voltar para os sistemas">
-          <Chevron dir="left" />
-        </button>
-        <button type="button" className="shoulder" onClick={() => onMove(-1)} aria-label="Sistema anterior">
-          L1
-        </button>
-        <div className="sys-title">
-          <h1>{shelf.name}</h1>
-          <span className="dim">{shelf.games.length === shelf.all.length ? `${shelf.games.length} jogos` : `${shelf.games.length} de ${shelf.all.length}`}</span>
-        </div>
-        <button type="button" className="shoulder" onClick={() => onMove(1)} aria-label="Próximo sistema">
-          R1
-        </button>
-        <span className="dim right">
-          {[filter?.genre, filter?.decade && `anos ${filter.decade.slice(2)}`].filter(Boolean).join(" · ") || store.SORT_LABEL[prefs.sort]} · jogo {index + 1} de{" "}
-          {shelf.games.length}
-          {shelfCount > 1 && ` · sistema ${shelfPos + 1} de ${shelfCount}`}
-        </span>
-      </header>
+      {header}
 
       <div className="games-body">
         <aside className="panel" aria-label="Jogo selecionado">
@@ -988,14 +1426,11 @@ function Games({
               </svg>
               {soon ? "Em breve" : "Jogar"}
             </button>
-            {extras > 0 && (
-              <button type="button" className="btn-side" onClick={onExtras}>
-                <span className="key round">X</span>
-                Extras ({extras})
-              </button>
-            )}
+            <button type="button" className="btn-detail" onClick={onDetails}>
+              Detalhes
+            </button>
             <button type="button" className={`btn-side${fav ? " on" : ""}`} onClick={onFav} aria-pressed={fav}>
-              <span className="key round">Y</span>
+              <span className="key round">X</span>
               <Star size={14} />
             </button>
           </div>
@@ -1025,11 +1460,14 @@ function Games({
         <Hint b="L1 R1">Sistema</Hint>
         <Hint b="L2 R2">Letra</Hint>
         <Hint b="SELECT">Opções</Hint>
-        <Hint b="Y" round>
-          Favorito
-        </Hint>
         <Hint b="A" round primary>
           Jogar
+        </Hint>
+        <Hint b="Y" round>
+          Detalhes
+        </Hint>
+        <Hint b="X" round>
+          Favoritar
         </Hint>
         <Hint b="B" round>
           Voltar

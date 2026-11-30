@@ -55,6 +55,37 @@ pub fn find_saves(rom_path: String, extra_dirs: Vec<String>) -> Vec<FoundSave> {
     iserlohn_core::saves::find_saves(&rom, &dirs)
 }
 
+/// Saves e save states de um jogo, cada lista do mais novo para o mais antigo.
+#[derive(Serialize)]
+pub struct GameSaves {
+    saves: Vec<FoundSave>,
+    states: Vec<FoundSave>,
+}
+
+/// Pastas onde o RetroArch costuma gravar os save states.
+fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(parent) = rom.parent() {
+        dirs.push(parent.to_path_buf());
+    }
+    if cfg!(target_os = "android") {
+        dirs.push(PathBuf::from("/storage/emulated/0/RetroArch/states"));
+    } else if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join(".config/retroarch/states"));
+    }
+    dirs
+}
+
+/// Saves e save states da ROM nas pastas padrão do RetroArch.
+#[tauri::command]
+pub async fn game_saves(rom_path: String) -> GameSaves {
+    let rom = PathBuf::from(&rom_path);
+    GameSaves {
+        saves: iserlohn_core::saves::find_saves(&rom, &default_save_dirs(&rom)),
+        states: iserlohn_core::saves::find_states(&rom, &default_state_dirs(&rom)),
+    }
+}
+
 /// Resultado do envio, no formato `{ "status": "uploaded", "save": {...} }`.
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -220,14 +251,18 @@ pub fn scan_roms(root: String) -> CmdResult<Vec<SystemFolder>> {
 /// Biblioteca do aparelho: os jogos de cada sistema com as mídias do ES-DE.
 #[tauri::command]
 pub async fn scan_library(
+    app: tauri::AppHandle,
     roms_dir: String,
     media_dir: String,
     systems: Vec<crate::library::SystemSpec>,
 ) -> CmdResult<Vec<crate::library::SystemGames>> {
     // Ler centenas de arquivos no SD trava a thread: roda fora das threads async.
-    tauri::async_runtime::spawn_blocking(move || crate::library::scan(&roms_dir, &media_dir, &systems))
-        .await
-        .map_err(|e| e.to_string())?
+    let own = own_media_dir(&app).ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::library::scan(&roms_dir, &media_dir, own.as_deref(), &systems)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Miniatura pronta de uma imagem, com a proporção da original.
@@ -242,12 +277,62 @@ pub struct Thumb {
 /// No máximo 3 miniaturas sendo geradas ao mesmo tempo, para não disputar o SD e a memória.
 static THUMB_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
 
+/// Onde o scraper próprio guarda as artes (memória interna do app).
+fn own_media_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
+    use tauri::Manager;
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("media"))
+}
+
+/// Baixa as artes que faltam de um jogo (ScreenScraper, libretro e SteamGridDB).
+#[tauri::command]
+pub async fn scrape_game(
+    app: tauri::AppHandle,
+    mut req: crate::scraper::ScrapeRequest,
+) -> CmdResult<crate::scraper::ScrapeResult> {
+    let dir = own_media_dir(&app)?;
+    req.cache = cache_dir(&app)?;
+    Ok(crate::scraper::scrape(&dir, req).await)
+}
+
+/// Busca o jogo por nome no ScreenScraper / SteamGridDB e devolve os resultados para escolher.
+#[tauri::command]
+pub async fn scrape_search(
+    app: tauri::AppHandle,
+    mut req: crate::scraper::ScrapeRequest,
+) -> CmdResult<crate::scraper::SearchResult> {
+    req.cache = cache_dir(&app)?;
+    Ok(crate::scraper::search(req).await)
+}
+
+fn cache_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
+    use tauri::Manager;
+    app.path().app_cache_dir().map_err(|e| e.to_string())
+}
+
+/// Apaga as artes baixadas pelo scraper (as do ES-DE ficam).
+#[tauri::command]
+pub fn clear_scraped(app: tauri::AppHandle) -> CmdResult<()> {
+    let dir = own_media_dir(&app)?;
+    match std::fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// Gera (ou reaproveita) uma miniatura JPEG da imagem em `path`, com `width` px de largura.
 /// Fica no cache do app, com nome tirado do caminho, da data e da largura: trocar a capa gera outra.
 #[tauri::command]
 pub async fn thumbnail(app: tauri::AppHandle, path: String, width: u32) -> CmdResult<Thumb> {
     use tauri::Manager;
-    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("thumbs");
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("thumbs");
     let _slot = THUMB_SLOTS.acquire().await.map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || make_thumb(&path, width, &dir))
         .await
@@ -271,7 +356,11 @@ fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
     if let (true, Ok(size)) = (out.exists(), std::fs::read_to_string(&size_file)) {
         if let Some((w, hh)) = size.trim().split_once('x') {
             if let (Ok(w), Ok(hh)) = (w.parse(), hh.parse()) {
-                return Ok(Thumb { path: out.to_string_lossy().into_owned(), width: w, height: hh });
+                return Ok(Thumb {
+                    path: out.to_string_lossy().into_owned(),
+                    width: w,
+                    height: hh,
+                });
             }
         }
     }
@@ -283,7 +372,11 @@ fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
         .decode()
         .map_err(|e| e.to_string())?;
     let (w, hh) = (img.width(), img.height());
-    let small = if w > width { img.thumbnail(width, u32::MAX) } else { img };
+    let small = if w > width {
+        img.thumbnail(width, u32::MAX)
+    } else {
+        img
+    };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // JPEG não tem transparência: achata sobre o fundo escuro do app.
     let rgba = small.to_rgba8();
@@ -291,7 +384,11 @@ fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
     for (x, y, p) in rgba.enumerate_pixels() {
         let a = p[3] as u32;
         let mix = |c: u8, bg: u32| ((c as u32 * a + bg * (255 - a)) / 255) as u8;
-        rgb.put_pixel(x, y, image::Rgb([mix(p[0], 18), mix(p[1], 27), mix(p[2], 38)]));
+        rgb.put_pixel(
+            x,
+            y,
+            image::Rgb([mix(p[0], 18), mix(p[1], 27), mix(p[2], 38)]),
+        );
     }
     let tmp = dir.join(format!("{key}.tmp"));
     let mut file = std::io::BufWriter::new(std::fs::File::create(&tmp).map_err(|e| e.to_string())?);
@@ -301,7 +398,11 @@ fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
     drop(file);
     std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
     let _ = std::fs::write(&size_file, format!("{w}x{hh}"));
-    Ok(Thumb { path: out.to_string_lossy().into_owned(), width: w, height: hh })
+    Ok(Thumb {
+        path: out.to_string_lossy().into_owned(),
+        width: w,
+        height: hh,
+    })
 }
 
 #[cfg(test)]
@@ -314,7 +415,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let src = tmp.join("capa.png");
-        image::RgbaImage::from_pixel(600, 840, image::Rgba([200, 30, 30, 255])).save(&src).unwrap();
+        image::RgbaImage::from_pixel(600, 840, image::Rgba([200, 30, 30, 255]))
+            .save(&src)
+            .unwrap();
         let cache = tmp.join("thumbs");
         let a = make_thumb(src.to_str().unwrap(), 240, &cache).unwrap();
         assert_eq!((a.width, a.height), (600, 840));
