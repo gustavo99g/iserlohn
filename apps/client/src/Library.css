@@ -670,6 +670,7 @@ html, body, #root { height: 100%; }
   height: 48px !important; background: #243647 !important; color: var(--text) !important;
   font: 700 16px var(--title) !important; letter-spacing: 0.08em !important; text-transform: uppercase !important; white-space: nowrap;
 }
+.screen .cheevos-main { padding: 0; }
 .cheevos-main { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .cheevos-tabs { display: flex; gap: 4px; }
 .cheevos-tabs button {
@@ -691,7 +692,7 @@ html, body, #root { height: 100%; }
 }
 .cheevo-ico.got { background: #123029; color: #6ee7b7; box-shadow: inset 0 0 0 1px #6ee7b7; }
 .cheevo-ico img { width: 40px; height: 40px; display: block; }
-.cheevo-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cheevo-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; line-height: 1.25; }
 .cheevo-text .n { font-size: 16px; font-weight: 600; }
 .cheevo-text .d { font-size: 14px; color: var(--muted); }
 .cheevo-side { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
@@ -714,7 +715,7 @@ html, body, #root { height: 100%; }
 .emus-issues.ok { background: #123029; color: #6ee7b7; }
 .emus-body { display: grid; grid-template-columns: 500px minmax(0, 1fr); gap: 28px; padding: 20px 40px 0 40px; flex: 1; min-height: 0; }
 .emus-left { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
-.emus-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; flex: 1; scrollbar-width: none; padding: 2px; margin: -2px; }
+.emus-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; flex: 0 1 auto; scrollbar-width: none; padding: 2px; margin: -2px; }
 .emus-list::-webkit-scrollbar { display: none; }
 .emus-row {
   min-height: 54px; flex-shrink: 0; padding: 0 14px !important; display: flex; align-items: center; gap: 12px;
@@ -730,7 +731,7 @@ html, body, #root { height: 100%; }
   height: 36px !important; padding: 0 12px !important; background: #243647 !important; color: var(--text) !important;
   font: 700 14px var(--title) !important; letter-spacing: 0.08em !important; text-transform: uppercase !important; flex-shrink: 0;
 }
-.emus-panel { background: #141e2a; padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; min-height: 0; align-self: start; max-height: 100%; overflow: hidden; }
+.screen .emus-panel { background: #141e2a; padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; min-height: 0; align-self: start; max-height: 100%; overflow: hidden; }
 .emus-panel-head { display: flex; flex-direction: column; gap: 4px; }
 .emus-panel-head h2 { margin: 0; font: 700 29px var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
 .emus-opts { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; flex: 0 1 auto; }
@@ -769,11 +770,14 @@ html, body, #root { height: 100%; }
 .emu-sheet-head { display: flex; gap: 18px; align-items: center; }
 .emu-sheet-head img, .emu-sheet-head .blank { width: 72px; height: 72px; object-fit: cover; display: block; flex-shrink: 0; background: #0f1620; }
 .emu-sheet-head h1 { margin: 0; font: 700 29px/1.05 var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
-.emu-sheet-head p { margin: 4px 0 0 0; font-size: 15px; color: var(--muted); }
+.emu-sheet-head p { margin: 4px 0 0 0; font-size: 15px; line-height: 1.3; color: var(--muted); }
+/* A folha fica fora de .screen: tira a margem e a fonte que o App.css dá a todo botão. */
+.emu-sheet button { margin: 0; }
+.emu-opt { font-weight: 400 !important; font-size: 15px !important; }
 .emu-scopes { display: flex; gap: 10px; }
 .emu-scopes button {
   height: 44px !important; padding: 0 16px !important; background: #1b2837 !important; color: var(--text) !important; box-shadow: inset 0 0 0 1px #243647;
-  font: 700 15px var(--title) !important; letter-spacing: 0.08em !important; text-transform: uppercase !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px;
+  font: 700 15px var(--title) !important; letter-spacing: 0.08em !important; text-transform: uppercase !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 480px;
 }
 .emu-scopes button.picked { background: #c8e0f4 !important; color: #0f1620 !important; box-shadow: none; }
 .emu-scopes button.on { box-shadow: 0 0 0 3px #141e2a, 0 0 0 5px #c8e0f4; }

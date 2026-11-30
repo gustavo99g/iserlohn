@@ -14,7 +14,7 @@ export const RA_SYSTEMS = new Set(["gb", "snes", "gba", "segacd", "psx", "gc", "
 type Filter = "all" | "got" | "left";
 const FILTERS: Filter[] = ["all", "got", "left"];
 
-const day = (s: string) => new Date(api.raDate(s)).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }).replace(".", "");
+const day = (s: string) => new Date(api.raDate(s)).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }).replace(" de ", " ").replace(".", "");
 const int = (n: number) => n.toLocaleString("pt-BR");
 
 export function Cheevos({

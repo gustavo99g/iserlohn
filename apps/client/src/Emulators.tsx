@@ -4,7 +4,7 @@
 // Configurações. O que lá fala do servidor ("seu save está seguro no servidor") vira o equivalente local.
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
-import { EmuOption, Manifest, SystemDef, biosCheck, biosText, chosenOption, installedPackage, launcherOf, optionsFor, type EmuPrefs } from "./systems";
+import { EmuOption, Manifest, SystemDef, type BiosState, biosCheck, biosText, chosenOption, installedPackage, launcherOf, optionsFor, type EmuPrefs } from "./systems";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
 
@@ -30,6 +30,9 @@ export function healthOf(def: SystemDef, prefs: EmuPrefs, installed: Set<string>
   }
   return { ok: true, status: "Pronto", current };
 }
+
+/** Na lista de opções, a BIOS só aparece quando há algo a fazer (o painel embaixo mostra a encontrada). */
+const optBios = (b?: BiosState) => (b && b.state !== "ok" && b.state !== "none" ? biosText(b) : "");
 
 const Radio = ({ on }: { on: boolean }) => (
   <span className={`emu-radio${on ? " on" : ""}`} aria-hidden="true">
@@ -194,7 +197,7 @@ export function EmulatorsScreen({
           </div>
           {storageOk === false && (
             <div className="emus-perm">
-              <span>Sem acesso a todos os arquivos: o Iserlohn não lê o cartão SD</span>
+              <span>Sem permissão para ler o cartão SD</span>
               <button type="button" onClick={onAccess}>
                 Liberar acesso
               </button>
@@ -228,7 +231,7 @@ export function EmulatorsScreen({
                     <Radio on={o.id === chosen} />
                     <span className="t">
                       <span className="n">{o.name}</span>
-                      <span className="m">{[installed && !o.core ? "App instalado" : "", o.note, biosText(biosFor(o) ?? { state: "none" }), o.app.status === "a conferir" ? "abertura a conferir no Odin" : ""].filter(Boolean).join(" · ")}</span>
+                      <span className="m">{[o.core ? "Núcleo do RetroArch" : installed ? "App instalado" : "", o.note, optBios(biosFor(o)), o.app.status === "a conferir" ? "abertura a conferir no Odin" : ""].filter(Boolean).join(" · ")}</span>
                     </span>
                     {o.recommended && <span className="badge">Recomendado</span>}
                   </button>
@@ -462,7 +465,7 @@ export function EmuPicker({
           <button type="button" className={`btn-big${row === "btns" && btn === 1 ? " on" : ""}`} onClick={onCancel}>
             Cancelar
           </button>
-          <span className="emu-sheet-note">Dá pra mudar depois em Configurações › Emuladores</span>
+          <span className="emu-sheet-note">Dá pra mudar depois nas Configurações</span>
         </div>
       </div>
     </div>
