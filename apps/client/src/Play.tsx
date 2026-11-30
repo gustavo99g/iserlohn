@@ -188,7 +188,8 @@ export type Ended = {
   totalMs: number;
   sessions: number;
   week: { ms: number; games: number };
-  before?: { title: string; at: number };
+  /** Capa do jogo (caminho no aparelho), quando a biblioteca tem. */
+  cover?: string;
 };
 
 type SaveRow = { name: string; path: string };
@@ -243,12 +244,15 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
 
   return (
     <div className="screen session">
-      <div className="session-head">
-        <span className="eyebrow">Sessão encerrada · {ended.title}</span>
-        <h1>Você jogou {played}</h1>
-        <p>
-          De {store.formatClock(ended.startedAt)} a {store.formatClock(ended.endedAt)} {device ? `no ${device}` : "neste aparelho"}. Total no jogo agora: {store.formatDuration(ended.totalMs)}.
-        </p>
+      <div className="session-top">
+        {ended.cover && <img className="session-cover" src={api.fileUrl(ended.cover)} alt={`Capa de ${ended.title}`} />}
+        <div className="session-head">
+          <span className="eyebrow">Sessão encerrada · {ended.title}</span>
+          <h1>Você jogou {played}</h1>
+          <p>
+            De {store.formatClock(ended.startedAt)} a {store.formatClock(ended.endedAt)} {device ? `no ${device}` : "neste aparelho"}. Total no jogo agora: {store.formatDuration(ended.totalMs)}.
+          </p>
+        </div>
       </div>
 
       <div className="stat-cards">
@@ -261,11 +265,6 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
           <span className="k">Sessões neste jogo</span>
           <span className="v">{ended.sessions}</span>
           <span className="k">média de {store.formatDuration(avg)}</span>
-        </div>
-        <div className="stat-card">
-          <span className="k">Último jogo aberto antes</span>
-          <span className="v ellipsis">{ended.before?.title ?? "Nenhum"}</span>
-          <span className="k">{ended.before ? store.formatWhen(ended.before.at) : "este foi o primeiro"}</span>
         </div>
       </div>
 

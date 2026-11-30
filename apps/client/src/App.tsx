@@ -173,13 +173,11 @@ export default function App() {
       const running = store.takeRunning();
       if (!running || running.path !== e.romPath) return;
       const game = running.game ?? running.path;
+      const find = (path: string) => libraryRef.current?.flatMap((sg) => sg.games).find((x) => x.path === path);
       const title = (path: string) => {
-        const g = libraryRef.current?.flatMap((sg) => sg.games).find((x) => x.path === path);
+        const g = find(path);
         return g ? titleOf(g) : displayTitle(path.split("/").pop()?.replace(/\.[^.]+$/, "") ?? path);
       };
-      const before = Object.entries(store.loadPlays())
-        .filter(([p]) => p !== game)
-        .sort((a, b) => b[1].lastAt - a[1].lastAt)[0];
       const plays = store.recordSession(game, running.system, e.durationMs, e.endedAt);
       setPlays(plays);
       const since = store.weekStart(e.endedAt);
@@ -196,7 +194,7 @@ export default function App() {
         totalMs: plays[game].totalMs,
         sessions: plays[game].sessions,
         week: { ms: week.reduce((t, s) => t + (s.endedAt - s.startedAt), 0), games: new Set(week.map((s) => s.game)).size },
-        before: before ? { title: title(before[0]), at: before[1].lastAt } : undefined,
+        cover: find(game)?.media.cover ?? undefined,
       });
     });
     return () => {
@@ -1040,21 +1038,38 @@ function medianRatio(system: string) {
 }
 
 
-/** Fundo em tela cheia. Imagem pequena (print de 256 px, fanart fraco) fica desfocada em vez de pixelada. */
+/**
+ * Fundo em tela cheia. Usa a miniatura de 960 px (a WebView do Odin tem 960x540, então não perde nada)
+ * em vez da imagem original, e só troca depois que o foco para um instante: decodificar um fanart
+ * grande a cada passo do direcional pesava, ainda mais transmitindo a tela.
+ * Imagem pequena (print de 256 px, fanart fraco) vira uma miniatura minúscula esticada, que já fica
+ * suave sem o desfoque em tela cheia (caro para a GPU).
+ */
 function Backdrop({ path }: { path?: string }) {
-  const [soft, setSoft] = useState(false);
-  useEffect(() => setSoft(false), [path]);
-  if (!path) return null;
-  return (
-    <img
-      className={`bg${soft ? " soft" : ""}`}
-      src={api.fileUrl(path)}
-      alt=""
-      aria-hidden="true"
-      onLoad={(e) => setSoft(e.currentTarget.naturalWidth < 1100)}
-    />
-  );
+  const [shown, setShown] = useState<{ src: string; soft: boolean } | null>(null);
+  useEffect(() => {
+    if (!path) return setShown(null);
+    let dead = false;
+    const t = window.setTimeout(async () => {
+      try {
+        const big = await api.thumbnail(path, BACKDROP_W);
+        const soft = big.width > 0 && big.width < 1100;
+        const pick = soft ? await api.thumbnail(path, 96) : big;
+        if (!dead) setShown({ src: api.fileUrl(pick.path)!, soft });
+      } catch {
+        if (!dead) setShown({ src: api.fileUrl(path)!, soft: false });
+      }
+    }, BACKDROP_DELAY);
+    return () => {
+      dead = true;
+      window.clearTimeout(t);
+    };
+  }, [path]);
+  if (!shown) return null;
+  return <img className={`bg${shown.soft ? " soft" : ""}`} src={shown.src} alt="" aria-hidden="true" />;
 }
+const BACKDROP_W = 960;
+const BACKDROP_DELAY = 220;
 
 /** Fundo do sistema: o fanart do último jogado, ou o primeiro jogo que tiver fanart. */
 function backdropOf(games: Entry[], plays: Record<string, store.PlayRecord>) {

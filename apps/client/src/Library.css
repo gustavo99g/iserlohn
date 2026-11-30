@@ -24,8 +24,8 @@ html, body, #root { height: 100%; }
 .screen section { background: none; border: 0; margin: 0; }
 .screen > .bg, .screen > .shade { position: absolute; inset: 0; }
 .bg { width: 100%; height: 100%; object-fit: cover; display: block; }
-/* Imagem pequena esticada em tela cheia: desfoca em vez de mostrar os pixels. */
-.bg.soft { filter: blur(14px) saturate(1.1); transform: scale(1.08); }
+/* Imagem pequena: a miniatura de 96 px esticada já sai suave (sem filtro de desfoque, que pesa na GPU). */
+.bg.soft { image-rendering: auto; }
 .shade-systems {
   background: linear-gradient(180deg, rgba(15,22,32,0.9) 0%, rgba(15,22,32,0.62) 10%, rgba(15,22,32,0.16) 22%, rgba(15,22,32,0.08) 38%, rgba(15,22,32,0.7) 57%, rgba(15,22,32,0.95) 71%, #0f1620 100%);
 }
@@ -383,9 +383,11 @@ html, body, #root { height: 100%; }
 
 .session { background: #0f1620; padding: 48px 72px 18px 72px; gap: 28px; }
 .session-head { display: flex; flex-direction: column; gap: 8px; }
+.session-top { display: flex; align-items: flex-end; gap: 28px; }
+.session-cover { height: 168px; width: auto; max-width: 240px; border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); flex: none; }
 .session-head h1 { margin: 0; font: 700 53px/1 var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
 .session-head p { margin: 0; font-size: 17px; color: var(--muted); }
-.stat-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.stat-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .stat-card { background: #141e2a; padding: 18px 20px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .stat-card .k { font-size: 13px; color: var(--muted); }
 .stat-card .v { font: 700 31px var(--title); letter-spacing: 0.02em; }
