@@ -105,7 +105,7 @@ export function Settings({
           act: () => (scrape?.running ? onStopScrape() : onScrape(false)),
         },
         { kind: "action", label: "Tentar de novo os que faltaram", desc: "Por padrão, jogo sem arte só é procurado de novo quando você muda as fontes", button: "Tentar", act: () => !scrape?.running && onScrape(true) },
-        { kind: "action", label: "Chave do SteamGridDB", desc: keys.steamgriddb ? "Definida · fanart e logo" : "Não definida · gere em steamgriddb.com, Preferências, API", button: "Editar", act: () => setEditing("keys") },
+        { kind: "action", label: "Chave do SteamGridDB", desc: keys.steamgriddb && keys.steamgriddb === store.BUILT_IN_SGDB ? "A do app · fanart, logo e capa" : keys.steamgriddb ? "Definida · fanart, logo e capa" : "Não definida · gere em steamgriddb.com, Preferências, API", button: "Editar", act: () => setEditing("keys") },
         {
           kind: "action",
           label: "Conta do ScreenScraper",

@@ -133,9 +133,11 @@ export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write("lib:cache", c
 /** Credenciais do scraper. Ficam só neste aparelho, nunca no código. */
 export type ScraperKeys = { steamgriddb: string; ss: { devId: string; devPassword: string; user: string; password: string } };
 const NO_KEYS: ScraperKeys = { steamgriddb: "", ss: { devId: "", devPassword: "", user: "", password: "" } };
+/** Chave do SteamGridDB que o build do APK embute (segredo STEAMGRIDDB_KEY no GitHub); vale enquanto a pessoa não puser outra. */
+export const BUILT_IN_SGDB: string = import.meta.env.VITE_STEAMGRIDDB_KEY ?? "";
 export const loadScraperKeys = (): ScraperKeys => {
   const k = read<Partial<ScraperKeys>>("lib:scraper-keys", {});
-  return { steamgriddb: k.steamgriddb ?? "", ss: { ...NO_KEYS.ss, ...k.ss } };
+  return { steamgriddb: k.steamgriddb || BUILT_IN_SGDB, ss: { ...NO_KEYS.ss, ...k.ss } };
 };
 export const saveScraperKeys = (k: ScraperKeys) => write("lib:scraper-keys", k);
 export const hasScreenScraper = (k: ScraperKeys) => !!(k.ss.devId && k.ss.devPassword && k.ss.user && k.ss.password);
