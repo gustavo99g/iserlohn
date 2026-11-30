@@ -35,6 +35,8 @@ export function Settings({
   onScrape,
   onStopScrape,
   onClearScraped,
+  review,
+  onReview,
   onClose,
   sound,
 }: {
@@ -54,6 +56,9 @@ export function Settings({
   onScrape: (retry: boolean) => void;
   onStopScrape: () => void;
   onClearScraped: () => void;
+  /** Quantos jogos estão na lista para revisar. */
+  review: number;
+  onReview: () => void;
   onClose: () => void;
   sound: (s: Sound) => void;
 }) {
@@ -99,10 +104,17 @@ export function Settings({
           desc: scrape
             ? scrape.running
               ? `${scrape.done} de ${scrape.total} · ${scrape.current}`
-              : `Pronto: ${scrape.got} artes novas em ${scrape.total} jogos${scrape.error ? ` · ${scrape.error}` : ""}`
-            : "Capas e prints; com as chaves abaixo, também fanart e logo",
+              : `Pronto: ${scrape.got} artes e dados novos em ${scrape.total} jogos${scrape.review ? ` · ${scrape.review} para revisar` : ""}${scrape.error ? ` · ${scrape.error}` : ""}`
+            : "Capas e prints; com as chaves abaixo, também fanart, logo, descrição, ano e gênero",
           button: scrape?.running ? "Parar" : "Baixar",
           act: () => (scrape?.running ? onStopScrape() : onScrape(false)),
+        },
+        {
+          kind: "action",
+          label: "Jogos para revisar",
+          desc: review ? `${review} ${review > 1 ? "jogos ficaram" : "jogo ficou"} sem capa ou com dúvida no jogo achado · escolha o certo na lista de resultados` : "Nenhum: os jogos sem capa ou com dúvida aparecem aqui depois de baixar",
+          button: "Revisar",
+          act: () => review > 0 && !scrape?.running && onReview(),
         },
         { kind: "action", label: "Tentar de novo os que faltaram", desc: "Por padrão, jogo sem arte só é procurado de novo quando você muda as fontes", button: "Tentar", act: () => !scrape?.running && onScrape(true) },
         { kind: "action", label: "Chave do SteamGridDB", desc: keys.steamgriddb && keys.steamgriddb === store.BUILT_IN_SGDB ? "A do app · fanart, logo e capa" : keys.steamgriddb ? "Definida · fanart, logo e capa" : "Não definida · gere em steamgriddb.com, Preferências, API", button: "Editar", act: () => setEditing("keys") },
@@ -123,7 +135,7 @@ export function Settings({
         {
           kind: "action",
           label: "IGDB (Twitch)",
-          desc: store.hasIgdb(keys) ? (keys.igdb.clientId === store.BUILT_IN_IGDB.clientId ? "A do app · capa, print e fanart" : "Definida · capa, print e fanart") : "Não definida · crie um app em dev.twitch.tv e use o Client ID e o Client Secret",
+          desc: store.hasIgdb(keys) ? (keys.igdb.clientId === store.BUILT_IN_IGDB.clientId ? "A do app · capa, print, fanart, descrição, ano e gênero" : "Definida · capa, print, fanart, descrição, ano e gênero") : "Não definida · crie um app em dev.twitch.tv e use o Client ID e o Client Secret",
           button: "Editar",
           act: () => setEditing("keys"),
         },
@@ -172,7 +184,7 @@ export function Settings({
       id: "about",
       label: "Sobre o Iserlohn",
       rows: [
-        { kind: "info", label: "Versão 0.3", desc: "Launcher local com artes próprias. Saves na nuvem chegam na 0.5." },
+        { kind: "info", label: "Versão 0.4", desc: "Conquistas, dados dos jogos e saves do PS1. Saves na nuvem chegam na 0.5." },
         { kind: "info", label: "Fotos dos consoles", desc: "Evan Amos, Wikimedia Commons (domínio público, CC0 e CC BY-SA 3.0)" },
         { kind: "action", label: "Ferramentas de teste", desc: "Testes do controle, do cartão SD e do servidor", button: "Abrir", act: onDebug },
       ],
@@ -365,7 +377,7 @@ function FolderEditor({ folders, onSave, onCancel }: { folders: store.Folders; o
   );
 }
 
-export type ScrapeStatus = { running: boolean; done: number; total: number; current: string; got: number; error?: string };
+export type ScrapeStatus = { running: boolean; done: number; total: number; current: string; got: number; error?: string; review?: number };
 
 function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSave: (k: store.ScraperKeys) => void; onCancel: () => void }) {
   const [k, setK] = useState(keys);

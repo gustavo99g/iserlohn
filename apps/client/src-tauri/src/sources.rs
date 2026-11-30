@@ -1,6 +1,7 @@
 //! Fontes de arte que pedem chave: RetroAchievements (acha o jogo pelo hash da ROM) e IGDB (da Twitch,
 //! busca por nome). As duas devolvem URLs de arte por tipo, no mesmo formato das outras fontes do scraper.
 
+use crate::library::Meta;
 use crate::scraper::Candidate;
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
@@ -265,7 +266,8 @@ pub fn ra_cheevos(json: &serde_json::Value, user: &str) -> Cheevos {
 }
 
 fn num(v: &serde_json::Value) -> Option<i64> {
-    v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+    v.as_i64()
+        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
 }
 
 fn cheevo(a: &serde_json::Value) -> Option<Cheevo> {
@@ -406,6 +408,7 @@ pub async fn ra_search(
             platform: None,
             thumb: None,
             medias: Vec::new(),
+            meta: None,
         })
         .collect())
 }
@@ -491,16 +494,26 @@ pub async fn igdb_search(
         .unwrap_or_default();
     let q = query.replace('"', "");
     let body = format!(
-        "search \"{q}\"; fields name,first_release_date,platforms.abbreviation,cover.image_id,screenshots.image_id,artworks.image_id;{filter} limit 10;"
+        "search \"{q}\"; fields name,summary,first_release_date,genres.name,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,total_rating,platforms.abbreviation,cover.image_id,screenshots.image_id,artworks.image_id;{filter} limit 10;"
     );
-    let resp = client
-        .post("https://api.igdb.com/v4/games")
-        .header("Client-ID", &login.client_id)
-        .bearer_auth(token)
-        .body(body)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    // O IGDB aceita 4 pedidos por segundo: no "Baixar artes que faltam" (um jogo atrás do outro)
+    // um 429 de vez em quando é normal, e basta esperar um pouco e pedir de novo.
+    let mut tries = 0;
+    let resp = loop {
+        let resp = client
+            .post("https://api.igdb.com/v4/games")
+            .header("Client-ID", &login.client_id)
+            .bearer_auth(&token)
+            .body(body.clone())
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if resp.status() != 429 || tries == 3 {
+            break resp;
+        }
+        tries += 1;
+        tokio::time::sleep(Duration::from_millis(400 * tries)).await;
+    };
     if resp.status() == 401 || resp.status() == 403 {
         *IGDB_TOKEN.lock().unwrap() = None;
         return Err("IGDB recusou a chave".into());
@@ -537,7 +550,7 @@ pub fn igdb_candidates(json: &serde_json::Value) -> Vec<Candidate> {
                 name,
                 year: g["first_release_date"]
                     .as_i64()
-                    .map(|t| (1970 + t / 31_556_952).to_string()),
+                    .map(|t| year_of(t).to_string()),
                 platform: g["platforms"]
                     .as_array()
                     .map(|ps| {
@@ -549,9 +562,85 @@ pub fn igdb_candidates(json: &serde_json::Value) -> Vec<Candidate> {
                     .filter(|s| !s.is_empty()),
                 thumb: cover.map(|c| igdb_img("t_cover_small", &c)),
                 medias,
+                meta: Some(igdb_meta(g)).filter(|m| *m != Meta::default()),
             })
         })
         .collect()
+}
+
+/// Gênero do IGDB em português, no estilo curto dos filtros.
+fn igdb_genre(name: &str) -> String {
+    match name {
+        "Role-playing (RPG)" => "RPG",
+        "Platform" => "Plataforma",
+        "Adventure" => "Aventura",
+        "Shooter" => "Tiro",
+        "Fighting" => "Luta",
+        "Racing" => "Corrida",
+        "Sport" => "Esporte",
+        "Puzzle" => "Quebra-cabeça",
+        "Strategy" => "Estratégia",
+        "Real Time Strategy (RTS)" => "Estratégia em tempo real",
+        "Turn-based strategy (TBS)" => "Estratégia por turnos",
+        "Tactical" => "Tático",
+        "Simulator" => "Simulação",
+        "Hack and slash/Beat 'em up" => "Beat 'em up",
+        "Music" => "Música",
+        "Card & Board Game" => "Cartas e tabuleiro",
+        "Quiz/Trivia" => "Quiz",
+        "Visual Novel" => "Visual novel",
+        other => other,
+    }
+    .to_string()
+}
+
+/// Descrição (em inglês: o IGDB não traduz), ano, gêneros, desenvolvedora, editora e nota.
+pub fn igdb_meta(g: &serde_json::Value) -> Meta {
+    let companies = |role: &str| {
+        g["involved_companies"].as_array().and_then(|cs| {
+            cs.iter()
+                .filter(|c| c[role].as_bool() == Some(true))
+                .find_map(|c| c["company"]["name"].as_str())
+                .map(str::to_string)
+        })
+    };
+    let genres: Vec<String> = g["genres"]
+        .as_array()
+        .map(|gs| {
+            gs.iter()
+                .filter_map(|x| x["name"].as_str())
+                .map(igdb_genre)
+                .collect()
+        })
+        .unwrap_or_default();
+    Meta {
+        name: None,
+        desc: g["summary"]
+            .as_str()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        year: g["first_release_date"]
+            .as_i64()
+            .map(|t| year_of(t).to_string()),
+        genre: (!genres.is_empty()).then(|| genres.join(", ")),
+        developer: companies("developer"),
+        publisher: companies("publisher"),
+        players: None,
+        rating: g["total_rating"].as_f64().map(|r| (r / 100.0) as f32),
+    }
+}
+
+/// Ano de uma data em segundos desde 1970 (UTC).
+fn year_of(t: i64) -> i64 {
+    // Dias -> data civil (algoritmo de Howard Hinnant).
+    let z = t.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    yoe + era * 400 + i64::from(m <= 2)
 }
 
 fn enc(s: &str) -> String {
@@ -610,6 +699,27 @@ mod tests {
         assert_eq!(c[0].medias.len(), 3);
         assert!(c[0].medias[2].1.contains("t_1080p/ar1"));
         assert!(c[1].medias.is_empty() && c[1].thumb.is_none());
+        assert!(c[1].meta.is_none());
+    }
+
+    #[test]
+    fn dados_do_jogo_no_igdb() {
+        let g = serde_json::json!({ "id": 1, "name": "Chrono Trigger", "summary": " A time travel RPG. ",
+            "first_release_date": 795225600, "total_rating": 93.5,
+            "genres": [{ "name": "Role-playing (RPG)" }, { "name": "Adventure" }],
+            "involved_companies": [
+                { "developer": true, "publisher": false, "company": { "name": "Square" } },
+                { "developer": false, "publisher": true, "company": { "name": "Nintendo" } }
+            ] });
+        let m = igdb_meta(&g);
+        assert_eq!(m.desc.as_deref(), Some("A time travel RPG."));
+        assert_eq!(m.year.as_deref(), Some("1995"));
+        assert_eq!(m.genre.as_deref(), Some("RPG, Aventura"));
+        assert_eq!(m.developer.as_deref(), Some("Square"));
+        assert_eq!(m.publisher.as_deref(), Some("Nintendo"));
+        assert_eq!(year_of(0), 1970);
+        assert_eq!(year_of(946_684_799), 1999);
+        assert_eq!(year_of(946_684_800), 2000);
     }
 
     #[test]
@@ -638,11 +748,22 @@ mod tests {
     #[test]
     fn acha_o_jogo_pelo_hash_ou_pelo_nome() {
         let games = vec![
-            RaGame { id: 1, title: "Chrono Trigger".into(), hashes: vec!["ABC".into()] },
-            RaGame { id: 2, title: "Chrono Trigger ~Hack~ Flames".into(), hashes: vec![] },
+            RaGame {
+                id: 1,
+                title: "Chrono Trigger".into(),
+                hashes: vec!["ABC".into()],
+            },
+            RaGame {
+                id: 2,
+                title: "Chrono Trigger ~Hack~ Flames".into(),
+                hashes: vec![],
+            },
         ];
         assert_eq!(ra_match(&games, Some("abc"), "x").unwrap().id, 1);
-        assert_eq!(ra_match(&games, None, "Chrono Trigger (USA)").unwrap().id, 1);
+        assert_eq!(
+            ra_match(&games, None, "Chrono Trigger (USA)").unwrap().id,
+            1
+        );
         assert!(ra_match(&games, None, "Secret of Mana").is_none());
     }
 }

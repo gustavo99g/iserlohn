@@ -319,10 +319,10 @@ export function Details({
   );
 }
 
-type AskState = { src: number; name: string | null };
-type ScrapeKeys = { ss: boolean; sgdb: boolean; ra: boolean; igdb: boolean };
+export type AskState = { src: number; name: string | null };
+export type ScrapeKeys = { ss: boolean; sgdb: boolean; ra: boolean; igdb: boolean };
 
-const SOURCES: { id: api.ScrapeSource; label: string; note: string }[] = [
+export const SOURCES: { id: api.ScrapeSource; label: string; note: string }[] = [
   { id: "", label: "Automático", note: "Tenta ScreenScraper, RetroAchievements, libretro, IGDB e SteamGridDB, nessa ordem, até achar cada arte." },
   { id: "screenscraper", label: "ScreenScraper", note: "Capa, print, tela de título, fanart e logo. Busca pelo nome, ou pelo arquivo da ROM se você não mudar o nome." },
   { id: "retroachievements", label: "RetroAchievements", note: "Capa, tela de título e print. Sem mudar o nome, acha o jogo exato pelo arquivo da ROM (cartuchos) ou pelo nome." },

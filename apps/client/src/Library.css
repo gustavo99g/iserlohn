@@ -697,3 +697,9 @@ html, body, #root { height: 100%; }
 .cheevo-side { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
 .cheevo-side .p { font: 14px var(--mono); color: var(--amber); }
 .cheevo-side .w { font-size: 13px; color: var(--muted); }
+
+/* ---------- Jogos para revisar (sem artboard: cabeçalho da 3b e linhas da 3d) ---------- */
+.review-body { display: flex; flex-direction: column; gap: 14px; padding: 22px 40px 0 40px; flex: 1; min-height: 0; }
+.review-body .cheevos-note { margin: 0; }
+.review-list { max-height: none; flex: 1; min-height: 0; padding: 4px; margin: 0 -4px; }
+.review-list .badge { margin-left: auto; flex-shrink: 0; }

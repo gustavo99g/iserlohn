@@ -4,6 +4,7 @@ import { Debug } from "./Debug";
 import { Extras, Viewer } from "./Extras";
 import { Menu, MenuRow, cycle } from "./Menu";
 import { ScrapeStatus, Settings } from "./Settings";
+import { Review, ReviewEntry } from "./Review";
 import { Thumb, warmThumb } from "./Thumb";
 import { ALL, CollectionView, CollectionsHome, GamePicker, NameEditor, RECENT, StartMenu, collectionGames } from "./Collections";
 import { Ended, Launching, Opening, SessionEnd, coreName } from "./Play";
@@ -101,6 +102,9 @@ export default function App() {
   const [naming, setNaming] = useState<null | { mode: "new" } | { mode: "rename"; id: string }>(null);
   const [collMenu, setCollMenu] = useState<null | { focused?: Entry; confirm?: boolean }>(null);
   const [scrape, setScrape] = useState<ScrapeStatus | null>(null);
+  // Lista "Jogos para revisar" (Configurações, Artes).
+  const [reviewCount, setReviewCount] = useState(() => Object.keys(store.loadScrapeReview()).length);
+  const [reviewing, setReviewing] = useState(false);
   const stopScrape = useRef(false);
   // Primeiro uso: quem já tinha a pasta das ROMs da 0.2 não passa por ele.
   const [setup, setSetup] = useState<null | { step: number }>(() => (store.loadSetupDone() || store.loadFolders().romsDir ? null : { step: 0 }));
@@ -353,6 +357,8 @@ export default function App() {
     if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
     const sig = store.scraperSignature(keys);
     const extra = !!keys.steamgriddb || store.hasScreenScraper(keys) || store.hasIgdb(keys);
+    // Descrição, ano e gênero: só ScreenScraper e IGDB trazem.
+    const metaOn = store.hasScreenScraper(keys) || store.hasIgdb(keys);
     const missed = retry ? {} : store.loadScrapeMissed();
     const jobs = library.flatMap((sg) =>
       sg.games
@@ -362,6 +368,7 @@ export default function App() {
           if (!g.media.screenshot) want.push("screenshot");
           if (extra && !g.media.fanart) want.push("fanart");
           if (extra && !g.media.marquee) want.push("marquee");
+          if (metaOn && !g.meta?.desc) want.push("meta");
           return { g, system: sg.id, want };
         })
         .filter((j) => j.want.length && missed[j.g.path] !== sig),
@@ -371,6 +378,7 @@ export default function App() {
     let got = 0;
     let error: string | undefined;
     const nextMissed = { ...store.loadScrapeMissed() };
+    const review = store.loadScrapeReview();
     for (let i = 0; i < jobs.length; i++) {
       if (stopScrape.current) break;
       const { g, system, want } = jobs[i];
@@ -387,6 +395,11 @@ export default function App() {
         got += r.got.length;
         if (r.missed.length) nextMissed[g.path] = sig;
         else delete nextMissed[g.path];
+        // Sem capa, ou com arte de uma busca que trouxe outro nome: vai para a lista de revisar.
+        const hasCover = !!g.media.cover || r.got.some((x) => x.startsWith("cover:"));
+        if (!hasCover && !r.errors.length) review[g.path] = { why: "missed", note: "Nenhuma fonte achou a capa", at: Date.now() };
+        else if (r.unsure.length) review[g.path] = { why: "unsure", note: `Veio de uma busca pelo nome: ${r.unsure.join(" · ")}`, at: Date.now() };
+        else if (hasCover && review[g.path]?.why === "missed") delete review[g.path];
         // Erro de credencial ou de cota: para logo, senão repete em todos os jogos.
         const fatal = r.errors.find((e) => /recusou|cota|limite/.test(e));
         if (fatal) {
@@ -399,7 +412,9 @@ export default function App() {
       }
     }
     store.saveScrapeMissed(nextMissed);
-    setScrape({ running: false, done: jobs.length, total: jobs.length, current: "", got, error });
+    store.saveScrapeReview(review);
+    setReviewCount(Object.keys(review).length);
+    setScrape({ running: false, done: jobs.length, total: jobs.length, current: "", got, error, review: Object.keys(review).length });
     if (got) scan();
   };
 
@@ -412,7 +427,7 @@ export default function App() {
       stem: g.stem,
       romPath: g.path,
       title: titleOf(g),
-      want: source || pick ? ["cover", "screenshot", "titlescreen", "fanart", "marquee"] : extra ? ["cover", "screenshot", "fanart", "marquee"] : ["cover", "screenshot"],
+      want: source || pick ? ["cover", "screenshot", "titlescreen", "fanart", "marquee", "meta"] : extra ? ["cover", "screenshot", "fanart", "marquee", "meta"] : ["cover", "screenshot", "meta"],
       ...store.scraperAuth(keys),
       source,
       query,
@@ -422,25 +437,38 @@ export default function App() {
   /** Busca por nome para a lista de resultados dos Detalhes. */
   const findOne = (g: Entry, source: api.ScrapeSource, query: string) =>
     api.isAndroid ? api.scrapeSearch(scrapeReq(g, source, query)) : Promise.reject("O scraper só roda no aparelho por enquanto.");
-  const scrapeOne = async (g: Entry, source: api.ScrapeSource, query: string, pick?: api.Candidate) => {
-    if (scrapingOne) return;
-    if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
+  const scrapeOne = async (g: Entry, source: api.ScrapeSource, query: string, pick?: api.Candidate): Promise<boolean> => {
+    if (scrapingOne) return false;
+    if (!api.isAndroid) {
+      flash("O scraper só roda no aparelho por enquanto.");
+      return false;
+    }
     const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
     setScrapingOne(g.path);
     sound("ok");
     try {
       const r = await api.scrapeGame(scrapeReq(g, source, query, pick));
-      const names: Record<string, string> = { cover: "capa", screenshot: "print", fanart: "fanart", marquee: "logo", titlescreen: "tela de título" };
+      const names: Record<string, string> = { cover: "capa", screenshot: "print", fanart: "fanart", marquee: "logo", titlescreen: "tela de título", meta: "descrição" };
       const got = r.got.map((x) => names[x.split(":")[0]] ?? x);
       if (got.length) {
         flash(`${titleOf(g)}: ${got.join(", ")} baixad${got.length > 1 ? "os" : "o"}`);
+        // Baixou por escolha da pessoa: sai da lista de revisar.
+        const review = store.loadScrapeReview();
+        if (review[g.path]) {
+          delete review[g.path];
+          store.saveScrapeReview(review);
+          setReviewCount(Object.keys(review).length);
+        }
         scan();
-      } else flash(r.errors[0] ? `Não baixou: ${r.errors[0]}` : `Nenhuma fonte tem artes de ${titleOf(g)}${extra ? "" : ". Com a chave do SteamGridDB, dá para buscar fanart e logo"}`);
+        return true;
+      }
+      flash(r.errors[0] ? `Não baixou: ${r.errors[0]}` : `Nenhuma fonte tem artes de ${titleOf(g)}${extra ? "" : ". Com a chave do SteamGridDB, dá para buscar fanart e logo"}`);
     } catch (e) {
       flash(`Não baixou: ${e}`);
     } finally {
       setScrapingOne("");
     }
+    return false;
   };
 
   /** "Trocar emulador" nos detalhes: passa para o próximo core do sistema (vale para o sistema todo até a 0.4). */
@@ -666,6 +694,36 @@ export default function App() {
     setFolders(f);
   };
 
+  if (settings && reviewing) {
+    const items = store.loadScrapeReview();
+    const byPath = new Map((library ?? []).flatMap((sg) => sg.games.map((g) => [g.path, { ...g, system: sg.id }] as const)));
+    const list = Object.entries(items)
+      .map(([path, it]) => ({ g: byPath.get(path), ...it }))
+      .filter((x): x is ReviewEntry<Entry> => !!x.g)
+      .sort((a, b) => titleOf(a.g).localeCompare(titleOf(b.g), "pt-BR"));
+    return (
+      <Stage>
+        <Review
+          items={list}
+          titleOf={titleOf}
+          keys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+          scraping={scrapingOne}
+          onFind={(g, src, q) => findOne(g, src, q)}
+          onScrape={(g, src, q, pick) => scrapeOne(g, src, q, pick)}
+          onIgnore={(g) => {
+            const r = store.loadScrapeReview();
+            delete r[g.path];
+            store.saveScrapeReview(r);
+            setReviewCount(Object.keys(r).length);
+          }}
+          onClose={() => setReviewing(false)}
+          sound={sound}
+        />
+        {toast && <div className="toast">{toast}</div>}
+      </Stage>
+    );
+  }
+
   if (settings) {
     return (
       <Stage>
@@ -694,11 +752,15 @@ export default function App() {
               .clearScraped()
               .then(() => {
                 store.saveScrapeMissed({});
+                store.saveScrapeReview({});
+                setReviewCount(0);
                 flash("As artes baixadas foram apagadas.");
                 scan();
               })
               .catch((e) => flash(`Não apagou: ${e}`))
           }
+          review={reviewCount}
+          onReview={() => setReviewing(true)}
           onSetup={() => {
             setSettings(false);
             setSetup({ step: 0 });

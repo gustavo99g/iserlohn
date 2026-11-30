@@ -8,6 +8,7 @@
 //! As artes ficam em `<dados do app>/media/<sistema>/<covers|screenshots|...>/<nome do jogo>.<ext>`,
 //! o mesmo formato do `downloaded_media` do ES-DE, e a leitura da biblioteca prefere estas.
 
+use crate::library::Meta;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -41,7 +42,8 @@ pub struct ScrapeRequest {
     pub rom_path: String,
     /// Título limpo, para buscar no SteamGridDB.
     pub title: String,
-    /// Quais artes faltam: `cover`, `screenshot`, `titlescreen`, `fanart`, `marquee`.
+    /// Quais artes faltam: `cover`, `screenshot`, `titlescreen`, `fanart`, `marquee`;
+    /// `meta` pede também a descrição, o ano e o gênero (ScreenScraper e IGDB).
     pub want: Vec<String>,
     #[serde(default)]
     pub steamgriddb_key: String,
@@ -86,6 +88,9 @@ pub struct Candidate {
     /// Artes já achadas (ScreenScraper traz tudo na busca): tipo e URL.
     #[serde(default)]
     pub medias: Vec<(String, String)>,
+    /// Descrição, ano, gênero... quando a fonte traz (ScreenScraper e IGDB).
+    #[serde(default)]
+    pub meta: Option<Meta>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -119,6 +124,13 @@ pub struct ScrapeResult {
     pub missed: Vec<String>,
     /// Problemas de rede ou de credencial, para mostrar ao usuário.
     pub errors: Vec<String>,
+    /// Buscas por nome que trouxeram um jogo com outro nome ("IGDB: Chrono Cross"): pode ser o jogo errado.
+    pub unsure: Vec<String>,
+}
+
+/// O jogo achado pela busca tem outro nome que o da ROM: vale a pessoa conferir.
+fn doubtful(found: &str, title: &str) -> bool {
+    crate::sources::norm(found) != crate::sources::norm(title)
 }
 
 /// Nome de cada sistema nos thumbnails do libretro.
@@ -225,14 +237,14 @@ async fn get_bytes(client: &reqwest::Client, url: &str) -> Result<Option<Vec<u8>
     Ok(ext_of(&bytes).map(|_| bytes.to_vec()))
 }
 
-/// Uma URL de arte por tipo, achada no ScreenScraper.
+/// Uma URL de arte por tipo, achada no ScreenScraper, e os dados do jogo.
 async fn screenscraper(
     client: &reqwest::Client,
     req: &ScrapeRequest,
     login: &ScreenScraperLogin,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<(Vec<(String, String)>, Option<Meta>), String> {
     let Some(sys) = screenscraper_system(&req.system) else {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     };
     let file = Path::new(&req.rom_path)
         .file_name()
@@ -250,8 +262,9 @@ async fn screenscraper(
     );
     // Resultado escolhido na lista: já veio com as artes.
     if let Some(p) = req.pick.as_ref().filter(|p| p.source == "screenscraper") {
-        return Ok(p.medias.clone());
+        return Ok((p.medias.clone(), p.meta.clone()));
     }
+    let both = |jeu: &serde_json::Value| (screenscraper_medias(jeu), screenscraper_meta(jeu));
     // Com nome digitado e sem escolha, busca por nome (jeuRecherche) e fica com o primeiro resultado.
     if let Some(q) = req.query() {
         let url = format!(
@@ -260,7 +273,7 @@ async fn screenscraper(
         );
         let json = screenscraper_get(client, &url).await?;
         return Ok(json
-            .map(|j| screenscraper_medias(&j["response"]["jeux"][0]))
+            .map(|j| both(&j["response"]["jeux"][0]))
             .unwrap_or_default());
     }
     let url = format!(
@@ -273,8 +286,80 @@ async fn screenscraper(
     );
     let json = screenscraper_get(client, &url).await?;
     Ok(json
-        .map(|j| screenscraper_medias(&j["response"]["jeu"]))
+        .map(|j| both(&j["response"]["jeu"]))
         .unwrap_or_default())
+}
+
+/// Texto na língua preferida (português, depois inglês) de uma lista `[{ langue, text }]`.
+fn ss_text(list: &serde_json::Value) -> Option<String> {
+    let items = list.as_array()?;
+    ["pt", "en", "es", "fr"]
+        .iter()
+        .find_map(|l| items.iter().find(|i| i["langue"].as_str() == Some(l)))
+        .or(items.first())
+        .and_then(|i| i["text"].as_str())
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+/// Descrição (em português quando há), ano, gênero, desenvolvedora, editora, jogadores e nota do ScreenScraper.
+pub fn screenscraper_meta(jeu: &serde_json::Value) -> Option<Meta> {
+    let genres: Vec<String> = jeu["genres"]
+        .as_array()
+        .map(|g| g.iter().filter_map(|x| ss_text(&x["noms"])).collect())
+        .unwrap_or_default();
+    let regions = ["br", "us", "wor", "eu", "jp"];
+    let year = jeu["dates"].as_array().and_then(|ds| {
+        ds.iter()
+            .min_by_key(|d| {
+                let r = d["region"].as_str().unwrap_or("");
+                regions
+                    .iter()
+                    .position(|x| *x == r)
+                    .unwrap_or(regions.len())
+            })
+            .and_then(|d| d["text"].as_str())
+            .map(|d| d.chars().take(4).collect::<String>())
+            .filter(|y| y.len() == 4)
+    });
+    let text = |v: &serde_json::Value| {
+        v["text"]
+            .as_str()
+            .map(str::to_string)
+            .filter(|t| !t.is_empty())
+    };
+    let m = Meta {
+        name: None,
+        desc: ss_text(&jeu["synopsis"]),
+        year,
+        genre: (!genres.is_empty()).then(|| genres.join(", ")),
+        developer: text(&jeu["developpeur"]),
+        publisher: text(&jeu["editeur"]),
+        players: text(&jeu["joueurs"]),
+        // Nota de 0 a 20 -> de 0 a 1, como o ES-DE grava.
+        rating: text(&jeu["note"])
+            .and_then(|n| n.parse::<f32>().ok())
+            .map(|n| n / 20.0),
+    };
+    (m != Meta::default()).then_some(m)
+}
+
+/// Junta os dados achados: a primeira fonte vale, as seguintes só completam o que falta.
+fn merge_meta(meta: &mut Option<(Meta, &'static str)>, m: Option<Meta>, source: &'static str) {
+    if let Some(m) = m {
+        match meta {
+            Some((have, _)) => have.fill(&m),
+            None => *meta = Some((m, source)),
+        }
+    }
+}
+
+/// Grava os dados do jogo em `<dir>/<sistema>/meta/<nome>.json`, para a biblioteca ler.
+fn save_meta(dir: &Path, system: &str, stem: &str, meta: &Meta) -> Result<(), String> {
+    let folder = dir.join(system).join("meta");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec_pretty(meta).map_err(|e| e.to_string())?;
+    std::fs::write(folder.join(format!("{stem}.json")), json).map_err(|e| e.to_string())
 }
 
 async fn screenscraper_get(
@@ -361,19 +446,21 @@ async fn steamgriddb(
     pick: Option<&str>,
     key: &str,
     want: &[&str],
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<(Option<String>, Vec<(String, String)>), String> {
     let api = SGDB;
     let get = |url: String| client.get(url).bearer_auth(key).send();
+    // Sem escolha, fica com o primeiro da busca (e devolve o nome dele, para conferir).
+    let mut name = None;
     let id = match pick {
         Some(id) => id.to_string(),
-        None => match steamgriddb_search(client, title, key)
-            .await?
-            .first()
-            .and_then(|g| g["id"].as_u64())
-        {
-            Some(id) => id.to_string(),
-            None => return Ok(Vec::new()),
-        },
+        None => {
+            let games = steamgriddb_search(client, title, key).await?;
+            let Some(g) = games.first().filter(|g| g["id"].as_u64().is_some()) else {
+                return Ok((None, Vec::new()));
+            };
+            name = g["name"].as_str().map(str::to_string);
+            g["id"].as_u64().unwrap_or_default().to_string()
+        }
     };
     let mut out = Vec::new();
     for (kind, path) in [
@@ -392,7 +479,7 @@ async fn steamgriddb(
             out.push((kind.to_string(), url.to_string()));
         }
     }
-    Ok(out)
+    Ok((name, out))
 }
 
 /// Baixa as artes que faltam de um jogo. Cada fonte só é consultada para o que ainda falta.
@@ -418,6 +505,8 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
         .filter(|k| kind_dir(k).is_some())
         .cloned()
         .collect();
+    let want_meta = req.want.iter().any(|k| k == "meta");
+    let mut meta: Option<(Meta, &str)> = None;
     let take = |kind: &str,
                 source: &str,
                 bytes: &[u8],
@@ -440,7 +529,8 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
         .filter(|_| req.uses("screenscraper"))
     {
         match screenscraper(&client, &req, login).await {
-            Ok(urls) => {
+            Ok((urls, m)) => {
+                merge_meta(&mut meta, m, "ScreenScraper");
                 for (kind, url) in urls {
                     if !want.contains(&kind) {
                         continue;
@@ -530,12 +620,18 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
 
     // 4) IGDB (capa, print e artwork como fanart; busca pelo nome)
     if let Some(login) = req.igdb_login().filter(|_| req.uses("igdb")) {
-        if want
-            .iter()
-            .any(|k| k == "cover" || k == "screenshot" || k == "fanart")
+        let need_meta = want_meta
+            && meta
+                .as_ref()
+                .is_none_or(|(m, _)| m.desc.is_none() || m.year.is_none() || m.genre.is_none());
+        if need_meta
+            || want
+                .iter()
+                .any(|k| k == "cover" || k == "screenshot" || k == "fanart")
         {
-            let urls = match req.pick_of("igdb") {
-                Some(p) => Ok(p.medias.clone()),
+            let picked = req.pick_of("igdb").is_some();
+            let found = match req.pick_of("igdb") {
+                Some(p) => Ok(Some(p.clone())),
                 None => crate::sources::igdb_search(
                     &client,
                     login,
@@ -543,10 +639,16 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
                     req.query().unwrap_or(&req.title),
                 )
                 .await
-                .map(|c| c.into_iter().next().map(|c| c.medias).unwrap_or_default()),
+                .map(|c| c.into_iter().next()),
             };
-            match urls {
-                Ok(urls) => {
+            match found.map(|c| c.map(|c| (c.name, c.medias, c.meta)).unwrap_or_default()) {
+                Ok((name, urls, m)) => {
+                    let doubt = !picked && !name.is_empty() && doubtful(&name, &req.title);
+                    let before = result.got.len();
+                    if m.is_some() && doubt && want_meta {
+                        result.unsure.push(format!("IGDB: {name}"));
+                    }
+                    merge_meta(&mut meta, m, "IGDB");
                     for (kind, url) in urls {
                         if !want.contains(&kind) {
                             continue;
@@ -556,6 +658,10 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
                             Ok(None) => {}
                             Err(e) => result.errors.push(format!("IGDB: {e}")),
                         }
+                    }
+                    let tag = format!("IGDB: {name}");
+                    if doubt && result.got.len() > before && !result.unsure.contains(&tag) {
+                        result.unsure.push(tag);
                     }
                 }
                 Err(e) => result.errors.push(e),
@@ -578,7 +684,10 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
             .filter(|p| p.source == "steamgriddb")
             .map(|p| p.id.as_str());
         match steamgriddb(&client, title, pick, &req.steamgriddb_key, &rest).await {
-            Ok(urls) => {
+            Ok((name, urls)) => {
+                if let Some(n) = name.filter(|n| doubtful(n, &req.title) && !urls.is_empty()) {
+                    result.unsure.push(format!("SteamGridDB: {n}"));
+                }
                 for (kind, url) in urls {
                     match get_bytes(&client, &url).await {
                         Ok(Some(b)) => take(&kind, "SteamGridDB", &b, &mut want, &mut result),
@@ -591,6 +700,15 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
         }
     }
 
+    if want_meta {
+        match meta {
+            Some((m, source)) => match save_meta(dir, &req.system, &req.stem, &m) {
+                Ok(()) => result.got.push(format!("meta: {source}")),
+                Err(e) => result.errors.push(e),
+            },
+            None => want.push("meta".into()),
+        }
+    }
     result.missed = want;
     result
 }
@@ -639,6 +757,7 @@ pub fn screenscraper_candidates(json: &serde_json::Value) -> Vec<Candidate> {
                     .find(|(k, _)| k == "cover")
                     .map(|(_, u)| u.clone()),
                 medias,
+                meta: screenscraper_meta(j),
             }
         })
         .filter(|c| !c.name.is_empty())
@@ -735,6 +854,7 @@ pub async fn search(req: ScrapeRequest) -> SearchResult {
                         platform: None,
                         thumb,
                         medias: Vec::new(),
+                        meta: None,
                     });
                 }
             }
@@ -792,6 +912,23 @@ mod tests {
         assert!(got.contains(&("screenshot".into(), "http://x/ss".into())));
         assert!(got.contains(&("marquee".into(), "http://x/wheel".into())));
         assert!(!got.iter().any(|(k, _)| k == "fanart"));
+    }
+
+    #[test]
+    fn dados_do_jogo_no_screenscraper_em_portugues() {
+        let jeu = serde_json::json!({
+            "synopsis": [{ "langue": "en", "text": "Time travel." }, { "langue": "pt", "text": "Viagem no tempo." }],
+            "genres": [{ "noms": [{ "langue": "en", "text": "Role playing game" }, { "langue": "pt", "text": "RPG" }] }],
+            "dates": [{ "region": "jp", "text": "1995-03-11" }, { "region": "us", "text": "1995-08-22" }],
+            "developpeur": { "text": "Square" }, "editeur": { "text": "Square" }, "joueurs": { "text": "1" },
+            "note": { "text": "18" }
+        });
+        let m = screenscraper_meta(&jeu).unwrap();
+        assert_eq!(m.desc.as_deref(), Some("Viagem no tempo."));
+        assert_eq!(m.genre.as_deref(), Some("RPG"));
+        assert_eq!(m.year.as_deref(), Some("1995"));
+        assert_eq!(m.rating, Some(0.9));
+        assert!(screenscraper_meta(&serde_json::json!({})).is_none());
     }
 
     #[test]

@@ -97,7 +97,8 @@ export type ScrapeRequest = {
   stem: string;
   romPath: string;
   title: string;
-  want: ("cover" | "screenshot" | "titlescreen" | "fanart" | "marquee")[];
+  /** `meta` pede também descrição, ano e gênero (ScreenScraper e IGDB). */
+  want: ("cover" | "screenshot" | "titlescreen" | "fanart" | "marquee" | "meta")[];
   steamgriddbKey?: string;
   screenscraper?: ScreenScraperLogin | null;
   /** Fonte escolhida na busca de um jogo; vazio tenta todas, na ordem. */
@@ -109,12 +110,13 @@ export type ScrapeRequest = {
   /** Resultado escolhido na lista da busca. */
   pick?: Candidate | null;
 };
-export type Candidate = { source: "screenscraper" | "retroachievements" | "igdb" | "steamgriddb"; id: string; name: string; year?: string | null; platform?: string | null; thumb?: string | null; medias: [string, string][] };
+export type Candidate = { source: "screenscraper" | "retroachievements" | "igdb" | "steamgriddb"; id: string; name: string; year?: string | null; platform?: string | null; thumb?: string | null; medias: [string, string][]; meta?: Meta | null };
 export type SearchResult = { candidates: Candidate[]; errors: string[] };
 /** Busca o jogo por nome e devolve os resultados para a pessoa escolher. */
 export const scrapeSearch = (req: ScrapeRequest) => invoke<SearchResult>("scrape_search", { req });
 export type ScrapeSource = "" | "screenscraper" | "retroachievements" | "libretro" | "igdb" | "steamgriddb";
-export type ScrapeResult = { got: string[]; missed: string[]; errors: string[] };
+/** `unsure`: buscas por nome que trouxeram um jogo com outro nome ("IGDB: Chrono Cross"). */
+export type ScrapeResult = { got: string[]; missed: string[]; errors: string[]; unsure: string[] };
 /** Baixa as artes que faltam de um jogo para a memória do app (ScreenScraper, libretro e SteamGridDB). */
 export const scrapeGame = (req: ScrapeRequest) => invoke<ScrapeResult>("scrape_game", { req });
 /** Apaga as artes baixadas pelo scraper (as do ES-DE ficam). */

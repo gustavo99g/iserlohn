@@ -170,6 +170,11 @@ export const scraperSignature = (k: ScraperKeys) => ["libretro", k.steamgriddb &
 export const loadScrapeMissed = () => read<Record<string, string>>("lib:scrape-missed", {});
 export const saveScrapeMissed = (m: Record<string, string>) => write("lib:scrape-missed", m);
 
+/** Jogos para conferir depois do "Baixar as artes que faltam": sem capa, ou com arte de uma busca que trouxe outro nome. */
+export type ReviewItem = { why: "missed" | "unsure"; note: string; at: number };
+export const loadScrapeReview = () => read<Record<string, ReviewItem>>("lib:scrape-review", {});
+export const saveScrapeReview = (r: Record<string, ReviewItem>) => write("lib:scrape-review", r);
+
 /** Coleções criadas por você (caminhos das ROMs). Ficam neste aparelho até o sync da 0.5. */
 export type Collection = { id: string; name: string; games: string[]; createdAt: number };
 export const loadCollections = () => read<Collection[]>("lib:collections", []);
