@@ -15,10 +15,12 @@
         <package android:name="org.ppsspp.ppsspp" />
         <package android:name="org.ppsspp.ppssppgold" />
         <package android:name="com.github.stenzek.duckstation" />
+        <package android:name="com.armsx2" />
         <package android:name="xyz.aethersx2.android" />
         <package android:name="xyz.aethersx2.tturnip" />
         <package android:name="org.dolphinemu.dolphinemu" />
         <package android:name="org.azahar_emu.azahar" />
+        <package android:name="dev.eden.eden_emulator" />
         <package android:name="io.github.lime3ds.android" />
     </queries>
 

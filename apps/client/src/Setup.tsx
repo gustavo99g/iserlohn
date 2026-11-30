@@ -52,7 +52,6 @@ const EMULATORS: Emu[] = [
     .sort((a) => (a.id === "retroarch" ? -1 : 1))
     .map((m) => ({ name: m.name, pkgs: m.packages, systems: shortOf(m.recommended ?? m.systems) })),
   ...MANIFESTS.filter((m) => m.id !== "retroarch" && m.id !== "duckstation").map((m) => ({ name: m.name, pkgs: m.packages, systems: shortOf(m.systems) })),
-  { name: "Eden", pkgs: [], systems: "Switch", soon: "Ainda não abre pelo Iserlohn" },
 ];
 
 export function Setup({

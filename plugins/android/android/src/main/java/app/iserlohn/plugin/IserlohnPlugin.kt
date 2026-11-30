@@ -64,10 +64,12 @@ private val KNOWN_EMULATORS = linkedMapOf(
     "org.ppsspp.ppsspp" to "PPSSPP",
     "org.ppsspp.ppssppgold" to "PPSSPP Gold",
     "com.github.stenzek.duckstation" to "DuckStation",
+    "com.armsx2" to "ARMSX2",
     "xyz.aethersx2.tturnip" to "NetherSX2",
     "xyz.aethersx2.android" to "NetherSX2",
     "org.dolphinemu.dolphinemu" to "Dolphin",
     "org.azahar_emu.azahar" to "Azahar",
+    "dev.eden.eden_emulator" to "Eden",
 )
 
 private const val PREFS = "iserlohn"
@@ -206,7 +208,10 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(ret)
             return
         }
-        val intent: Intent = if (args.activity.isNullOrBlank()) {
+        val intent: Intent = if (args.activity.isNullOrBlank() && !args.action.isNullOrBlank()) {
+            // Sem activity, mas com ação (VIEW): o Android escolhe a activity do pacote que abre o arquivo.
+            Intent(args.action).setPackage(pkg)
+        } else if (args.activity.isNullOrBlank()) {
             activity.packageManager.getLaunchIntentForPackage(pkg)
                 ?: return invoke.reject("$pkg não está instalado")
         } else {

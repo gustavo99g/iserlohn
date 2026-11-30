@@ -89,9 +89,9 @@ Nem todo jogo tem mídia: sem capa, o app mostra um cartão com o nome.
 | DuckStation | `com.github.stenzek.duckstation` | `.EmulationActivity` | Extra `bootPath` com o caminho do arquivo | Validado na 0.2 |
 | PPSSPP | `org.ppsspp.ppsspp` | `.PpssppActivity` | `data` com `{provider}` (VIEW) | A conferir (0.4) |
 | NetherSX2 (Turnip) | `xyz.aethersx2.tturnip` | `xyz.aethersx2.android.EmulationActivity` | Extra `bootPath` com `{saf}` | A conferir (0.4) |
-| ARMSX2 | `com.armsx2` | ? | ? | A conferir (0.4) |
+| ARMSX2 | `com.armsx2` | (sem activity: o Android escolhe pela ação VIEW) | `data` com `{provider}` (VIEW) | A conferir (0.4), padrão do PS2 |
 | Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.MainActivity` | Extra `AutoStartFile` com `{saf}` | A conferir (0.4) |
-| Eden (Switch) | `dev.eden.eden_emulator` | ? | ? | A conferir |
+| Eden (Switch) | `dev.eden.eden_emulator` | `org.yuzu.yuzu_emu.activities.EmulationActivity` | `data` com `{provider}` (VIEW) | A conferir (0.4) |
 | Azahar (3DS) | `org.azahar_emu.azahar` | `org.citra.citra_emu.activities.EmulationActivity` | `data` com `{provider}` (VIEW) | A conferir (0.4) |
 | Vita3K | `org.vita3k.emulator` | ? | ? | A conferir |
 | Cemu (Wii U) | `info.cemu.cemu` | ? | ? | A conferir |
@@ -104,7 +104,7 @@ As linhas "a conferir" vieram do ES-DE e estão nos manifestos (`manifests/emula
 Como a ROM chega no emulador:
 
 - `{saf}` (NetherSX2, Dolphin): um `content://` do armazenamento do Android. O emulador só abre se tiver acesso à pasta dos jogos, liberada dentro dele (no NetherSX2, Game Directories; no Dolphin, a pasta de jogos).
-- `{provider}` (PPSSPP, Azahar): um `content://` do próprio Iserlohn (`FileProvider`, `res/xml/iserlohn_roms.xml`), com permissão de leitura dada na intent.
+- `{provider}` (PPSSPP, ARMSX2, Azahar, Eden): um `content://` do próprio Iserlohn (`FileProvider`, `res/xml/iserlohn_roms.xml`), com permissão de leitura dada na intent.
 - Pacote em branco com `data`: o Android abre o link (usado em "Instalar", para a loja ou a página de releases).
 
 ## Volta do jogo

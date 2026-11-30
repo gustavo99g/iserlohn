@@ -8,7 +8,7 @@ Um arquivo por emulador. O app junta todos na hora do build (`apps/client/src/sy
 | `packages` | Pacotes Android, do preferido para o alternativo. O primeiro instalado é o usado |
 | `systems` | Sistemas que o emulador abre (ids do ES-DE) |
 | `recommended` | Sistemas em que ele é o padrão |
-| `launch` | Como abrir o jogo: `activity` (começando com `.` vem depois do pacote), `action`, `category`, `data` e `extras` |
+| `launch` | Como abrir o jogo: `activity` (começando com `.` vem depois do pacote; sem ela e com `action`, o Android escolhe a activity do pacote), `action`, `category`, `data` e `extras` |
 | `install` | Onde baixar (loja ou página de releases) |
 | `status` | `validado` (testado no Odin) ou `a conferir` |
 

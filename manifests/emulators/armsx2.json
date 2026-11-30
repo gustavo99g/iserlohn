@@ -1,0 +1,11 @@
+{
+  "id": "armsx2",
+  "name": "ARMSX2",
+  "packages": ["com.armsx2"],
+  "systems": ["ps2"],
+  "recommended": ["ps2"],
+  "launch": { "action": "android.intent.action.VIEW", "data": "{provider}" },
+  "install": "https://github.com/ARMSX2/ARMSX2/releases",
+  "note": "Sem activity conhecida: o Android escolhe a tela do ARMSX2 que abre o arquivo",
+  "status": "a conferir"
+}
