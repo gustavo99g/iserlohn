@@ -7,11 +7,12 @@ import { ScrapeStatus, Settings } from "./Settings";
 import { Review, ReviewEntry } from "./Review";
 import { Thumb, warmThumb } from "./Thumb";
 import { ALL, CollectionView, CollectionsHome, GamePicker, NameEditor, RECENT, StartMenu, collectionGames } from "./Collections";
-import { Ended, Launching, Opening, SessionEnd, coreName } from "./Play";
+import { Ended, Launching, Opening, SessionEnd } from "./Play";
 import { Details } from "./Details";
 import { EmptyLibrary, EmptySystem, Splash } from "./States";
 import { Setup } from "./Setup";
-import { CORE_OPTIONS, SYSTEMS, SystemDef, displayTitle, launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
+import { EmuPrefs, Launcher, Manifest, SYSTEMS, SystemDef, chosenOption, displayTitle, installedPackage, launcherFor, launcherLabel, launcherOf, optionsFor, systemById, tagsOf } from "./systems";
+import { EmuMissing, EmuPicker, EmulatorsScreen } from "./Emulators";
 import { Sound, playSound } from "./sound";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
@@ -25,8 +26,6 @@ type Shelf = { id: string; name: string; subtitle: string; def?: SystemDef; game
 type Filter = { genre?: string; decade?: string };
 
 const FAVS = "favorites";
-const RETROARCH = "com.retroarch.aarch64";
-const DUCKSTATION = "com.github.stenzek.duckstation";
 const COLS = 5;
 /** Largura das miniaturas: a grade e o painel da capa. */
 const TILE_W = 320;
@@ -108,7 +107,15 @@ export default function App() {
   const stopScrape = useRef(false);
   // Primeiro uso: quem já tinha a pasta das ROMs da 0.2 não passa por ele.
   const [setup, setSetup] = useState<null | { step: number }>(() => (store.loadSetupDone() || store.loadFolders().romsDir ? null : { step: 0 }));
-  const [opening, setOpening] = useState<{ game: Entry; rom: string; op: Opening } | null>(null);
+  const [opening, setOpening] = useState<{ game: Entry; rom: string; op: Opening; l: Launcher; pkg: string } | null>(null);
+  // Emuladores: apps instalados (null enquanto não sabe; fora do Android, tudo conta como instalado),
+  // tela 9 (pelas Configurações), 9b (escolher ao jogar ou trocar) e 9c (emulador não encontrado).
+  const [installed, setInstalled] = useState<Set<string> | null>(null);
+  const [emuScreen, setEmuScreen] = useState<null | { at: number }>(null);
+  const [bios, setBios] = useState<{ name: string; size: number }[] | null>(null);
+  const [storageOk, setStorageOk] = useState<boolean | null>(null);
+  const [emuPick, setEmuPick] = useState<null | { game: Entry; mode: "play" | "change" }>(null);
+  const [emuMissing, setEmuMissing] = useState<null | { game: Entry; app: Manifest; perGame: boolean }>(null);
   const [ended, setEnded] = useState<(Ended & { game: string; system: string }) | null>(null);
   const libraryRef = useRef(library);
   libraryRef.current = library;
@@ -186,6 +193,17 @@ export default function App() {
   useEffect(() => {
     if (!active) setSaver(false);
   }, [active]);
+  // Apps instalados: ao abrir e sempre que o Iserlohn volta para a frente (a pessoa pode ter instalado um emulador).
+  const refreshInstalled = useCallback(() => {
+    if (!api.isAndroid) return;
+    api
+      .listInstalledApps()
+      .then((list) => setInstalled(new Set(list.map((e) => e.packageName))))
+      .catch(() => setInstalled(null));
+  }, []);
+  useEffect(() => {
+    if (active) refreshInstalled();
+  }, [active, refreshInstalled]);
 
   // 4) Volta do emulador: registra a sessão do jogo que estava rodando e mostra o fim da sessão.
   useEffect(() => {
@@ -314,38 +332,66 @@ export default function App() {
   const play = (g: Entry) => {
     const def = systemById(g.system);
     if (!def) return;
-    const l = launcherFor(def, prefs.cores);
-    if (l.kind === "soon") return flash(`${def.name} abre pelo ${l.emulator} a partir da 0.4. Por enquanto, use o ES-DE.`);
+    const ch = chosenOption(def, prefs, g.path);
+    const l = launcherOf(def, ch.id);
+    if (l.kind === "soon") return flash(`${def.name} abre pelo ${l.emulator}, que ainda não abre pelo Iserlohn. Por enquanto, use o próprio emulador.`);
+    // Primeira vez do sistema com mais de um app instalado que abre o jogo: pergunta (9b).
+    const apps = new Set(optionsFor(def).filter((o) => installedPackage(o.app, installed)).map((o) => o.app.id));
+    if (!ch.explicit && installed && apps.size >= 2) {
+      sound("ok");
+      return setEmuPick({ game: g, mode: "play" });
+    }
+    start(g, l, ch.perGame);
+  };
+  /** Abre a tela "Abrindo" com o emulador resolvido, ou a 9c se ele não estiver instalado. */
+  const start = (g: Entry, l: Launcher, perGame = false) => {
+    if (l.kind === "soon") return;
+    const pkg = installedPackage(l.app, installed);
+    if (!pkg) {
+      sound("back");
+      return setEmuMissing({ game: g, app: l.app, perGame });
+    }
     sound("ok");
-    setOpening({
-      game: g,
-      rom: g.path,
-      op: l.kind === "retroarch" ? { emulator: "RetroArch", packageName: RETROARCH, core: l.core } : { emulator: "DuckStation", packageName: DUCKSTATION },
-    });
+    setOpening({ game: g, rom: g.path, l, pkg, op: { emulator: l.app.name, packageName: pkg, core: l.kind === "retroarch" ? l.core : undefined } });
   };
   /** Chamado pela tela "Abrindo" depois de conferir o save e o emulador. Erro aparece na própria tela. */
-  const launch = async (g: Entry, rom: string) => {
-    const def = systemById(g.system);
-    if (!def) return;
-    const l = launcherFor(def, prefs.cores);
+  const launch = async (g: Entry, rom: string, l: Launcher, pkg: string) => {
     if (!api.isAndroid) throw "abrir jogos por aqui só funciona no Android por enquanto";
     try {
-      if (l.kind === "retroarch") {
-        store.setRunning(rom, g.system, g.path);
-        await api.launchRetroArch(RETROARCH, rom, l.core);
-      } else if (l.kind === "duckstation") {
-        store.setRunning(rom, g.system, g.path);
-        await api.launchIntent({
-          packageName: DUCKSTATION,
-          activity: ".EmulationActivity",
-          extras: { bootPath: rom },
-          romPath: rom,
-        });
+      store.setRunning(rom, g.system, g.path);
+      if (l.kind === "retroarch") await api.launchRetroArch(pkg, rom, l.core);
+      else if (l.kind === "app") {
+        const x = l.app.launch;
+        await api.launchIntent({ packageName: pkg, activity: x.activity, action: x.action, category: x.category, data: x.data, extras: x.extras, romPath: rom });
       }
     } catch (e) {
       store.takeRunning();
       throw e;
     }
+  };
+  /** Guarda a escolha de emulador: para o sistema todo ou só para o jogo (exceção). */
+  const chooseEmulator = (system: string, option: string, rom?: string) => {
+    setPrefs((p) => {
+      if (rom) return { ...p, gameEmulators: { ...p.gameEmulators, [rom]: option } };
+      const cores = { ...p.cores };
+      delete cores[system];
+      return { ...p, cores, emulators: { ...p.emulators, [system]: option } };
+    });
+  };
+  const installEmulator = (m: Manifest) => {
+    if (!m.install) return flash(`Instale o ${m.name} pela loja de apps.`);
+    if (!api.isAndroid) return flash(`Baixe o ${m.name} em ${m.install}`);
+    api.openUrl(m.install).catch((e) => flash(`Não abriu a página do ${m.name}: ${e}`));
+  };
+  /** Tela 9: lê de novo os apps, a BIOS e a permissão. */
+  const openEmulators = () => {
+    refreshInstalled();
+    setEmuScreen({ at: Date.now() });
+    const dirs = [...store.romsDirsOf(folders).map((d) => `${d}/BIOS`), "/storage/emulated/0/RetroArch/system", "/storage/emulated/0/DuckStation/bios", "/storage/emulated/0/duckstation/bios"];
+    if (api.isAndroid) {
+      api.findBios(dirs).then(setBios).catch(() => setBios([]));
+      api.storageAccess(false).then(setStorageOk).catch(() => setStorageOk(null));
+    } else setBios([]);
   };
 
   /**
@@ -469,18 +515,6 @@ export default function App() {
       setScrapingOne("");
     }
     return false;
-  };
-
-  /** "Trocar emulador" nos detalhes: passa para o próximo core do sistema (vale para o sistema todo até a 0.4). */
-  const cycleCore = (system: string) => {
-    const opts = CORE_OPTIONS[system];
-    const def = systemById(system);
-    if (!opts || opts.length < 2 || !def) return;
-    const cur = prefs.cores[system] ?? opts[0];
-    const next = opts[(opts.indexOf(cur) + 1) % opts.length];
-    sound("ok");
-    setPrefs({ ...prefs, cores: { ...prefs.cores, [system]: next } });
-    flash(`${def.name} agora abre no RetroArch com o núcleo ${coreName(next)}`);
   };
 
   const toggleHidden = (g: Entry) => {
@@ -628,7 +662,7 @@ export default function App() {
   useInput((a: Action) => {
     lastInput.current = Date.now();
     if (saver) return setSaver(false);
-    if (debug || settings || menu || opening || ended || setup) return;
+    if (debug || settings || menu || opening || ended || setup || emuPick || emuMissing) return;
     if (viewer && vGame) {
       const n = vGame.media.extras.length;
       const page = (d: number) => {
@@ -693,6 +727,109 @@ export default function App() {
     store.saveFolders(f);
     setFolders(f);
   };
+
+  // 9b: escolher o emulador (ao jogar pela primeira vez no sistema, ou pelo "Trocar emulador").
+  const pickDef = emuPick ? systemById(emuPick.game.system) : undefined;
+  const emuPickerEl = emuPick && pickDef && (
+    <EmuPicker
+      key={emuPick.game.path}
+      def={pickDef}
+      title={titleOf(emuPick.game)}
+      cover={emuPick.game.media.cover}
+      prefs={prefs}
+      rom={emuPick.game.path}
+      installed={installed}
+      mode={emuPick.mode}
+      sound={sound}
+      onInstall={installEmulator}
+      onCancel={() => setEmuPick(null)}
+      onConfirm={(option, scope) => {
+        const { game: g, mode } = emuPick;
+        setEmuPick(null);
+        if (scope === "game") chooseEmulator(g.system, option, g.path);
+        else {
+          // Para o sistema todo: a exceção antiga deste jogo deixa de valer.
+          chooseEmulator(g.system, option);
+          setPrefs((p) => {
+            if (!p.gameEmulators[g.path]) return p;
+            const ge = { ...p.gameEmulators };
+            delete ge[g.path];
+            return { ...p, gameEmulators: ge };
+          });
+        }
+        const l = launcherOf(pickDef, option);
+        if (mode === "play") start(g, l, scope === "game");
+        else flash(`${scope === "game" ? titleOf(g) : `Os jogos de ${pickDef.name}`} agora ${scope === "game" ? "abre" : "abrem"} no ${launcherLabel(l)}`);
+      }}
+    />
+  );
+
+  if (emuMissing) {
+    const g = emuMissing.game;
+    const def = systemById(g.system);
+    if (def)
+      return (
+        <Stage>
+          <EmuMissing
+            def={def}
+            title={titleOf(g)}
+            cover={g.media.cover}
+            app={emuMissing.app}
+            perGame={emuMissing.perGame}
+            installed={installed}
+            sound={sound}
+            onInstall={() => installEmulator(emuMissing.app)}
+            onBack={() => setEmuMissing(null)}
+            onUse={(option) => {
+              setEmuMissing(null);
+              chooseEmulator(g.system, option);
+              start(g, launcherOf(def, option));
+            }}
+          />
+          {toast && <div className="toast">{toast}</div>}
+        </Stage>
+      );
+  }
+
+  if (settings && emuScreen) {
+    const byPath = new Map((library ?? []).flatMap((sg) => sg.games.map((g) => [g.path, { ...g, system: sg.id }] as const)));
+    const exceptions: Record<string, { title: string; option: string }[]> = {};
+    for (const [path, option] of Object.entries(prefs.gameEmulators)) {
+      const g = byPath.get(path);
+      const def = g && systemById(g.system);
+      if (!g || !def) continue;
+      (exceptions[g.system] ??= []).push({ title: titleOf(g), option: launcherLabel(launcherOf(def, option)) });
+    }
+    const withGames = new Set((library ?? []).filter((sg) => sg.games.length).map((sg) => sg.id));
+    const systems = SYSTEMS.filter((d) => withGames.has(d.id) || prefs.showEmpty || !library);
+    return (
+      <Stage>
+        <EmulatorsScreen
+          systems={systems.length ? systems : SYSTEMS}
+          prefs={prefs}
+          installed={installed}
+          bios={bios}
+          storageOk={storageOk}
+          deviceName={prefs.deviceName}
+          checkedAt={emuScreen.at}
+          exceptions={exceptions}
+          onChoose={(system, option) => {
+            const def = systemById(system);
+            chooseEmulator(system, option);
+            if (def) flash(`Os jogos de ${def.name} agora abrem no ${launcherLabel(launcherOf(def, option))}`);
+          }}
+          onClearExceptions={(system) =>
+            setPrefs((p) => ({ ...p, gameEmulators: Object.fromEntries(Object.entries(p.gameEmulators).filter(([path]) => byPath.get(path)?.system !== system)) }))
+          }
+          onInstall={installEmulator}
+          onAccess={() => api.storageAccess(true).catch(() => {})}
+          onClose={() => setEmuScreen(null)}
+          sound={sound}
+        />
+        {toast && <div className="toast">{toast}</div>}
+      </Stage>
+    );
+  }
 
   if (settings && reviewing) {
     const items = store.loadScrapeReview();
@@ -761,6 +898,7 @@ export default function App() {
           }
           review={reviewCount}
           onReview={() => setReviewing(true)}
+          onEmulators={openEmulators}
           onSetup={() => {
             setSettings(false);
             setSetup({ step: 0 });
@@ -819,7 +957,7 @@ export default function App() {
           ratio={systemById(g.system)?.coverRatio ?? 1}
           rom={opening.rom}
           opening={opening.op}
-          onLaunch={() => launch(g, opening.rom)}
+          onLaunch={() => launch(g, opening.rom, opening.l, opening.pkg)}
           onCancel={() => setOpening(null)}
           sound={sound}
         />
@@ -840,7 +978,7 @@ export default function App() {
             entries={entries}
             plays={plays}
             collections={collections}
-            paused={!!naming}
+            paused={!!naming || !!emuPick}
             sound={sound}
             onOpen={(id) => setColl({ id })}
             onNew={() => setNaming({ mode: "new" })}
@@ -852,7 +990,7 @@ export default function App() {
             editable={!!mine}
             games={games}
             plays={plays}
-            paused={!!(picker || naming || collMenu || collGame)}
+            paused={!!(picker || naming || collMenu || collGame || emuPick)}
             sound={sound}
             onGame={(g) => setCollGame(g)}
             onAdd={() => setPicker(true)}
@@ -867,11 +1005,11 @@ export default function App() {
               title={titleOf(collGame)}
               def={def}
               play={plays[collGame.path]}
-              cores={prefs.cores}
+              emu={prefs}
               fav={favs.has(collGame.path)}
-              paused={!!viewer}
+              paused={!!viewer || !!emuPick}
               onPlay={() => play(collGame)}
-              onCore={() => cycleCore(collGame.system)}
+              onCore={() => setEmuPick({ game: collGame, mode: "change" })}
               onExtras={openExtras}
               onScrape={(src, q, pick) => scrapeOne(collGame, src, q, pick)}
               onFind={(src, q) => findOne(collGame, src, q)}
@@ -887,6 +1025,7 @@ export default function App() {
         {viewer && collGame && collGame.media.extras.length > 0 && (
           <Extras title={titleOf(collGame)} extras={collGame.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
         )}
+        {emuPickerEl}
         {picker && mine && (
           <div className="overlay-screen">
             <GamePicker
@@ -969,7 +1108,7 @@ export default function App() {
           shelves={shelves}
           index={shelfIndex}
           plays={plays}
-          cores={prefs.cores}
+          emu={prefs}
           onPick={(i) => (i === shelfIndex ? setNav({ screen: "games", system: shelves[i].id, game: 0 }) : setNav({ ...nav, system: shelves[i].id, game: 0 }))}
           onMove={moveShelf}
         />
@@ -984,7 +1123,7 @@ export default function App() {
           hidden={hidden}
           filter={filters[shelf.id]}
           prefs={prefs}
-          paused={!!viewer || !active}
+          paused={!!viewer || !active || !!emuPick}
           onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))}
           onPlay={() => game && play(game)}
           onDetails={() => setDetails(true)}
@@ -1001,11 +1140,11 @@ export default function App() {
             title={titleOf(game)}
             def={systemById(game.system)!}
             play={plays[game.path]}
-            cores={prefs.cores}
+            emu={prefs}
             fav={favs.has(game.path)}
-            paused={!!viewer}
+            paused={!!viewer || !!emuPick}
             onPlay={() => play(game)}
-            onCore={() => cycleCore(game.system)}
+            onCore={() => setEmuPick({ game, mode: "change" })}
             onExtras={openExtras}
             onScrape={(src, q, pick) => scrapeOne(game, src, q, pick)}
               onFind={(src, q) => findOne(game, src, q)}
@@ -1021,6 +1160,7 @@ export default function App() {
       {viewer && game && game.media.extras.length > 0 && (
         <Extras title={titleOf(game)} extras={game.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
       )}
+      {emuPickerEl}
       {startMenu && (
         <StartMenu
           sound={sound}
@@ -1187,7 +1327,7 @@ function Systems({
   shelves,
   index,
   plays,
-  cores,
+  emu,
   onPick,
   onMove,
   menuOpen,
@@ -1196,7 +1336,7 @@ function Systems({
   shelves: Shelf[];
   index: number;
   plays: Record<string, store.PlayRecord>;
-  cores: Record<string, string>;
+  emu: EmuPrefs;
   onPick: (i: number) => void;
   onMove: (d: number) => void;
   menuOpen: boolean;
@@ -1293,7 +1433,7 @@ function Systems({
                     {c.def && (
                       <>
                         <span className="k">Emulador</span>
-                        <span className={`v${c.def.launcher.kind === "soon" ? " warn" : ""}`}>{launcherLabel(launcherFor(c.def, cores))}</span>
+                        <span className={`v${c.def.launcher.kind === "soon" ? " warn" : ""}`}>{launcherLabel(launcherFor(c.def, emu))}</span>
                       </>
                     )}
                   </span>
@@ -1464,7 +1604,7 @@ function Games({
             </span>
             <span>
               <span className="k">Emulador</span>
-              <span className={`v${soon ? " warn" : ""}`}>{def ? launcherLabel(launcherFor(def, prefs.cores)) : "?"}</span>
+              <span className={`v${soon ? " warn" : ""}`}>{def ? launcherLabel(launcherFor(def, prefs, g.path)) : "?"}</span>
             </span>
             <span>
               <span className="k">Tempo jogado</span>

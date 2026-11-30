@@ -1,0 +1,11 @@
+{
+  "id": "ppsspp",
+  "name": "PPSSPP",
+  "packages": ["org.ppsspp.ppssppgold", "org.ppsspp.ppsspp"],
+  "systems": ["psp"],
+  "recommended": ["psp"],
+  "launch": { "activity": ".PpssppActivity", "action": "android.intent.action.VIEW", "category": "android.intent.category.DEFAULT", "data": "{provider}" },
+  "install": "https://play.google.com/store/apps/details?id=org.ppsspp.ppsspp",
+  "note": "O emulador de PSP de referência",
+  "status": "a conferir"
+}

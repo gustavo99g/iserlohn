@@ -703,3 +703,106 @@ html, body, #root { height: 100%; }
 .review-body .cheevos-note { margin: 0; }
 .review-list { max-height: none; flex: 1; min-height: 0; padding: 4px; margin: 0 -4px; }
 .review-list .badge { margin-left: auto; flex-shrink: 0; }
+
+/* ---------- Emuladores por sistema (9) ---------- */
+.emus { background: #0f1620; }
+.emus-top { display: flex; align-items: center; gap: 16px; padding: 22px 40px 0 40px; }
+.emus-head { display: flex; flex-direction: column; gap: 2px; }
+.emus-head h1 { margin: 0; font: 700 29px var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
+.emus-head span { font-size: 14px; color: var(--muted); }
+.emus-issues { margin-left: auto; height: 36px; padding: 0 12px; background: #1e3247; color: var(--amber); font-size: 14px; font-weight: 600; display: flex; align-items: center; }
+.emus-issues.ok { background: #123029; color: #6ee7b7; }
+.emus-body { display: grid; grid-template-columns: 500px minmax(0, 1fr); gap: 28px; padding: 20px 40px 0 40px; flex: 1; min-height: 0; }
+.emus-left { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.emus-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; flex: 1; scrollbar-width: none; padding: 2px; margin: -2px; }
+.emus-list::-webkit-scrollbar { display: none; }
+.emus-row {
+  min-height: 54px; flex-shrink: 0; padding: 0 14px !important; display: flex; align-items: center; gap: 12px;
+  background: #141e2a !important; color: var(--text) !important; font-family: var(--body) !important; text-transform: none !important; letter-spacing: 0 !important;
+}
+.emus-row.on { background: #1b2a3a !important; box-shadow: inset 0 0 0 2px #c8e0f4; }
+.emus-row.on.dim { box-shadow: inset 0 0 0 2px #4a6378; }
+.emus-row .s { width: 92px; font-size: 16px; font-weight: 700; text-align: left; }
+.emus-row .c { flex: 1; min-width: 0; font-size: 15px; color: #c8e0f4; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.emus-perm { margin-top: 6px; background: #141e2a; padding: 10px 14px; display: flex; align-items: center; gap: 12px; }
+.emus-perm span { font-size: 14px; color: var(--amber); font-weight: 600; flex: 1; }
+.emus-perm button, .emus-miss button {
+  height: 36px !important; padding: 0 12px !important; background: #243647 !important; color: var(--text) !important;
+  font: 700 14px var(--title) !important; letter-spacing: 0.08em !important; text-transform: uppercase !important; flex-shrink: 0;
+}
+.emus-panel { background: #141e2a; padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; min-height: 0; align-self: start; max-height: 100%; overflow: hidden; }
+.emus-panel-head { display: flex; flex-direction: column; gap: 4px; }
+.emus-panel-head h2 { margin: 0; font: 700 29px var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
+.emus-opts { display: flex; flex-direction: column; gap: 6px; }
+.emu-opt {
+  min-height: 56px; padding: 8px 14px !important; display: flex; align-items: center; gap: 14px;
+  background: #1b2837 !important; color: var(--text) !important; font-family: var(--body) !important; text-transform: none !important; letter-spacing: 0 !important; text-align: left;
+}
+.emu-opt.big { min-height: 60px; padding: 8px 16px !important; }
+.emu-opt.picked { background: #1b2a3a !important; box-shadow: inset 0 0 0 2px #4a6378; }
+.emu-opt.on { box-shadow: inset 0 0 0 2px #c8e0f4; }
+.emu-opt .t { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.emu-opt .n { font-size: 16px; font-weight: 600; }
+.emu-opt.big .n { font-size: 17px; }
+.emu-opt .m { font-size: 13px; color: var(--muted); }
+.emu-radio { width: 22px; height: 22px; border-radius: 50%; box-sizing: border-box; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: 2px solid #4a6378; }
+.emu-radio > span { width: 10px; height: 10px; border-radius: 50%; }
+.emu-radio.on { border-color: #c8e0f4; }
+.emu-radio.on > span { background: #c8e0f4; }
+.emus-warn { margin: 0; font-size: 14px; color: var(--amber); padding: 4px 2px; }
+.emus-missing { display: flex; flex-direction: column; gap: 6px; }
+.emus-missing .k { font-size: 13px; color: var(--muted); }
+.emus-miss { display: flex; align-items: center; gap: 12px; padding: 8px 12px; box-shadow: inset 0 0 0 1px #243647; }
+.emus-miss.on { box-shadow: inset 0 0 0 2px #c8e0f4; }
+.emus-miss span { flex: 1; font-size: 15px; color: var(--muted); }
+.emus-facts { display: flex; gap: 24px; font-size: 14px; padding-top: 10px; border-top: 1px solid #243647; }
+.emus-facts > span { display: flex; flex-direction: column; gap: 2px; font-weight: 600; min-width: 0; }
+.emus-facts .k { color: var(--muted); font-weight: 400; }
+.emus-facts .warn { color: var(--amber); }
+.emus-facts .good { color: #6ee7b7; }
+
+/* ---------- Escolher emulador ao jogar (9b) ---------- */
+.emu-sheet-wrap { position: absolute; inset: 0; z-index: 26; background: rgba(8, 13, 20, 0.86); display: flex; align-items: flex-end; justify-content: center; }
+.emu-sheet { width: 820px; background: #141e2a; border-radius: 0 8px 0 0; padding: 26px 32px 22px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 -16px 60px rgba(0,0,0,0.5); color: var(--text); font-family: var(--body); }
+.emu-sheet-head { display: flex; gap: 18px; align-items: center; }
+.emu-sheet-head img, .emu-sheet-head .blank { width: 72px; height: 72px; object-fit: cover; display: block; flex-shrink: 0; background: #0f1620; }
+.emu-sheet-head h1 { margin: 0; font: 700 29px/1.05 var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
+.emu-sheet-head p { margin: 4px 0 0 0; font-size: 15px; color: var(--muted); }
+.emu-scopes { display: flex; gap: 10px; }
+.emu-scopes button {
+  height: 44px !important; padding: 0 16px !important; background: #1b2837 !important; color: var(--text) !important; box-shadow: inset 0 0 0 1px #243647;
+  font: 700 15px var(--title) !important; letter-spacing: 0.08em !important; text-transform: uppercase !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px;
+}
+.emu-scopes button.picked { background: #c8e0f4 !important; color: #0f1620 !important; box-shadow: none; }
+.emu-scopes button.on { box-shadow: 0 0 0 3px #141e2a, 0 0 0 5px #c8e0f4; }
+.emu-sheet-actions { display: flex; align-items: center; gap: 12px; }
+.emu-sheet-actions .btn-big.on { box-shadow: 0 0 0 3px #141e2a, 0 0 0 5px #c8e0f4; }
+.emu-sheet-note { margin-left: auto; font-size: 13px; color: var(--muted); }
+
+/* ---------- Emulador não encontrado (9c) ---------- */
+.emu-error { background: #0a1018; align-items: center; justify-content: center; }
+.emu-error-body { display: flex; align-items: flex-start; gap: 48px; }
+.emu-error-cover { width: 240px; height: auto; display: block; flex-shrink: 0; opacity: 0.75; }
+.emu-error-cover.blank { height: 300px; display: flex; align-items: flex-end; padding: 14px; box-sizing: border-box; border: 1px solid #243647; background: #141e2a; font: 700 22px var(--title); text-transform: uppercase; }
+.emu-error-col { width: 560px; display: flex; flex-direction: column; gap: 16px; }
+.emu-error-eyebrow { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); }
+.emu-error-col h1 { margin: 0; font: 700 38px/1.1 var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
+.emu-error-col > p { margin: 0; font-size: 16px; line-height: 1.5; color: #c8e0f4; }
+.emu-error-actions { display: flex; gap: 12px; margin-top: 4px; }
+.emu-error-actions .btn-big { font-size: 17px !important; }
+.emu-error-actions .btn-big.on { box-shadow: 0 0 0 3px #0a1018, 0 0 0 5px #c8e0f4; }
+.btn-big.ghost { background: transparent !important; color: var(--muted) !important; }
+.emu-error-others { background: #141e2a; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.emu-error-others .k { font-size: 13px; color: var(--muted); }
+.emu-error-other {
+  min-height: 52px; padding: 6px 14px !important; background: #1b2837 !important; display: flex; align-items: center; gap: 12px; color: var(--text) !important;
+  font-family: var(--body) !important; text-transform: none !important; letter-spacing: 0 !important; text-align: left;
+}
+.emu-error-other.on { box-shadow: inset 0 0 0 2px #c8e0f4; }
+.emu-error-other .t { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.emu-error-other .n { font-size: 16px; font-weight: 600; }
+.emu-error-other .m { font-size: 13px; color: var(--muted); }
+.emu-error-other .go { font-size: 14px; font-weight: 600; color: var(--amber); }
+.emu-error-note { margin: 0 !important; font-size: 13px !important; color: var(--muted) !important; }
+.setup-emus { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.setup-emus .setup-folder { padding: 10px 14px !important; }

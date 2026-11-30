@@ -1,0 +1,11 @@
+{
+  "id": "nethersx2",
+  "name": "NetherSX2",
+  "packages": ["xyz.aethersx2.tturnip", "xyz.aethersx2.android"],
+  "systems": ["ps2"],
+  "recommended": ["ps2"],
+  "launch": { "activity": "xyz.aethersx2.android.EmulationActivity", "extras": { "bootPath": "{saf}" } },
+  "install": "https://github.com/Trixarian/NetherSX2-patch/releases",
+  "note": "Precisa da pasta dos jogos liberada dentro dele (Game Directories)",
+  "status": "a conferir"
+}

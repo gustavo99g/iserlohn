@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import * as store from "./store";
-import { CORE_OPTIONS, SystemDef, launcherFor } from "./systems";
+import { EmuPrefs, SystemDef, launcherFor, optionsFor } from "./systems";
 import { SaveItem, coreName } from "./Play";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
@@ -31,7 +31,7 @@ export function Details({
   title,
   def,
   play,
-  cores,
+  emu,
   fav,
   paused,
   onPlay,
@@ -50,7 +50,8 @@ export function Details({
   title: string;
   def: SystemDef;
   play?: store.PlayRecord;
-  cores: Record<string, string>;
+  /** Escolhas de emulador (por sistema e por jogo). */
+  emu: EmuPrefs;
   fav: boolean;
   paused: boolean;
   onPlay: () => void;
@@ -99,13 +100,18 @@ export function Details({
       .catch((e) => setFound({ source, query, result: { candidates: [], errors: [] }, error: String(e) }));
   };
 
+  // No PS1 pelo DuckStation, os saves são os cartões de memória dele.
+  const cardsOf = (() => {
+    const x = launcherFor(def, emu, game.path);
+    return x.kind === "app" && x.app.id === "duckstation";
+  })();
   useEffect(() => {
     setFiles(null);
     api
-      .gameSaves(game.path, def.id, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)])
+      .gameSaves(game.path, cardsOf ? "psx" : undefined, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)])
       .then(setFiles)
       .catch(() => setFiles({ saves: [], states: [] }));
-  }, [game.path, game.stem, game.discs, def.id, title]);
+  }, [game.path, game.stem, game.discs, cardsOf, title]);
 
   useEffect(() => {
     if (!raOn) return;
@@ -125,9 +131,9 @@ export function Details({
     };
   }, [game.path, game.stem, def.id, raOn, ra.key, ra.user]);
 
-  const l = launcherFor(def, cores);
+  const l = launcherFor(def, emu, game.path);
   const soon = l.kind === "soon";
-  const canSwap = (CORE_OPTIONS[def.id]?.length ?? 0) > 1;
+  const canSwap = optionsFor(def).length > 1;
   const extras = game.media.extras.length;
   const actions: { label: string; act: () => void; hint: string; count?: string | number }[] = [{ label: soon ? "Em breve" : "Jogar", act: onPlay, hint: "Jogar" }];
   if (canSwap) actions.push({ label: "Trocar emulador", act: onCore, hint: "Trocar" });
@@ -162,11 +168,11 @@ export function Details({
   const meta = game.meta ?? undefined;
   const bg = game.media.fanart ?? game.media.screenshot ?? game.media.titlescreen;
   const shot = game.media.screenshot ?? game.media.titlescreen;
-  const emulator = l.kind === "retroarch" ? `no RetroArch com o núcleo ${coreName(l.core)}` : l.kind === "duckstation" ? "no DuckStation" : `pelo ${l.emulator} (a partir da 0.4)`;
+  const emulator = l.kind === "retroarch" ? `no RetroArch com o núcleo ${coreName(l.core)}` : l.kind === "app" ? `no ${l.app.name}` : `pelo ${l.emulator} (ainda não abre pelo Iserlohn)`;
   const romShown = game.path.replace(/^\/storage\/[^/]+\//, "/");
 
   const list = files ? (tab === "saves" ? files.saves : files.states) : null;
-  const duck = l.kind === "duckstation";
+  const duck = l.kind === "app" && l.app.id === "duckstation";
   const cardName = (p: string) => {
     const m = (p.split("/").pop() ?? p).match(/^(.*)_(\d+)\.mcd$/i);
     return !m ? p.split("/").pop() ?? p : m[1].toLowerCase() === "shared_card" ? `Cartão compartilhado ${m[2]}` : `Cartão de memória ${m[2]}`;
@@ -301,7 +307,7 @@ export function Details({
           <Cheevos
             title={title}
             def={def}
-            emulator={l.kind === "retroarch" ? "RetroArch" : l.kind === "duckstation" ? "DuckStation" : l.emulator}
+            emulator={l.kind === "soon" ? l.emulator : l.app.name}
             data={cheevos}
             error={cheevoErr}
             sound={sound}
@@ -506,7 +512,9 @@ export function ScrapeResults({
   const [focus, setFocus] = useState(0);
   const list = result?.candidates ?? [];
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  useEffect(() => rowRefs.current[focus]?.scrollIntoView({ block: "nearest" }), [focus]);
+  useEffect(() => {
+    rowRefs.current[focus]?.scrollIntoView({ block: "nearest" });
+  }, [focus]);
 
   useInput((a: Action) => {
     if (a === "up" || a === "down") {

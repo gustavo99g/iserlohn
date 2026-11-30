@@ -1,0 +1,11 @@
+{
+  "id": "retroarch",
+  "name": "RetroArch",
+  "packages": ["com.retroarch.aarch64", "com.retroarch"],
+  "systems": ["gb", "snes", "segacd", "saturn", "psx", "wonderswancolor", "dreamcast", "gba", "psp", "gc", "wii"],
+  "recommended": ["gb", "snes", "segacd", "saturn", "wonderswancolor", "dreamcast", "gba"],
+  "launch": { "kind": "retroarch", "activity": "com.retroarch.browser.retroactivity.RetroActivityFuture" },
+  "install": "https://play.google.com/store/apps/details?id=com.retroarch.aarch64",
+  "note": "Abre com o núcleo escolhido para o sistema. O núcleo precisa estar baixado no RetroArch (Online Updater).",
+  "status": "validado"
+}

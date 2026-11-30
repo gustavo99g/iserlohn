@@ -145,6 +145,8 @@ export const raProgress = (key: string, user: string, system: string, romPath: s
 /** "2026-10-14 21:10:00" (UTC, como o RetroAchievements manda) -> ms. */
 export const raDate = (s: string) => Date.parse(s.replace(" ", "T") + "Z");
 
+/** Arquivos (nome e tamanho) nas pastas de BIOS e uma subpasta abaixo. */
+export const findBios = (dirs: string[]) => invoke<{ name: string; size: number }[]>("find_bios", { dirs });
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
 export const scanRoms = (root: string) => invoke<SystemFolder[]>("scan_roms", { root });
 
@@ -156,8 +158,11 @@ export const launchIntent = (req: {
   action?: string;
   data?: string;
   extras?: Record<string, string>;
+  category?: string;
   romPath?: string;
 }) => invoke<{ startedAt: number }>("plugin:iserlohn|launch_intent", { payload: req });
+/** Abre um endereço no navegador ou na loja (página para instalar um emulador). */
+export const openUrl = (url: string) => launchIntent({ packageName: "", data: url });
 
 export const listEmulators = () =>
   invoke<{ emulators: Emulator[] }>("plugin:iserlohn|list_emulators").then((r) => r.emulators);

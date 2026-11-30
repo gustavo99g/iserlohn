@@ -62,7 +62,11 @@ pub struct IntentRequest {
     pub activity: Option<String>,
     #[serde(default)]
     pub action: Option<String>,
-    /// URI em `setData`, por exemplo `content://...` da ROM.
+    /// Categoria do intent (por exemplo `android.intent.category.LAUNCHER`).
+    #[serde(default)]
+    pub category: Option<String>,
+    /// URI em `setData`, por exemplo `content://...` da ROM. Aceita os modelos `{path}`, `{file}`,
+    /// `{saf}` e `{provider}` (veja `launchIntent` no Kotlin), como os extras.
     #[serde(default)]
     pub data: Option<String>,
     #[serde(default)]

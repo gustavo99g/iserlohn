@@ -2,7 +2,7 @@
 // Controle: na coluna, ▲▼ escolhe a seção e ▶ ou A entra; nos cartões, ▲▼ escolhe, A altera,
 // ◀▶ troca o valor das opções de lista, B volta para a coluna (e da coluna, fecha).
 import { useEffect, useRef, useState } from "react";
-import { CORE_OPTIONS, SYSTEMS } from "./systems";
+import { SYSTEMS, launcherFor, launcherLabel } from "./systems";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
@@ -37,6 +37,7 @@ export function Settings({
   onClearScraped,
   review,
   onReview,
+  onEmulators,
   onClose,
   sound,
 }: {
@@ -59,6 +60,8 @@ export function Settings({
   /** Quantos jogos estão na lista para revisar. */
   review: number;
   onReview: () => void;
+  /** Abre a tela 9 (Emuladores por sistema). */
+  onEmulators: () => void;
   onClose: () => void;
   sound: (s: Sound) => void;
 }) {
@@ -146,23 +149,21 @@ export function Settings({
     {
       id: "emulators",
       label: "Emuladores",
-      rows: SYSTEMS.filter((s) => s.launcher.kind === "retroarch" && (CORE_OPTIONS[s.id]?.length ?? 0) > 1).map((s): Row => {
-        const options = CORE_OPTIONS[s.id];
-        const cur = prefs.cores[s.id] ?? options[0];
-        return {
-          kind: "choice",
-          label: s.name,
-          desc: cur === options[0] ? "RetroArch · core padrão" : "RetroArch · o core precisa estar instalado",
-          value: cur,
-          change: (d) => {
-            const next = cycle(options, cur, d);
-            const cores = { ...prefs.cores };
-            if (next === options[0]) delete cores[s.id];
-            else cores[s.id] = next;
-            set({ cores });
-          },
-        };
-      }),
+      rows: [
+        {
+          kind: "action",
+          label: "Emuladores por sistema",
+          desc: "Qual emulador abre cada sistema, o que falta instalar e a BIOS",
+          button: "Abrir",
+          act: onEmulators,
+        },
+        ...SYSTEMS.filter((s) => s.launcher.kind !== "soon").map((s): Row => ({ kind: "info", label: s.name, desc: launcherLabel(launcherFor(s, prefs)) })),
+        {
+          kind: "info",
+          label: "Exceções por jogo",
+          desc: Object.keys(prefs.gameEmulators).length ? `${Object.keys(prefs.gameEmulators).length} jogos abrem num emulador próprio (Trocar emulador, nos detalhes)` : "Nenhuma · use Trocar emulador nos detalhes do jogo",
+        },
+      ],
     },
     {
       id: "screen",

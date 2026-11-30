@@ -16,13 +16,27 @@
         <package android:name="org.ppsspp.ppssppgold" />
         <package android:name="com.github.stenzek.duckstation" />
         <package android:name="xyz.aethersx2.android" />
+        <package android:name="xyz.aethersx2.tturnip" />
         <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="io.github.lime3ds.android" />
     </queries>
 
     <!-- Deixa o Iserlohn ser escolhido como tela inicial (Configurações > Apps padrão > App de início).
          O nome é o da activity que o Tauri gera para o app (identifier app.iserlohn.client);
          o Android junta este intent-filter ao da activity do app na hora do build. -->
     <application>
+        <!-- Entrega a ROM aos emuladores que pedem um content:// (PPSSPP, Azahar), como o %ROMPROVIDER%
+             do ES-DE. O emulador ganha permissão de leitura só para o arquivo do jogo aberto. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.iserlohn.roms"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/iserlohn_roms" />
+        </provider>
         <activity android:name="app.iserlohn.client.MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

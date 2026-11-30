@@ -6,33 +6,12 @@ import * as api from "./api";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
+import { coreName } from "./systems";
 
 type StepState = "done" | "doing" | "error" | "todo";
 type Step = { state: StepState; text: string };
 
-/** Nome de cada core como o RetroArch mostra. */
-const CORE_NAMES: Record<string, string> = {
-  snes9x: "Snes9x",
-  snes9x2010: "Snes9x 2010",
-  bsnes: "bsnes",
-  bsnes_mercury_balanced: "bsnes-mercury Balanced",
-  gambatte: "Gambatte",
-  sameboy: "SameBoy",
-  gearboy: "Gearboy",
-  mgba: "mGBA",
-  gpsp: "gpSP",
-  vba_next: "VBA Next",
-  vbam: "VBA-M",
-  genesis_plus_gx: "Genesis Plus GX",
-  picodrive: "PicoDrive",
-  mednafen_saturn: "Beetle Saturn",
-  yabasanshiro: "YabaSanshiro",
-  kronos: "Kronos",
-  yabause: "Yabause",
-  mednafen_wswan: "Beetle WonderSwan",
-  flycast: "Flycast",
-};
-export const coreName = (core: string) => CORE_NAMES[core] ?? core;
+export { coreName };
 
 export type Opening = { emulator: string; packageName: string; core?: string };
 
@@ -105,7 +84,7 @@ export function Launching({
       setProgress(34);
       set(1, { state: "doing", text: steps[1].text });
 
-      const installed = await api.listEmulators().catch(() => null);
+      const installed = await api.listInstalledApps().catch(() => null);
       if (cancelled.current) return;
       // Sem a lista (erro do Android), segue e deixa o próprio intent dizer se falhou.
       if (installed && !installed.some((e) => e.packageName === opening.packageName)) {

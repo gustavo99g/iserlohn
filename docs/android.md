@@ -87,19 +87,25 @@ Nem todo jogo tem mídia: sem capa, o app mostra um cartão com o nome.
 |---|---|---|---|---|
 | RetroArch (AArch64) | `com.retroarch.aarch64` | `com.retroarch.browser.retroactivity.RetroActivityFuture` | Extras `ROM`, `LIBRETRO`, `CONFIGFILE` | Validado na 0.1 |
 | DuckStation | `com.github.stenzek.duckstation` | `.EmulationActivity` | Extra `bootPath` com o caminho do arquivo | Validado na 0.2 |
-| PPSSPP | `org.ppsspp.ppsspp` | `.PpssppActivity` | `data` com a ROM | A conferir (0.4) |
-| NetherSX2 (Turnip) | `xyz.aethersx2.tturnip` | `xyz.aethersx2.android.EmulationActivity` | Extra `bootPath` | A conferir (0.4) |
+| PPSSPP | `org.ppsspp.ppsspp` | `.PpssppActivity` | `data` com `{provider}` (VIEW) | A conferir (0.4) |
+| NetherSX2 (Turnip) | `xyz.aethersx2.tturnip` | `xyz.aethersx2.android.EmulationActivity` | Extra `bootPath` com `{saf}` | A conferir (0.4) |
 | ARMSX2 | `com.armsx2` | ? | ? | A conferir (0.4) |
-| Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.MainActivity` | Extra `AutoStartFile` | A conferir (0.4) |
+| Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.MainActivity` | Extra `AutoStartFile` com `{saf}` | A conferir (0.4) |
 | Eden (Switch) | `dev.eden.eden_emulator` | ? | ? | A conferir |
-| Azahar (3DS) | `org.azahar_emu.azahar` | ? | ? | A conferir |
+| Azahar (3DS) | `org.azahar_emu.azahar` | `org.citra.citra_emu.activities.EmulationActivity` | `data` com `{provider}` (VIEW) | A conferir (0.4) |
 | Vita3K | `org.vita3k.emulator` | ? | ? | A conferir |
 | Cemu (Wii U) | `info.cemu.cemu` | ? | ? | A conferir |
 | Lemon | `dev.lemon.lemon_emulator` | ? | ? | A conferir |
 | GameNative (Steam) | `app.gamenative` | — | Intent `app.gamenative.LAUNCH_GAME` com `app_id` | Depois |
 | DroidDeck | `com.droiddeck.launcher` | — | — | Depois |
 
-As linhas "a conferir" são uma primeira anotação: precisam ser conferidas no `es_find_rules.xml` do ES-DE e testadas no Odin.
+As linhas "a conferir" vieram do ES-DE e estão nos manifestos (`manifests/emulators`, ver o README de lá). Precisam ser testadas no Odin.
+
+Como a ROM chega no emulador:
+
+- `{saf}` (NetherSX2, Dolphin): um `content://` do armazenamento do Android. O emulador só abre se tiver acesso à pasta dos jogos, liberada dentro dele (no NetherSX2, Game Directories; no Dolphin, a pasta de jogos).
+- `{provider}` (PPSSPP, Azahar): um `content://` do próprio Iserlohn (`FileProvider`, `res/xml/iserlohn_roms.xml`), com permissão de leitura dada na intent.
+- Pacote em branco com `data`: o Android abre o link (usado em "Instalar", para a loja ou a página de releases).
 
 ## Volta do jogo
 

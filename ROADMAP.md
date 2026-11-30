@@ -56,14 +56,16 @@ A primeira parte fecha as pontas que a 0.3 deixou. A segunda tira o "Em breve" d
 
 Para confirmar no Odin: as conquistas (chave e usuário do RA no build), a descrição pelo IGDB e onde o DuckStation guarda os cartões (a pasta padrão fica em `Android/data`, que o Android pode esconder dos outros apps; ver [docs/android.md](docs/android.md#saves-do-duckstation)).
 
-### Parte 2: emuladores standalone
+### Parte 2: emuladores standalone (em teste)
 
-1. [ ] Teste de risco no Odin: abrir um jogo pelo PPSSPP, NetherSX2, Dolphin e Azahar por intent (os pacotes e activities do ES-DE em `es_find_rules.xml`)
-2. [ ] Manifestos em `manifests/emulators`: pacote, activity, como passa a ROM e as extensões de cada um
-3. [ ] Tela "9. Emuladores por sistema", com exceção por jogo, e "9b. Escolher emulador ao jogar"
-4. [ ] "9c. Emulador não encontrado": o erro quando o emulador não está instalado, com o que fazer
-5. [ ] Saúde do aparelho: BIOS faltando (PS1, PS2, Saturn, Sega CD, Dreamcast), emulador não instalado e pasta sem permissão
-6. [ ] Saves e conquistas dos standalone onde der: PPSSPP (`PSP/SAVEDATA`), Dolphin (cartões de GameCube) e os states do DuckStation pelo código do disco
+1. [ ] Teste de risco no Odin: abrir um jogo pelo PPSSPP, NetherSX2, Dolphin e Azahar (as intents vieram do ES-DE e estão marcadas "a conferir" nos manifestos)
+2. [x] Manifestos em `manifests/emulators`: pacote, activity, como passa a ROM (`{path}`, `{file}`, `{saf}`, `{provider}`) e os sistemas de cada um
+3. [x] Tela "9. Emuladores por sistema" (Configurações, Emuladores por sistema), com exceção por jogo, e "9b. Escolher emulador ao jogar"
+4. [x] "9c. Emulador não encontrado": instalar, escolher outro ou voltar
+5. [x] Saúde do aparelho na tela 9: BIOS faltando (PS1, PS2, Saturn, Sega CD, Dreamcast), emulador não instalado e acesso aos arquivos
+6. [ ] Saves e conquistas dos standalone onde der: PPSSPP (`PSP/SAVEDATA`), Dolphin (cartões de GameCube) e os states do DuckStation pelo código do disco. Fica para depois do teste do item 1
+
+Novos sistemas: PSP, GameCube e Wii saem do "Em breve" (PPSSPP e Dolphin, com os núcleos do RetroArch como opção), PS2 abre pelo NetherSX2 e entra o 3DS (Azahar).
 
 Fora da 0.4: servidor e sync (0.5), Switch pelo Eden, PS3, Xbox 360 e PC.
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pastas que o FileProvider pode entregar aos emuladores: memória interna e cartões SD. -->
+<paths>
+    <root-path name="storage" path="/storage" />
+</paths>

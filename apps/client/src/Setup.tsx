@@ -3,7 +3,7 @@
 // Controle: ▲▼ troca de linha, ◀▶ anda na linha, A confirma, B volta um passo.
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
-import { SYSTEMS, systemById } from "./systems";
+import { MANIFESTS, systemById } from "./systems";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
 
@@ -44,11 +44,15 @@ async function findCandidates(): Promise<{ list: Candidate[]; vols: api.Volume[]
   return { list, vols };
 }
 
-type Emu = { name: string; pkg?: string; systems: string; soon?: string };
+type Emu = { name: string; pkgs: string[]; systems: string; soon?: string };
+const shortOf = (ids: string[]) => ids.map((id) => systemById(id)?.short).filter(Boolean).join(", ");
+// Os manifestos (manifests/emulators), na ordem: RetroArch, DuckStation e os outros apps.
 const EMULATORS: Emu[] = [
-  { name: "RetroArch", pkg: "com.retroarch.aarch64", systems: SYSTEMS.filter((s) => s.launcher.kind === "retroarch").map((s) => s.short).join(", ") },
-  { name: "DuckStation", pkg: "com.github.stenzek.duckstation", systems: "PS1" },
-  { name: "NetherSX2, Dolphin, PPSSPP e Eden", systems: "PS2, GameCube, Wii, PSP e Switch", soon: "Abrem pelo Iserlohn a partir da 0.4" },
+  ...MANIFESTS.filter((m) => m.id === "retroarch" || m.id === "duckstation")
+    .sort((a) => (a.id === "retroarch" ? -1 : 1))
+    .map((m) => ({ name: m.name, pkgs: m.packages, systems: shortOf(m.recommended ?? m.systems) })),
+  ...MANIFESTS.filter((m) => m.id !== "retroarch" && m.id !== "duckstation").map((m) => ({ name: m.name, pkgs: m.packages, systems: shortOf(m.systems) })),
+  { name: "Eden", pkgs: [], systems: "Switch", soon: "Ainda não abre pelo Iserlohn" },
 ];
 
 export function Setup({
@@ -84,7 +88,7 @@ export function Setup({
       setOn((cur) => (cur.size || !list.length ? cur : new Set([[...list].sort((a, b) => b.count - a.count)[0].path])));
     });
     api
-      .listEmulators()
+      .listInstalledApps()
       .then((l) => setInstalled(new Set(l.map((e) => e.packageName))))
       .catch(() => setInstalled(new Set()));
   }, []);
@@ -244,19 +248,21 @@ export function Setup({
         {step === 2 && (
           <div className="setup-block">
             <h1>Emuladores</h1>
-            <p>Cada sistema abre num emulador. Estes são os que o Iserlohn usa hoje; o core do RetroArch de cada sistema se troca nas Configurações.</p>
+            <p>Cada sistema abre num emulador. Estes são os que o Iserlohn usa; a escolha de cada sistema fica em Configurações, Emuladores.</p>
+            <div className="setup-emus">
             {EMULATORS.map((e) => {
-              const ok = e.pkg ? installed?.has(e.pkg) : false;
+              const ok = e.pkgs.some((p) => installed?.has(p));
               return (
                 <div key={e.name} className="setup-folder static">
                   <span className="setup-folder-text">
                     <span className="setup-folder-path">{e.name}</span>
                     <span className="setup-folder-meta">{e.soon ?? e.systems}</span>
                   </span>
-                  <span className={`badge${ok ? " ok" : ""}`}>{e.soon ? "Na 0.4" : installed === null ? "Procurando…" : ok ? "Instalado" : "Não encontrado"}</span>
+                  <span className={`badge${ok ? " ok" : ""}`}>{e.soon ? "Em breve" : installed === null ? "Procurando…" : ok ? "Instalado" : "Não encontrado"}</span>
                 </div>
               );
             })}
+            </div>
           </div>
         )}
 

@@ -111,8 +111,12 @@ export type Prefs = {
   haptics: boolean;
   videoSound: boolean;
   sort: Sort;
-  /** Core do RetroArch escolhido por sistema, quando difere do padrão. */
+  /** Core do RetroArch escolhido por sistema, quando difere do padrão (até a 0.3; a 0.4 usa `emulators`). */
   cores: Record<string, string>;
+  /** Emulador escolhido por sistema (`ra:<núcleo>` ou `app:<manifesto>`), na tela Emuladores. */
+  emulators: Record<string, string>;
+  /** Exceções por jogo (caminho da ROM -> emulador). */
+  gameEmulators: Record<string, string>;
   /** Minutos parado até a proteção de tela (0 desliga). */
   screensaver: number;
   showHidden: boolean;
@@ -121,7 +125,7 @@ export type Prefs = {
   /** Nome deste aparelho, escolhido no primeiro uso. */
   deviceName: string;
 };
-const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "" };
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, emulators: {}, gameEmulators: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "" };
 export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
 export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 

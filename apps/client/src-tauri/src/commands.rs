@@ -380,6 +380,42 @@ pub async fn ra_progress(
     .await
 }
 
+/// Um arquivo achado nas pastas de BIOS.
+#[derive(Serialize)]
+pub struct BiosFile {
+    name: String,
+    size: u64,
+}
+
+/// Arquivos nas pastas de BIOS (e uma subpasta abaixo, como `system/dc`), para a tela Emuladores
+/// dizer se a BIOS de cada sistema está lá.
+#[tauri::command]
+pub async fn find_bios(dirs: Vec<String>) -> Vec<BiosFile> {
+    fn walk(dir: &Path, depth: u32, out: &mut Vec<BiosFile>) {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in rd.flatten() {
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.is_dir() {
+                if depth > 0 {
+                    walk(&e.path(), depth - 1, out);
+                }
+            } else {
+                out.push(BiosFile {
+                    name: e.file_name().to_string_lossy().into_owned(),
+                    size: meta.len(),
+                });
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for d in dirs {
+        walk(Path::new(&d), 1, &mut out);
+    }
+    out
+}
+
 fn cache_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
     use tauri::Manager;
     app.path().app_cache_dir().map_err(|e| e.to_string())

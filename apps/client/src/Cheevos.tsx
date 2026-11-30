@@ -43,7 +43,9 @@ export function Cheevos({
   const got = all.filter((c) => c.earnedAt);
   const shown = filter === "all" ? all : filter === "got" ? got : all.filter((c) => !c.earnedAt);
 
-  useEffect(() => rows.current[focus]?.scrollIntoView({ block: "nearest" }), [focus, filter]);
+  useEffect(() => {
+    rows.current[focus]?.scrollIntoView({ block: "nearest" });
+  }, [focus, filter]);
 
   useInput((a: Action) => {
     if (a === "l1" || a === "r1") {

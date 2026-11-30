@@ -11,6 +11,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
+import android.provider.DocumentsContract
+import androidx.core.content.FileProvider
+import java.io.File
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -41,6 +44,7 @@ class IntentArgs {
     /** Classe da activity; começando com "." vira "<pacote>.<classe>". Vazio: a activity principal. */
     var activity: String? = null
     var action: String? = null
+    var category: String? = null
     /** URI passada em setData (por exemplo um content:// da ROM). */
     var data: String? = null
     /** Extras de texto, como "bootPath" do DuckStation. */
@@ -60,8 +64,10 @@ private val KNOWN_EMULATORS = linkedMapOf(
     "org.ppsspp.ppsspp" to "PPSSPP",
     "org.ppsspp.ppssppgold" to "PPSSPP Gold",
     "com.github.stenzek.duckstation" to "DuckStation",
+    "xyz.aethersx2.tturnip" to "NetherSX2",
     "xyz.aethersx2.android" to "NetherSX2",
     "org.dolphinemu.dolphinemu" to "Dolphin",
+    "org.azahar_emu.azahar" to "Azahar",
 )
 
 private const val PREFS = "iserlohn"
@@ -155,10 +161,51 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(ret)
     }
 
+    /**
+     * Troca os modelos pela ROM, como o ES-DE faz no es_systems.xml:
+     * `{path}` caminho, `{file}` file://, `{saf}` URI do Storage Access Framework (%ROMSAF%, para
+     * emuladores que já têm acesso à pasta dos jogos) e `{provider}` URI do FileProvider do Iserlohn
+     * (%ROMPROVIDER%, com permissão de leitura dada ao emulador).
+     */
+    private fun expand(value: String, rom: String): String {
+        if (!value.contains('{') || rom.isBlank()) return value
+        var out = value.replace("{path}", rom).replace("{file}", Uri.fromFile(File(rom)).toString())
+        if (out.contains("{saf}")) out = out.replace("{saf}", safUri(rom))
+        if (out.contains("{provider}")) {
+            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.iserlohn.roms", File(rom))
+            out = out.replace("{provider}", uri.toString())
+        }
+        return out
+    }
+
+    /** `/storage/emulated/0/x/y` -> `primary:x/y`; `/storage/ABCD-1234/x` -> `ABCD-1234:x`. */
+    private fun safUri(rom: String): String {
+        val m = Regex("^/storage/([^/]+)/(.*)$").find(rom)
+        val docId = when {
+            rom.startsWith("/storage/emulated/0/") -> "primary:" + rom.removePrefix("/storage/emulated/0/")
+            m != null -> m.groupValues[1] + ":" + m.groupValues[2]
+            else -> return Uri.fromFile(File(rom)).toString()
+        }
+        return DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId).toString()
+    }
+
     @Command
     fun launchIntent(invoke: Invoke) {
         val args = invoke.parseArgs(IntentArgs::class.java)
         val pkg = args.packageName
+        // Sem pacote: só abre o endereço (página do emulador, loja de apps).
+        if (pkg.isBlank()) {
+            val url = args.data ?: return invoke.reject("nada para abrir")
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: ActivityNotFoundException) {
+                return invoke.reject("Nenhum app abre $url")
+            }
+            val ret = JSObject()
+            ret.put("startedAt", System.currentTimeMillis())
+            invoke.resolve(ret)
+            return
+        }
         val intent: Intent = if (args.activity.isNullOrBlank()) {
             activity.packageManager.getLaunchIntentForPackage(pkg)
                 ?: return invoke.reject("$pkg não está instalado")
@@ -167,11 +214,18 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
             Intent(args.action ?: Intent.ACTION_MAIN).setComponent(ComponentName(pkg, cls))
         }
         if (!args.action.isNullOrBlank()) intent.action = args.action
-        args.data?.takeIf { it.isNotBlank() }?.let {
-            intent.data = Uri.parse(it)
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (!args.category.isNullOrBlank()) intent.addCategory(args.category)
+        val rom = args.romPath
+        try {
+            args.data?.takeIf { it.isNotBlank() }?.let {
+                intent.data = Uri.parse(expand(it, rom))
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            args.extras?.forEach { (k, v) -> intent.putExtra(k, expand(v, rom)) }
+        } catch (e: IllegalArgumentException) {
+            // FileProvider recusa caminhos fora das pastas configuradas.
+            return invoke.reject("Não deu para passar a ROM ao emulador: ${e.message}")
         }
-        args.extras?.forEach { (k, v) -> intent.putExtra(k, v) }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
         try {

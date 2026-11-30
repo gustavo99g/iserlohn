@@ -45,7 +45,9 @@ export function Review<G extends api.Game & { system: string }>({
   const list = items.filter((x) => !done.has(x.g.path));
   const cur = list[Math.min(focus, list.length - 1)];
 
-  useEffect(() => rows.current[focus]?.scrollIntoView({ block: "nearest" }), [focus]);
+  useEffect(() => {
+    rows.current[focus]?.scrollIntoView({ block: "nearest" });
+  }, [focus]);
 
   const finish = (g: G) => setDone((d) => new Set(d).add(g.path));
   const scrape = (g: G, source: api.ScrapeSource, query: string, pick?: api.Candidate) =>
