@@ -814,6 +814,7 @@ export default function App() {
               onScrape={(src, q, pick) => scrapeOne(collGame, src, q, pick)}
               onFind={(src, q) => findOne(collGame, src, q)}
               scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+              ra={{ key: keys.ra, user: keys.raUser }}
               scraping={scrapingOne === collGame.path}
               onFav={() => toggleFav(collGame)}
               onBack={() => setCollGame(null)}
@@ -947,6 +948,7 @@ export default function App() {
             onScrape={(src, q, pick) => scrapeOne(game, src, q, pick)}
               onFind={(src, q) => findOne(game, src, q)}
               scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+              ra={{ key: keys.ra, user: keys.raUser }}
             scraping={scrapingOne === game.path}
             onFav={() => toggleFav(game)}
             onBack={() => setDetails(false)}

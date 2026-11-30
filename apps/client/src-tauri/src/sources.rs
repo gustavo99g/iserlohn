@@ -3,7 +3,7 @@
 
 use crate::scraper::Candidate;
 use md5::{Digest, Md5};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -172,23 +172,204 @@ pub async fn retroachievements(
     if let Some(id) = pick {
         return ra_medias(client, key, id).await;
     }
-    let Some(console) = ra_console(system) else {
-        return Ok(Vec::new());
-    };
-    let games = ra_games(client, key, console, cache).await?;
-    let found = ra_hash(system, rom)
-        .and_then(|h| {
-            games
-                .iter()
-                .find(|g| g.hashes.iter().any(|x| x.eq_ignore_ascii_case(&h)))
-        })
-        .or_else(|| {
-            let n = norm(name);
-            games.iter().find(|g| norm(&g.title) == n)
-        });
-    match found {
+    match ra_find(client, key, system, rom, name, cache).await? {
         Some(g) => ra_medias(client, key, &g.id.to_string()).await,
         None => Ok(Vec::new()),
+    }
+}
+
+/// O jogo da ROM no RetroAchievements: pelo hash (cartuchos) ou pelo nome exato.
+pub async fn ra_find(
+    client: &reqwest::Client,
+    key: &str,
+    system: &str,
+    rom: &Path,
+    name: &str,
+    cache: &Path,
+) -> Result<Option<RaGame>, String> {
+    let Some(console) = ra_console(system) else {
+        return Ok(None);
+    };
+    let games = ra_games(client, key, console, cache).await?;
+    Ok(ra_match(&games, ra_hash(system, rom).as_deref(), name).cloned())
+}
+
+fn ra_match<'a>(games: &'a [RaGame], hash: Option<&str>, name: &str) -> Option<&'a RaGame> {
+    hash.and_then(|h| {
+        games
+            .iter()
+            .find(|g| g.hashes.iter().any(|x| x.eq_ignore_ascii_case(h)))
+    })
+    .or_else(|| {
+        let n = norm(name);
+        games.iter().find(|g| norm(&g.title) == n)
+    })
+}
+
+/// Uma conquista do jogo, com a data em que a pessoa ganhou (se ganhou).
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Cheevo {
+    pub id: u64,
+    pub title: String,
+    pub description: String,
+    pub points: u32,
+    /// URL do emblema (a versão cinza quando ainda está bloqueada).
+    pub badge: String,
+    /// "2026-10-14 21:10:00" (UTC), como o RetroAchievements manda.
+    pub earned_at: Option<String>,
+    pub hardcore: bool,
+    pub order: i64,
+}
+
+/// Conquistas e progresso da pessoa num jogo.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Cheevos {
+    pub game_id: u64,
+    pub title: String,
+    /// Usuário do progresso; vazio quando não há usuário nas Configurações.
+    pub user: String,
+    pub total: u32,
+    pub earned: u32,
+    pub earned_hardcore: u32,
+    pub points: u32,
+    pub points_earned: u32,
+    pub list: Vec<Cheevo>,
+    /// Veio da última leitura guardada (sem rede ou o RetroAchievements fora do ar).
+    #[serde(default)]
+    pub offline: bool,
+}
+
+/// Lê a resposta do `API_GetGameInfoAndUserProgress` (ou do `API_GetGameExtended`, sem usuário).
+pub fn ra_cheevos(json: &serde_json::Value, user: &str) -> Cheevos {
+    let mut list: Vec<Cheevo> = match &json["Achievements"] {
+        serde_json::Value::Object(m) => m.values().filter_map(cheevo).collect(),
+        serde_json::Value::Array(a) => a.iter().filter_map(cheevo).collect(),
+        _ => Vec::new(),
+    };
+    list.sort_by_key(|c| (c.order, c.id));
+    let got = |c: &&Cheevo| c.earned_at.is_some();
+    Cheevos {
+        game_id: json["ID"].as_u64().unwrap_or(0),
+        title: json["Title"].as_str().unwrap_or("").to_string(),
+        user: user.to_string(),
+        total: list.len() as u32,
+        earned: list.iter().filter(got).count() as u32,
+        earned_hardcore: list.iter().filter(|c| c.hardcore).count() as u32,
+        points: list.iter().map(|c| c.points).sum(),
+        points_earned: list.iter().filter(got).map(|c| c.points).sum(),
+        list,
+        offline: false,
+    }
+}
+
+fn num(v: &serde_json::Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+}
+
+fn cheevo(a: &serde_json::Value) -> Option<Cheevo> {
+    let id = num(&a["ID"])? as u64;
+    let date = |f: &str| a[f].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let hard = date("DateEarnedHardcore");
+    let earned_at = hard.clone().or_else(|| date("DateEarned"));
+    let badge = a["BadgeName"].as_str().unwrap_or("");
+    Some(Cheevo {
+        id,
+        title: a["Title"].as_str().unwrap_or("").to_string(),
+        description: a["Description"].as_str().unwrap_or("").to_string(),
+        points: num(&a["Points"]).unwrap_or(0).max(0) as u32,
+        badge: if badge.is_empty() {
+            String::new()
+        } else if earned_at.is_some() {
+            format!("{RA_MEDIA}/Badge/{badge}.png")
+        } else {
+            format!("{RA_MEDIA}/Badge/{badge}_lock.png")
+        },
+        earned_at,
+        hardcore: hard.is_some(),
+        order: num(&a["DisplayOrder"]).unwrap_or(0),
+    })
+}
+
+/// Conquistas do jogo da ROM, com o progresso do usuário. `None`: o jogo não está no RetroAchievements.
+/// Sem rede, devolve a última leitura guardada em `<cache>/ra/progress/<jogo>.json`.
+pub async fn ra_progress(
+    client: &reqwest::Client,
+    key: &str,
+    user: &str,
+    system: &str,
+    rom: &Path,
+    name: &str,
+    cache: &Path,
+) -> Result<Option<Cheevos>, String> {
+    let ids = cache.join("ra").join("ids.json");
+    let rom_key = rom.to_string_lossy().to_string();
+    let mut known: std::collections::HashMap<String, u64> = std::fs::read(&ids)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let id = match known.get(&rom_key) {
+        Some(id) => *id,
+        None => match ra_find(client, key, system, rom, name, cache).await? {
+            Some(g) => {
+                known.insert(rom_key, g.id);
+                if let Some(dir) = ids.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::write(&ids, serde_json::to_vec(&known).unwrap_or_default());
+                g.id
+            }
+            None => return Ok(None),
+        },
+    };
+    let saved = cache
+        .join("ra")
+        .join("progress")
+        .join(format!("{id}-{}.json", norm(user)));
+    let offline = || -> Option<Cheevos> {
+        let mut c: Cheevos = serde_json::from_slice(&std::fs::read(&saved).ok()?).ok()?;
+        c.offline = true;
+        Some(c)
+    };
+    let url = if user.is_empty() {
+        format!("{RA_API}/API_GetGameExtended.php?y={}&i={id}", enc(key))
+    } else {
+        format!(
+            "{RA_API}/API_GetGameInfoAndUserProgress.php?y={}&u={}&g={id}",
+            enc(key),
+            enc(user)
+        )
+    };
+    let fetched = async {
+        let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+        if resp.status() == 401 || resp.status() == 403 {
+            return Err("RetroAchievements recusou a chave".to_string());
+        }
+        if !resp.status().is_success() {
+            return Err(format!(
+                "RetroAchievements respondeu {}",
+                resp.status().as_u16()
+            ));
+        }
+        resp.json::<serde_json::Value>()
+            .await
+            .map_err(|e| format!("RetroAchievements: {e}"))
+    }
+    .await;
+    match fetched {
+        Ok(json) => {
+            let mut c = ra_cheevos(&json, user);
+            if c.game_id == 0 {
+                c.game_id = id;
+            }
+            if let Some(dir) = saved.parent() {
+                let _ = std::fs::create_dir_all(dir);
+                let _ = std::fs::write(&saved, serde_json::to_vec(&c).unwrap_or_default());
+            }
+            Ok(Some(c))
+        }
+        Err(e) => offline().map(Some).ok_or(e),
     }
 }
 
@@ -429,5 +610,39 @@ mod tests {
         assert_eq!(c[0].medias.len(), 3);
         assert!(c[0].medias[2].1.contains("t_1080p/ar1"));
         assert!(c[1].medias.is_empty() && c[1].thumb.is_none());
+    }
+
+    #[test]
+    fn conquistas_com_progresso() {
+        let json = serde_json::json!({ "ID": 319, "Title": "Chrono Trigger", "Achievements": {
+            "2": { "ID": 2, "Title": "Campeão da feira", "Description": "Vença a corrida", "Points": 10,
+                   "BadgeName": "222", "DisplayOrder": 2, "DateEarned": "2026-10-15 20:00:00" },
+            "1": { "ID": 1, "Title": "Primeiro salto", "Description": "Portal", "Points": 5,
+                   "BadgeName": "111", "DisplayOrder": 1, "DateEarned": "2026-10-14 20:00:00",
+                   "DateEarnedHardcore": "2026-10-14 20:00:00" },
+            "3": { "ID": "3", "Title": "Todos os finais", "Description": "", "Points": "50",
+                   "BadgeName": "333", "DisplayOrder": 3 }
+        } });
+        let c = ra_cheevos(&json, "kid");
+        assert_eq!((c.total, c.earned, c.earned_hardcore), (3, 2, 1));
+        assert_eq!((c.points, c.points_earned), (65, 15));
+        assert_eq!(c.list[0].title, "Primeiro salto");
+        assert!(c.list[0].hardcore);
+        assert!(c.list[2].badge.ends_with("/Badge/333_lock.png"));
+        assert!(c.list[1].badge.ends_with("/Badge/222.png"));
+        // Jogo sem conquistas: o PHP manda uma lista vazia em vez de um objeto.
+        let vazio = ra_cheevos(&serde_json::json!({ "ID": 5, "Achievements": [] }), "");
+        assert_eq!(vazio.total, 0);
+    }
+
+    #[test]
+    fn acha_o_jogo_pelo_hash_ou_pelo_nome() {
+        let games = vec![
+            RaGame { id: 1, title: "Chrono Trigger".into(), hashes: vec!["ABC".into()] },
+            RaGame { id: 2, title: "Chrono Trigger ~Hack~ Flames".into(), hashes: vec![] },
+        ];
+        assert_eq!(ra_match(&games, Some("abc"), "x").unwrap().id, 1);
+        assert_eq!(ra_match(&games, None, "Chrono Trigger (USA)").unwrap().id, 1);
+        assert!(ra_match(&games, None, "Secret of Mana").is_none());
     }
 }

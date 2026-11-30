@@ -120,6 +120,26 @@ export const scrapeGame = (req: ScrapeRequest) => invoke<ScrapeResult>("scrape_g
 /** Apaga as artes baixadas pelo scraper (as do ES-DE ficam). */
 export const clearScraped = () => invoke<void>("clear_scraped");
 
+export type Cheevo = { id: number; title: string; description: string; points: number; badge: string; earnedAt?: string | null; hardcore: boolean; order: number };
+export type Cheevos = {
+  gameId: number;
+  title: string;
+  user: string;
+  total: number;
+  earned: number;
+  earnedHardcore: number;
+  points: number;
+  pointsEarned: number;
+  list: Cheevo[];
+  /** Última leitura guardada (sem rede). */
+  offline: boolean;
+};
+/** Conquistas do RetroAchievements do jogo, com o progresso do usuário; `null` se o jogo não está lá. */
+export const raProgress = (key: string, user: string, system: string, romPath: string, name: string) =>
+  invoke<Cheevos | null>("ra_progress", { key, user, system, romPath, name });
+/** "2026-10-14 21:10:00" (UTC, como o RetroAchievements manda) -> ms. */
+export const raDate = (s: string) => Date.parse(s.replace(" ", "T") + "Z");
+
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
 export const scanRoms = (root: string) => invoke<SystemFolder[]>("scan_roms", { root });
 

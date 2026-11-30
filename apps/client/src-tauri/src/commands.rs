@@ -308,6 +308,36 @@ pub async fn scrape_search(
     Ok(crate::scraper::search(req).await)
 }
 
+/// Conquistas do RetroAchievements do jogo, com o progresso do usuário. `None`: o jogo não está lá.
+#[tauri::command]
+pub async fn ra_progress(
+    app: tauri::AppHandle,
+    key: String,
+    user: String,
+    system: String,
+    rom_path: String,
+    name: String,
+) -> CmdResult<Option<crate::sources::Cheevos>> {
+    if key.is_empty() {
+        return Ok(None);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("Iserlohn")
+        .build()
+        .map_err(|e| e.to_string())?;
+    crate::sources::ra_progress(
+        &client,
+        &key,
+        user.trim(),
+        &system,
+        Path::new(&rom_path),
+        &name,
+        &cache_dir(&app)?,
+    )
+    .await
+}
+
 fn cache_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
     use tauri::Manager;
     app.path().app_cache_dir().map_err(|e| e.to_string())

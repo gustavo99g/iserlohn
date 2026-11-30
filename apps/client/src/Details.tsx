@@ -1,6 +1,6 @@
 // "3. Detalhes do jogo" no visual do protótipo (artboard Jogo): fanart à direita, capa e print,
 // tempo e sessões, ações e as abas de saves. O que lá depende do servidor (sync, histórico)
-// vira o equivalente local; Conquistas (RetroAchievements) fica para depois e o lugar vai para os Extras.
+// vira o equivalente local. O botão Conquistas abre a tela 3b (RetroAchievements).
 // Controle: ◀▶ escolhe a ação, A confirma, L1/R1 troca a aba, X favorita, B volta.
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
@@ -9,6 +9,7 @@ import { CORE_OPTIONS, SystemDef, launcherFor } from "./systems";
 import { SaveItem, coreName } from "./Play";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
+import { Cheevos, RA_SYSTEMS } from "./Cheevos";
 
 type Tab = "saves" | "states";
 
@@ -39,6 +40,7 @@ export function Details({
   onScrape,
   onFind,
   scrapeKeys,
+  ra,
   scraping,
   onFav,
   onBack,
@@ -60,6 +62,8 @@ export function Details({
   onFind: (source: api.ScrapeSource, query: string) => Promise<api.SearchResult>;
   /** Quais fontes com conta/chave estão configuradas. */
   scrapeKeys: ScrapeKeys;
+  /** Chave e usuário do RetroAchievements, para as conquistas. */
+  ra: { key: string; user: string };
   scraping: boolean;
   onFav: () => void;
   onBack: () => void;
@@ -69,6 +73,11 @@ export function Details({
   const [files, setFiles] = useState<api.GameSaves | null>(null);
   const [focus, setFocus] = useState(0);
   const [asking, setAsking] = useState(false);
+  // Conquistas: undefined enquanto carrega, null quando o jogo não está no RetroAchievements.
+  const raOn = !!ra.key && RA_SYSTEMS.has(def.id);
+  const [cheevos, setCheevos] = useState<api.Cheevos | null | undefined>(undefined);
+  const [cheevoErr, setCheevoErr] = useState("");
+  const [showCheevos, setShowCheevos] = useState(false);
   // O que a pessoa escolheu na janela, para voltar a ela com B na lista de resultados.
   const [ask, setAsk] = useState<AskState>({ src: 0, name: null });
   const [found, setFound] = useState<null | { source: api.ScrapeSource; query: string; result: api.SearchResult | null; error?: string }>(null);
@@ -95,17 +104,42 @@ export function Details({
     api.gameSaves(game.path).then(setFiles).catch(() => setFiles({ saves: [], states: [] }));
   }, [game.path]);
 
+  useEffect(() => {
+    if (!raOn) return;
+    let dead = false;
+    setCheevos(undefined);
+    setCheevoErr("");
+    api
+      .raProgress(ra.key, ra.user, def.id, game.path, game.stem)
+      .then((c) => !dead && setCheevos(c && c.total > 0 ? c : null))
+      .catch((e) => {
+        if (dead) return;
+        setCheevos(undefined);
+        setCheevoErr(String(e));
+      });
+    return () => {
+      dead = true;
+    };
+  }, [game.path, game.stem, def.id, raOn, ra.key, ra.user]);
+
   const l = launcherFor(def, cores);
   const soon = l.kind === "soon";
   const canSwap = (CORE_OPTIONS[def.id]?.length ?? 0) > 1;
   const extras = game.media.extras.length;
-  const actions: { label: string; act: () => void }[] = [{ label: soon ? "Em breve" : "Jogar", act: onPlay }];
-  if (canSwap) actions.push({ label: "Trocar emulador", act: onCore });
-  if (extras) actions.push({ label: `Extras`, act: onExtras });
-  actions.push({ label: scraping ? "Baixando…" : "Baixar artes", act: () => !scraping && setAsking(true) });
+  const actions: { label: string; act: () => void; hint: string; count?: string | number }[] = [{ label: soon ? "Em breve" : "Jogar", act: onPlay, hint: "Jogar" }];
+  if (canSwap) actions.push({ label: "Trocar emulador", act: onCore, hint: "Trocar" });
+  if (raOn && cheevos !== null)
+    actions.push({
+      label: "Conquistas",
+      act: () => setShowCheevos(true),
+      hint: "Abrir",
+      count: cheevos ? `${cheevos.earned}/${cheevos.total}` : cheevoErr ? "—" : "…",
+    });
+  if (extras) actions.push({ label: `Extras`, act: onExtras, hint: "Abrir", count: extras });
+  actions.push({ label: scraping ? "Baixando…" : "Baixar artes", act: () => !scraping && setAsking(true), hint: "Baixar" });
 
   useInput((a: Action) => {
-    if (paused || asking || found) return;
+    if (paused || asking || found || showCheevos) return;
     if (a === "left" || a === "right") {
       const next = Math.max(0, Math.min(actions.length - 1, focus + (a === "left" ? -1 : 1)));
       if (next !== focus) sound("move");
@@ -205,7 +239,7 @@ export function Details({
                   </svg>
                 )}
                 {x.label}
-                {x.label === "Extras" && <span className="count">{extras}</span>}
+                {x.count !== undefined && <span className="count">{x.count}</span>}
               </button>
             ))}
           </div>
@@ -248,10 +282,24 @@ export function Details({
         />
       )}
 
+      {showCheevos && (
+        <div className="overlay-screen">
+          <Cheevos
+            title={title}
+            def={def}
+            emulator={l.kind === "retroarch" ? "RetroArch" : l.kind === "duckstation" ? "DuckStation" : l.emulator}
+            data={cheevos}
+            error={cheevoErr}
+            sound={sound}
+            onBack={() => setShowCheevos(false)}
+          />
+        </div>
+      )}
+
       <footer className="hints details-hints">
         <span className="hint">
           <span className="key round primary">A</span>
-          {actions[Math.min(focus, actions.length - 1)].label === "Trocar emulador" ? "Trocar" : actions[Math.min(focus, actions.length - 1)].label === "Extras" ? "Abrir" : actions[Math.min(focus, actions.length - 1)].act === onPlay ? "Jogar" : "Baixar"}
+          {actions[Math.min(focus, actions.length - 1)].hint}
         </span>
         <span className="hint">
           <span className="key round">L1</span>
