@@ -133,7 +133,7 @@ export function Review<G extends api.Game & { system: string }>({
                     <span className="n">{titleOf(x.g)}</span>
                     <span className="m">{[def?.short, x.note].filter(Boolean).join(" · ")}</span>
                   </span>
-                  <span className={`badge${x.why === "missed" ? "" : " ok"}`}>{scraping === x.g.path ? "Baixando…" : x.why === "missed" ? "Sem capa" : "Conferir"}</span>
+                  <span className="badge">{scraping === x.g.path ? "Baixando…" : x.why === "missed" ? "Sem capa" : "Conferir"}</span>
                 </button>
               );
             })
