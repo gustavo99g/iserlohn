@@ -9,10 +9,20 @@ Notas sobre o que o app faz no Android e por quê. O código está em `plugins/a
 | ROMs | Cartão SD, `/storage/XXXX-XXXX/games/<sistema>` | Caminho direto, com "Acesso a todos os arquivos" |
 | Mídias do ES-DE | Memória interna, `/storage/emulated/0/ES-DE/downloaded_media/<sistema>/<tipo>` | Caminho direto |
 | Saves do RetroArch | Ao lado da ROM ou em `/storage/emulated/0/RetroArch/saves` | Caminho direto |
+| Cartões de memória do DuckStation | `memcards` na pasta de dados do DuckStation (ver abaixo) | Caminho direto |
 
 O app pede `MANAGE_EXTERNAL_STORAGE` ("Acesso a todos os arquivos"), que no Android 11 ou mais novo libera a leitura por caminho na memória interna e no SD. Se algum caminho for negado, o plano B é pedir a pasta pelo seletor do sistema (SAF).
 
 O `XXXX-XXXX` muda de cartão para cartão. O comando `list_volumes` devolve o caminho de cada volume, e o app guarda o do SD.
+
+## Saves do DuckStation
+
+O DuckStation grava um cartão de memória por jogo em `<pasta de dados>/memcards/<título>_1.mcd` (e `_2.mcd`), com o título do banco de dados dele (sem região nem disco) ou o nome do arquivo, conforme a configuração "Tipo de cartão de memória". O Iserlohn compara os nomes sem parênteses, acentos de pontuação e maiúsculas, e procura em:
+
+- `/storage/emulated/0/Android/data/com.github.stenzek.duckstation/files/memcards` (a pasta padrão; o Android 11 ou mais novo pode esconder `Android/data` dos outros apps, mesmo com o acesso a todos os arquivos)
+- `memcards` em qualquer pasta da raiz da memória interna com "duck" no nome (`/storage/emulated/0/DuckStation`, por exemplo)
+
+Se a aba de saves continuar vazia no Odin, a saída é mudar a pasta de dados do DuckStation (Configurações, Pasta de dados) para `/storage/emulated/0/DuckStation`. Com o tipo "um cartão por jogo (código)", o nome é o código do disco (`SCUS-94163_1.mcd`) e o Iserlohn ainda não acha.
 
 ## Comandos do plugin
 

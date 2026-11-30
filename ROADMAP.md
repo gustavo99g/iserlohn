@@ -31,7 +31,7 @@ Fora da 0.2: servidor, sync, download de jogos, scraper próprio e Explorar.
 
 Faltam só confirmar no Odin: a tela inicial (HOME) e os cores alternativos das configurações.
 
-## 0.3: artes próprias e coleções (em teste)
+## 0.3: artes próprias e coleções (concluída)
 
 1. [x] Scraper próprio, sem depender do ES-DE: capas, prints e telas de título do libretro (sem chave), ScreenScraper e SteamGridDB com as credenciais nas Configurações. As artes ficam na memória do app e passam na frente das do ES-DE
 2. [x] Fanart de fundo (grade e detalhes) e capas na proporção de cada console
@@ -41,13 +41,31 @@ Faltam só confirmar no Odin: a tela inicial (HOME) e os cores alternativos das 
 
 Enquanto o servidor não chega (0.5), o que essas telas falam de servidor e sync aparece como o equivalente local ("Só neste aparelho", sem o passo Servidor no primeiro uso).
 
-Faltam confirmar no Odin: o scraper (a rede deste ambiente não alcança as fontes) e os saves de PS1, que o DuckStation guarda no cartão de memória dele.
+Falta confirmar no Odin: o scraper (a rede deste ambiente não alcança as fontes).
 
-## 0.4: emuladores standalone
+## 0.4: o que faltava da 0.3 e emuladores standalone (em andamento)
 
-- Manifestos de PPSSPP, NetherSX2, Dolphin e Azahar em `manifests/emulators`
-- Tela de emulador por sistema, com exceção por jogo e o estado de erro (emulador ausente)
-- Saúde do aparelho: BIOS faltando, emulador não instalado, pasta sem permissão
+A primeira parte fecha as pontas que a 0.3 deixou. A segunda tira o "Em breve" dos sistemas que não abrem pelo RetroArch nem pelo DuckStation.
+
+### Parte 1: conquistas, dados dos jogos e saves do PS1 (em teste)
+
+1. [x] Conquistas do RetroAchievements nos Detalhes (tela 3b): progresso, pontos, última conquista e a lista com filtros. O jogo é achado pelo hash da ROM (cartuchos) ou pelo nome; sem rede, mostra a última leitura
+2. [x] Descrição, ano, gênero, desenvolvedora e editora pelo scraper: ScreenScraper (sinopse em português quando há) e IGDB (descrição em inglês, gêneros traduzidos). Completam o gamelist do ES-DE no que faltar
+3. [x] Saves do PS1: os cartões de memória do DuckStation (`memcards/<título>_1.mcd`) aparecem na aba de saves
+4. [x] "Jogos para revisar" (Configurações, Artes): os jogos que o "Baixar as artes que faltam" deixou sem capa ou baixou de uma busca com outro nome, para escolher o certo na lista de resultados
+
+Para confirmar no Odin: as conquistas (chave e usuário do RA no build), a descrição pelo IGDB e onde o DuckStation guarda os cartões (a pasta padrão fica em `Android/data`, que o Android pode esconder dos outros apps; ver [docs/android.md](docs/android.md#saves-do-duckstation)).
+
+### Parte 2: emuladores standalone
+
+1. [ ] Teste de risco no Odin: abrir um jogo pelo PPSSPP, NetherSX2, Dolphin e Azahar por intent (os pacotes e activities do ES-DE em `es_find_rules.xml`)
+2. [ ] Manifestos em `manifests/emulators`: pacote, activity, como passa a ROM e as extensões de cada um
+3. [ ] Tela "9. Emuladores por sistema", com exceção por jogo, e "9b. Escolher emulador ao jogar"
+4. [ ] "9c. Emulador não encontrado": o erro quando o emulador não está instalado, com o que fazer
+5. [ ] Saúde do aparelho: BIOS faltando (PS1, PS2, Saturn, Sega CD, Dreamcast), emulador não instalado e pasta sem permissão
+6. [ ] Saves e conquistas dos standalone onde der: PPSSPP (`PSP/SAVEDATA`), Dolphin (cartões de GameCube) e os states do DuckStation pelo código do disco
+
+Fora da 0.4: servidor e sync (0.5), Switch pelo Eden, PS3, Xbox 360 e PC.
 
 ## 0.5: servidor e sync de saves
 
