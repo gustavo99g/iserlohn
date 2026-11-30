@@ -17,7 +17,7 @@ O `XXXX-XXXX` muda de cartão para cartão. O comando `list_volumes` devolve o c
 
 ## Saves do DuckStation
 
-O DuckStation grava um cartão de memória por jogo em `<pasta de dados>/memcards/<título>_1.mcd` (e `_2.mcd`), com o título do banco de dados dele (sem região nem disco) ou o nome do arquivo, conforme a configuração "Tipo de cartão de memória". O Iserlohn compara os nomes sem parênteses, acentos de pontuação e maiúsculas, e procura em:
+O DuckStation grava um cartão de memória por jogo em `<pasta de dados>/memcards/<título>_1.mcd` (e `_2.mcd`), com o título do banco de dados dele (sem região nem disco) ou o nome do arquivo, conforme a configuração "Tipo de cartão de memória". O Iserlohn compara os nomes sem o que vem entre parênteses, sem pontuação e sem diferença de maiúsculas, e procura em:
 
 - `/storage/emulated/0/Android/data/com.github.stenzek.duckstation/files/memcards` (a pasta padrão; o Android 11 ou mais novo pode esconder `Android/data` dos outros apps, mesmo com o acesso a todos os arquivos)
 - `memcards` em qualquer pasta da raiz da memória interna com "duck" no nome (`/storage/emulated/0/DuckStation`, por exemplo)
