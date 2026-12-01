@@ -158,7 +158,8 @@ export type Cheevos = {
   /** Última leitura guardada (sem rede). */
   offline: boolean;
 };
-/** Conquistas do RetroAchievements do jogo, com o progresso do usuário; `null` se o jogo não está lá. */
+/** Conquistas do RetroAchievements do jogo, com o progresso do usuário; `null` se o jogo não está lá.
+ * `name` pode ter mais de um nome, um por linha (o do arquivo e o oficial). */
 export const raProgress = (key: string, user: string, system: string, romPath: string, name: string) =>
   invoke<Cheevos | null>("ra_progress", { key, user, system, romPath, name });
 /** "2026-10-14 21:10:00" (UTC, como o RetroAchievements manda) -> ms. */

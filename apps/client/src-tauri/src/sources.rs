@@ -119,11 +119,28 @@ pub fn norm(name: &str) -> String {
             '(' | '[' => depth += 1,
             ')' | ']' => depth -= 1,
             _ if depth > 0 => {}
-            c if c.is_alphanumeric() => out.extend(c.to_lowercase()),
+            c if c.is_alphanumeric() => out.push_str(&fold(c)),
             _ => {}
         }
     }
     out
+}
+
+/// Letra em minúsculas e sem acento ("Böse" e "Bose" ficam iguais).
+fn fold(c: char) -> String {
+    c.to_lowercase()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'ø' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            'ý' | 'ÿ' => 'y',
+            c => c,
+        })
+        .collect()
 }
 
 /// Artes de um jogo do RetroAchievements: capa, tela de título e print.
@@ -215,13 +232,23 @@ pub async fn ra_find(
     Ok(ra_match(&games, ra_hash(system, rom).as_deref(), name).cloned())
 }
 
+/// `name` pode trazer mais de um nome, um por linha (o da ROM e o oficial): vale o primeiro que achar.
 fn ra_match<'a>(games: &'a [RaGame], hash: Option<&str>, name: &str) -> Option<&'a RaGame> {
-    hash.and_then(|h| {
+    if let Some(g) = hash.and_then(|h| {
         games
             .iter()
             .find(|g| g.hashes.iter().any(|x| x.eq_ignore_ascii_case(h)))
-    })
-    .or_else(|| {
+    }) {
+        return Some(g);
+    }
+    name.lines()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .find_map(|n| ra_match_name(games, n))
+}
+
+fn ra_match_name<'a>(games: &'a [RaGame], name: &str) -> Option<&'a RaGame> {
+    None.or_else(|| {
         let n = norm(name);
         games.iter().find(|g| norm(&g.title) == n)
     })
@@ -253,7 +280,7 @@ fn words(name: &str) -> Vec<String> {
             ')' | ']' => depth -= 1,
             _ if depth > 0 => {}
             '\'' | '’' => {}
-            c if c.is_alphanumeric() => clean.extend(c.to_lowercase()),
+            c if c.is_alphanumeric() => clean.push_str(&fold(c)),
             _ => clean.push(' '),
         }
     }
@@ -726,7 +753,7 @@ mod tests {
     fn nome_reduzido_para_comparar() {
         assert_eq!(norm("Chrono Trigger (USA) [!]"), "chronotrigger");
         assert_eq!(norm("Final Fantasy VI"), norm("Final Fantasy VI (Japan)"));
-        assert_eq!(norm("Pokémon - Red Version"), "pokémonredversion");
+        assert_eq!(norm("Pokémon - Red Version"), "pokemonredversion");
     }
 
     #[test]
@@ -871,5 +898,26 @@ mod tests {
             10
         );
         assert!(ra_match(&xeno, None, "Xenosaga Episode I").is_none());
+        // Nome do arquivo sem acento e, na segunda linha, o nome oficial.
+        assert_eq!(
+            ra_match(
+                &xeno,
+                None,
+                "Xenosaga Episode II - Jenseits von Gut und Bose (USA) (Disc 1)"
+            )
+            .unwrap()
+            .id,
+            11
+        );
+        assert_eq!(
+            ra_match(
+                &xeno,
+                None,
+                "XS3 (USA)\nXenosaga Episode III: Also sprach Zarathustra"
+            )
+            .unwrap()
+            .id,
+            10
+        );
     }
 }

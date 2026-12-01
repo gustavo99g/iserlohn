@@ -139,7 +139,7 @@ export function Details({
     setCheevos(undefined);
     setCheevoErr("");
     api
-      .raProgress(ra.key, ra.user, def.id, game.path, game.stem)
+      .raProgress(ra.key, ra.user, def.id, game.path, `${game.stem}\n${title}`)
       .then((c) => !dead && setCheevos(c && c.total > 0 ? c : null))
       .catch((e) => {
         if (dead) return;
