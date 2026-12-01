@@ -4,9 +4,9 @@
   "packages": ["com.armsx2", "come.nanodata.armsx2", "com.armsx2.nightly"],
   "systems": ["ps2"],
   "recommended": ["ps2"],
-  "launch": { "activity": "com.armsx2.MainActivity", "action": "android.intent.action.VIEW", "data": "{saf}" },
+  "launch": { "activity": "com.armsx2.MainActivity", "action": "android.intent.action.VIEW", "data": "{provider}" },
   "install": "https://github.com/ARMSX2/ARMSX2/releases",
-  "note": "Precisa da pasta dos jogos liberada dentro dele",
+  "note": "Recebe o jogo pelo Iserlohn, sem precisar liberar a pasta dentro dele",
   "bios": ["Android/data/com.armsx2/files/bios", "ARMSX2/bios"],
   "status": "a conferir"
 }
