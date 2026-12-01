@@ -254,3 +254,33 @@ export const restoreVersion = (cfg: SyncCfg, game: GameRef, hash: string) => inv
 /** null quando o servidor não respondeu. */
 export const syncOverview = (cfg: SyncCfg) => invoke<SaveVersion[] | null>("sync_overview", { cfg });
 export const gameKey = (system: string, romPath: string) => invoke<string>("game_key", { system, romPath });
+
+// Loja (Explorar): catálogo de cada plataforma (apps/client/src-tauri/src/catalog.rs)
+export type CatalogGame = {
+  id: string;
+  system: string;
+  title: string;
+  year: number | null;
+  genres: string[];
+  developer: string | null;
+  publisher: string | null;
+  players: string | null;
+  /** 0 a 100 (IGDB). */
+  rating: number | null;
+  ratingCount: number;
+  summary: string | null;
+  cover: string | null;
+  screenshot: string | null;
+  art: string | null;
+  regions: string[];
+  names: string[];
+  key: string;
+};
+export type Catalog = { system: string; builtAtMs: number; source: "igdb" | "dat"; games: CatalogGame[]; notes: string[] };
+export type IgdbLogin = { clientId: string; clientSecret: string };
+export const catalog = (system: string, igdb: IgdbLogin | null, refresh = false) => invoke<Catalog>("catalog", { system, igdb, refresh });
+export type ServerWish = { id: string; item: CatalogGame; device: string; added_at?: string };
+/** null quando o servidor não respondeu. */
+export const wishlistGet = (cfg: SyncCfg) => invoke<ServerWish[] | null>("wishlist_get", { cfg });
+/** `item` null tira da lista. Volta false quando o servidor não respondeu. */
+export const wishlistSet = (cfg: SyncCfg, id: string, item: CatalogGame | null) => invoke<boolean>("wishlist_set", { cfg, id, item });

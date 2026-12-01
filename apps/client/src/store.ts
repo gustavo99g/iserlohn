@@ -71,6 +71,10 @@ export const takeRunning = () => {
 export type Nav = { screen: "systems" | "games"; system: string; game: number };
 export const loadNav = () => read<Nav>("lib:nav", { screen: "systems", system: "", game: 0 });
 export const saveNav = (n: Nav) => write("lib:nav", n);
+/** Aba da tela inicial: Explorar (loja) ou Biblioteca. */
+export type Tab = "explore" | "library";
+export const loadTab = () => read<Tab>("lib:tab", "explore");
+export const saveTab = (t: Tab) => write("lib:tab", t);
 
 export const formatPlaytime = (ms: number) => {
   const min = Math.round(ms / 60000);
@@ -214,3 +218,11 @@ export type PendingSync = { game: import("./api").GameRef; since: number };
 export const loadPending = () => read<PendingSync[]>("lib:sync-pending", []);
 export const addPending = (p: PendingSync) => write("lib:sync-pending", [...loadPending().filter((x) => x.game.romPath !== p.game.romPath), p]);
 export const removePending = (romPath: string) => write("lib:sync-pending", loadPending().filter((x) => x.game.romPath !== romPath));
+
+/** Lista de desejos da loja: os jogos do catálogo, com a data em que entraram. Fica aqui e no servidor. */
+export type Wish = { game: import("./api").CatalogGame; addedAt: number };
+export const loadWishlist = () => read<Wish[]>("lib:wishlist", []);
+export const saveWishlist = (w: Wish[]) => write("lib:wishlist", w);
+/** Mudanças feitas sem servidor, para mandar quando ele responder (id -> pôs ou tirou). */
+export const loadWishOps = () => read<Record<string, "add" | "remove">>("lib:wishlist-ops", {});
+export const saveWishOps = (o: Record<string, "add" | "remove">) => write("lib:wishlist-ops", o);

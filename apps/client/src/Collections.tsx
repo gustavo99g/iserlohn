@@ -46,9 +46,25 @@ const stats = (games: Entry[], plays: Record<string, store.PlayRecord>) => ({
 });
 
 /** Menu do Start, como o do cabeçalho do protótipo: ▲▼ escolhe, A abre, B ou Start fecha. */
-export function StartMenu({ onCollections, onSettings, onClose, sound }: { onCollections: () => void; onSettings: () => void; onClose: () => void; sound: (s: Sound) => void }) {
-  const items = [
+export function StartMenu({
+  onCollections,
+  onWishes,
+  wishCount,
+  onSettings,
+  onClose,
+  sound,
+}: {
+  onCollections: () => void;
+  /** Lista de desejos da loja (artboard Main, menu do START). */
+  onWishes?: () => void;
+  wishCount?: number;
+  onSettings: () => void;
+  onClose: () => void;
+  sound: (s: Sound) => void;
+}) {
+  const items: { label: string; act: () => void; icon: React.ReactNode; count?: number }[] = [
     { label: "Coleções", act: onCollections, icon: <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /> },
+    ...(onWishes ? [{ label: "Lista de desejos", act: onWishes, icon: <path d="M6 3h12v18l-6-4-6 4z" />, count: wishCount }] : []),
     {
       label: "Configurações",
       act: onSettings,
@@ -83,6 +99,7 @@ export function StartMenu({ onCollections, onSettings, onClose, sound }: { onCol
             {x.icon}
           </svg>
           {x.label}
+          {!!x.count && <span className="start-menu-count">{x.count}</span>}
         </button>
       ))}
     </div>

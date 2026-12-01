@@ -11,6 +11,7 @@ import { Ended, Launching, Opening, SessionEnd } from "./Play";
 import { Backdrop } from "./Backdrop";
 import { Details } from "./Details";
 import { Conflict, SaveHistory } from "./Sync";
+import { CATALOG_SYSTEMS, CatalogPage, Explore, Hero, Owned, Search, Wishlist, buildShelves, ownedIndex, ownedOf } from "./Store";
 import { EmptyLibrary, EmptySystem, Splash } from "./States";
 import { Setup } from "./Setup";
 import { EmuPrefs, allBiosDirs, Launcher, Manifest, SYSTEMS, SystemDef, chosenOption, displayTitle, installedPackage, launcherFor, launcherLabel, launcherOf, optionsFor, systemById, tagsOf } from "./systems";
@@ -26,6 +27,8 @@ type Entry = api.Game & { system: string };
 /** `all`: os jogos sem filtro (para montar as opções de gênero e década); `games`: os que aparecem. */
 type Shelf = { id: string; name: string; subtitle: string; def?: SystemDef; games: Entry[]; all: Entry[] };
 type Filter = { genre?: string; decade?: string };
+/** Telas da loja abertas por cima do Explorar (a última é a da frente). */
+type StoreView = { kind: "game"; game: api.CatalogGame; from: string } | { kind: "wishes" } | { kind: "search"; system?: string };
 
 const FAVS = "favorites";
 const COLS = 5;
@@ -772,10 +775,150 @@ export default function App() {
     setViewer({ i: 0, page: 0, pages: 0 });
   };
 
+  // ---------------------------------------------------------------- Loja (Explorar)
+  const [tab, setTabState] = useState<store.Tab>(store.loadTab);
+  const setTab = (t: store.Tab) => {
+    store.saveTab(t);
+    setTabState(t);
+  };
+  const [storeStack, setStoreStack] = useState<StoreView[]>([]);
+  const pushStore = (v: StoreView) => setStoreStack((s) => [...s, v]);
+  const popStore = () => setStoreStack((s) => s.slice(0, -1));
+  const [catalogs, setCatalogs] = useState<Record<string, api.Catalog>>({});
+  const [catLoading, setCatLoading] = useState<string[]>([]);
+  const catRequested = useRef(new Set<string>());
+  const catQueue = useRef<string[]>([]);
+  const catBusy = useRef(false);
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
+  /** Monta (ou lê do cache) o catálogo de uma plataforma. Um de cada vez, para não pesar no aparelho. */
+  const loadCatalog = useCallback((system: string) => {
+    if (catRequested.current.has(system)) return;
+    catRequested.current.add(system);
+    catQueue.current.push(system);
+    setCatLoading((l) => [...l, system]);
+    if (catBusy.current) return;
+    catBusy.current = true;
+    (async () => {
+      while (catQueue.current.length) {
+        const s = catQueue.current[0];
+        const k = keysRef.current;
+        try {
+          const c = await api.catalog(s, store.hasIgdb(k) ? k.igdb : null);
+          setCatalogs((m) => ({ ...m, [s]: c }));
+        } catch {
+          // Sem rede: tenta de novo na próxima vez que o Explorar abrir.
+          catRequested.current.delete(s);
+        }
+        catQueue.current.shift();
+        setCatLoading((l) => l.filter((x) => x !== s));
+      }
+      catBusy.current = false;
+    })();
+  }, []);
+  const librarySystems = useMemo(() => (library ?? []).filter((sg) => sg.games.length).map((sg) => sg.id), [library]);
+  useEffect(() => {
+    if (tab !== "explore" && !storeStack.length) return;
+    for (const s of librarySystems) if (CATALOG_SYSTEMS.includes(s)) loadCatalog(s);
+  }, [tab, storeStack.length, librarySystems, loadCatalog]);
+
+  const ownIdx = useMemo(() => ownedIndex(library, titleOf as (g: never) => string), [library]);
+  const owned = useCallback((g: api.CatalogGame) => ownedOf(ownIdx, g), [ownIdx]);
+  const entryOf = (o?: Owned) => (o ? entries.find((e) => e.path === o.path) : undefined);
+
+  // Lista de desejos: guardada no aparelho e, com servidor, igual em todos os aparelhos.
+  const [wishes, setWishes] = useState(store.loadWishlist);
+  const wished = useMemo(() => new Set(wishes.map((w) => w.game.id)), [wishes]);
+  const syncWishes = useCallback(async () => {
+    const c = store.syncCfg(store.loadPrefs());
+    if (!c) return;
+    try {
+      const ops = store.loadWishOps();
+      const local = store.loadWishlist();
+      for (const [id, op] of Object.entries(ops)) {
+        const item = local.find((w) => w.game.id === id)?.game ?? null;
+        if (op === "add" && !item) {
+          delete ops[id];
+          continue;
+        }
+        if (!(await api.wishlistSet(c, id, op === "add" ? item : null))) return;
+        delete ops[id];
+        store.saveWishOps(ops);
+      }
+      const remote = await api.wishlistGet(c);
+      if (!remote) return;
+      const merged: store.Wish[] = remote.map((w) => ({ game: w.item, addedAt: w.added_at ? Date.parse(w.added_at) : Date.now() }));
+      merged.sort((a, b) => b.addedAt - a.addedAt);
+      store.saveWishlist(merged);
+      setWishes(merged);
+    } catch {
+      // Erro do servidor: a lista local continua valendo e a fila espera a próxima.
+    }
+  }, []);
+  useEffect(() => {
+    if (active && server.url && !cloudOff) syncWishes();
+  }, [active, server, cloudOff, syncWishes]);
+  const toggleWish = (g: api.CatalogGame) => {
+    const has = wished.has(g.id);
+    const next = has ? wishes.filter((w) => w.game.id !== g.id) : [{ game: g, addedAt: Date.now() }, ...wishes];
+    store.saveWishlist(next);
+    setWishes(next);
+    const ops = store.loadWishOps();
+    ops[g.id] = has ? "remove" : "add";
+    store.saveWishOps(ops);
+    flash(has ? `${g.title} saiu da lista de desejos` : `${g.title} foi para a lista de desejos`);
+    syncWishes();
+  };
+
+  /** Vai para o jogo na grade da Biblioteca (e abre os detalhes, se pedido). */
+  const goToGame = (g: Entry, openDetails = false) => {
+    const sh = shelves.find((s) => s.id === g.system && s.games.some((x) => x.path === g.path)) ?? shelves.find((s) => s.games.some((x) => x.path === g.path));
+    if (!sh) return flash(`${titleOf(g)} está escondido ou fora do filtro da biblioteca.`);
+    setStoreStack([]);
+    setTab("library");
+    setNav({ screen: "games", system: sh.id, game: sh.games.findIndex((x) => x.path === g.path) });
+    if (openDetails) setDetails(true);
+  };
+
+  // "Continue de onde parou": o último jogo aberto que ainda está na biblioteca.
+  const lastPlayed = useMemo(() => {
+    let best: Entry | undefined;
+    for (const e of entries) if (plays[e.path] && (!best || plays[e.path].lastAt > plays[best.path].lastAt)) best = e;
+    return best;
+  }, [entries, plays]);
+  const hero: Hero | undefined = lastPlayed && {
+    title: titleOf(lastPlayed),
+    system: lastPlayed.system,
+    cover: lastPlayed.media.cover,
+    shot: lastPlayed.media.fanart ?? lastPlayed.media.screenshot ?? lastPlayed.media.titlescreen,
+    playtime: `${store.formatPlaytime(plays[lastPlayed.path].totalMs)} jogadas`,
+    when: `Jogado ${store.formatWhen(plays[lastPlayed.path].lastAt)}`,
+    note: !server.url
+      ? "O save fica neste aparelho. Ligue o servidor nas Configurações para abrir em qualquer aparelho."
+      : cloudOff
+        ? "O servidor está fora do ar agora. O save vai para ele quando voltar."
+        : "Os saves vão para o servidor ao fechar o jogo. Abre em qualquer aparelho.",
+  };
+  const catalogList = useMemo(
+    () => librarySystems.map((s) => catalogs[s]).filter((c): c is api.Catalog => !!c && c.games.length > 0),
+    [catalogs, librarySystems],
+  );
+  const storeShelves = useMemo(
+    () =>
+      buildShelves({
+        catalogs: catalogList,
+        owned,
+        wished,
+        last: lastPlayed && { title: titleOf(lastPlayed), system: lastPlayed.system },
+        onMore: (system) => pushStore({ kind: "search", system }),
+      }),
+    [catalogList, owned, wished, lastPlayed],
+  );
+
   useInput((a: Action) => {
     lastInput.current = Date.now();
     if (saver) return setSaver(false);
-    if (debug || settings || menu || opening || ended || setup || emuPick || emuMissing) return;
+    if (debug || settings || menu || opening || ended || setup || emuPick || emuMissing || conflict || history) return;
     if (viewer && vGame) {
       const n = vGame.media.extras.length;
       const page = (d: number) => {
@@ -797,15 +940,20 @@ export default function App() {
       }
       return;
     }
-    if (details || startMenu || coll) return;
+    // A loja (Explorar e as telas dela) cuida dos próprios botões.
+    if (details || startMenu || coll || storeStack.length || tab === "explore") return;
     if (a === "start") {
       sound("ok");
       return setStartMenu(true);
     }
     if (!shelf) return;
     if (nav.screen === "systems") {
-      if (a === "left" || a === "l1") moveShelf(-1);
-      else if (a === "right" || a === "r1") moveShelf(1);
+      if (a === "left") moveShelf(-1);
+      else if (a === "right") moveShelf(1);
+      else if (a === "l1") {
+        sound("move");
+        setTab("explore");
+      }
       else if (a === "a") {
         sound("ok");
         setNav({ ...nav, system: shelf.id, screen: "games" });
@@ -1301,8 +1449,28 @@ export default function App() {
   const toSystems = () => setNav({ ...nav, screen: "systems" });
   return (
     <Stage>
-      {nav.screen === "systems" ? (
+      {tab === "explore" ? (
+        <Explore
+          hero={hero}
+          shelves={storeShelves}
+          loading={catLoading}
+          owned={owned}
+          wished={wished}
+          syncState={!server.url ? "none" : cloudOff ? "off" : "ok"}
+          paused={storeStack.length > 0 || !active || !!emuPick || !!viewer}
+          menuOpen={startMenu}
+          onMenu={() => setStartMenu(!startMenu)}
+          onPlayHero={() => lastPlayed && play(lastPlayed)}
+          onHeroDetails={() => lastPlayed && goToGame(lastPlayed, true)}
+          onOpen={(g, from) => pushStore({ kind: "game", game: g, from })}
+          onWish={toggleWish}
+          onSearch={() => pushStore({ kind: "search" })}
+          onLibrary={() => setTab("library")}
+          sound={sound}
+        />
+      ) : nav.screen === "systems" ? (
         <Systems
+          onExplore={() => setTab("explore")}
           menuOpen={startMenu}
           onMenu={() => setStartMenu(!startMenu)}
           shelves={shelves}
@@ -1323,7 +1491,7 @@ export default function App() {
           hidden={hidden}
           filter={filters[shelf.id]}
           prefs={prefs}
-          paused={!!viewer || !active || !!emuPick || details}
+          paused={!!viewer || !active || !!emuPick || details || storeStack.length > 0}
           onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))}
           onPlay={() => game && play(game)}
           onDetails={() => setDetails(true)}
@@ -1334,7 +1502,7 @@ export default function App() {
           onMove={(d) => moveShelf(d, "games")}
         />
       )}
-      {details && game && shelf && nav.screen === "games" && systemById(game.system) && (
+      {details && game && shelf && tab === "library" && nav.screen === "games" && systemById(game.system) && (
         <div className="overlay-screen">
           <Details
             game={game}
@@ -1366,6 +1534,58 @@ export default function App() {
       {viewer && game && game.media.extras.length > 0 && (
         <Extras title={titleOf(game)} extras={game.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
       )}
+      {storeStack.map((v, i) => {
+        const top = i === storeStack.length - 1;
+        const paused = !top || !active || !!emuPick || startMenu;
+        return (
+          <div key={i} className="overlay-screen" style={top ? undefined : { visibility: "hidden" }}>
+            {v.kind === "game" ? (
+              <CatalogPage
+                game={v.game}
+                from={v.from}
+                owned={owned(v.game)}
+                wished={wished.has(v.game.id)}
+                romsDir={folders.romsDir}
+                paused={paused}
+                onPlay={() => {
+                  const e = entryOf(owned(v.game));
+                  if (e) play(e);
+                }}
+                onLibrary={() => {
+                  const e = entryOf(owned(v.game));
+                  if (e) goToGame(e);
+                }}
+                onWish={() => toggleWish(v.game)}
+                onBack={popStore}
+                sound={sound}
+              />
+            ) : v.kind === "wishes" ? (
+              <Wishlist
+                wishes={wishes}
+                owned={owned}
+                paused={paused}
+                onOpen={(g) => pushStore({ kind: "game", game: g, from: "Lista de desejos" })}
+                onRemove={(g) => wished.has(g.id) && toggleWish(g)}
+                onBack={popStore}
+                sound={sound}
+              />
+            ) : (
+              <Search
+                catalogs={catalogs}
+                loading={catLoading}
+                initialSystem={v.system}
+                owned={owned}
+                wished={wished}
+                paused={paused}
+                onLoad={loadCatalog}
+                onOpen={(g, from) => pushStore({ kind: "game", game: g, from })}
+                onBack={popStore}
+                sound={sound}
+              />
+            )}
+          </div>
+        );
+      })}
       {emuPickerEl}
       {startMenu && (
         <StartMenu
@@ -1374,6 +1594,11 @@ export default function App() {
           onCollections={() => {
             setStartMenu(false);
             setColl({ id: null });
+          }}
+          wishCount={wishes.length}
+          onWishes={() => {
+            setStartMenu(false);
+            setStoreStack([{ kind: "wishes" }]);
           }}
           onSettings={() => {
             setStartMenu(false);
@@ -1498,6 +1723,7 @@ function ConsoleArt({ shelf, size }: { shelf: Shelf; size: "big" | "small" }) {
 }
 
 function Systems({
+  onExplore,
   shelves,
   index,
   plays,
@@ -1515,6 +1741,7 @@ function Systems({
   onMove: (d: number) => void;
   menuOpen: boolean;
   onMenu: () => void;
+  onExplore: () => void;
 }) {
   const s = shelves[index];
   const n = shelves.length;
@@ -1534,7 +1761,12 @@ function Systems({
           Iserlohn
         </span>
         <nav className="tabs" aria-label="Seções">
+          <span className="tab-key">L1</span>
+          <button type="button" className="tab" onClick={onExplore}>
+            Explorar
+          </button>
           <span className="tab on">Biblioteca</span>
+          <span className="tab-key">R1</span>
         </nav>
         <div className="top-right">
           <button type="button" className={`menu-btn${menuOpen ? " open" : ""}`} onClick={onMenu} aria-label="Menu" aria-expanded={menuOpen}>
