@@ -90,7 +90,7 @@ Nem todo jogo tem mídia: sem capa, o app mostra um cartão com o nome.
 | PPSSPP | `org.ppsspp.ppsspp(gold)` | `org.ppsspp.ppsspp.PpssppActivity` | VIEW, `data` com `{saf}` | A conferir (0.4) |
 | NetherSX2 | `xyz.aethersx2.tturnip` (e `cturnip`, `android`) | `xyz.aethersx2.android.EmulationActivity` | MAIN, extra `bootPath` com `{saf}` | A conferir (0.4) |
 | ARMSX2 | `com.armsx2` (e `come.nanodata.armsx2`, `com.armsx2.nightly`) | `com.armsx2.MainActivity` | VIEW, `data` com `{saf}` | A conferir (0.4), padrão do PS2. Sem activity, deu "activity não encontrada" (30/11) |
-| Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.TvMainActivity` | MAIN + LEANBACK_LAUNCHER, extra `AutoStartFile` com `{saf}` | A conferir (0.4) |
+| Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.TvMainActivity` | MAIN + LEANBACK_LAUNCHER, `data` com `{provider}` e extra `AutoStartFile` com `{path}` | A conferir (0.4). Com `{saf}` em `AutoStartFile` abria e voltava (30/11): o Dolphin lê primeiro o `data` (`StartupHandler.kt`) e não conseguia abrir o `content://` |
 | Eden (Switch) | `dev.eden.eden_emulator` (e `dev.legacy.eden_emulator`) | `org.yuzu.yuzu_emu.activities.EmulationActivity` | Ação `android.nfc.action.TECH_DISCOVERED`, `data` com `{provider}` | A conferir (0.4) |
 | Azahar (3DS) | `org.azahar_emu.azahar` (e `io.github.lime3ds.android`) | `org.citra.citra_emu.activities.EmulationActivity` | `data` com `{saf}` | A conferir (0.4) |
 | ePSXe | `com.epsxe.ePSXe` | `.ePSXe` | MAIN, extra `com.epsxe.ePSXe.isoName` com `{path}` | A conferir (0.4) |
@@ -111,7 +111,7 @@ As linhas "a conferir" foram copiadas do `es_find_rules.xml` (pacote e activity)
 Como a ROM chega no emulador:
 
 - `{saf}` (quase todos): um `content://` do armazenamento do Android, como o `%ROMSAF%` do ES-DE. O Iserlohn não repassa permissão: o emulador só abre se ele mesmo tiver acesso à pasta dos jogos, liberada dentro dele (no ARMSX2 e no NetherSX2, a pasta de jogos; no Dolphin, idem).
-- `{provider}` (Eden, Citron): um `content://` do próprio Iserlohn (`FileProvider`, `res/xml/iserlohn_roms.xml`), com permissão de leitura dada na intent.
+- `{provider}` (Dolphin, Eden, Citron): um `content://` do próprio Iserlohn (`FileProvider`, `res/xml/iserlohn_roms.xml`), com permissão de leitura dada na intent.
 - Sem activity e com a ação VIEW: a intent vai para o pacote e o Android escolhe a tela que abre o arquivo. Usado quando a activity não é conhecida.
 - Pacote em branco com `data`: o Android abre o link (usado em "Instalar", para a loja ou a página de releases).
 
