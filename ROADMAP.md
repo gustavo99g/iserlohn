@@ -72,19 +72,35 @@ Novos sistemas: PSP, GameCube e Wii saem do "Em breve" (PPSSPP e Dolphin, com os
 
 Fora da 0.4: servidor e sync (0.5), PS3, Xbox 360 e PC.
 
-## 0.5: servidor e sync de saves
+## 0.5: servidor, sync de saves e loja (em teste)
 
-- Servidor na VPS, com `API_TOKEN` obrigatório
-- Envio do save ao fechar o jogo e download antes de abrir, com hash base
-- Tela de conflito e histórico de saves
-- Até 2 saves e 2 states por jogo: histórico só dos saves normais, state só na versão mais recente
-- Backup diário no Google Drive (rclone, ou restic sobre rclone)
+### Servidor e saves
 
-Detalhes em [docs/saves.md](docs/saves.md).
+1. [x] Servidor na VPS com `API_TOKEN` obrigatório e HTTPS pelo Caddy (sslip.io quando não há domínio). Passo a passo em [docs/servidor.md](docs/servidor.md)
+2. [x] Save enviado ao fechar o jogo e baixado antes de abrir, com hash base; sem rede, fila de envio
+3. [x] Tela de conflito (8), histórico de saves com restaurar (13) e aviso de servidor fora do ar (17c)
+4. [x] Saves com histórico (`SAVE_HISTORY`, padrão 10) e até 2 states por jogo, só a versão mais recente
+5. [x] Backup diário no Google Drive (rclone): banco e pasta de saves, com o que foi apagado guardado à parte
+6. [x] Servidor e nome do aparelho nas Configurações, com "Testar conexão"
+
+Detalhes em [docs/saves.md](docs/saves.md). Ainda não sincroniza: saves do PPSSPP e cartões do Dolphin.
+
+### Loja (Explorar)
+
+1. [x] Catálogo de cada plataforma montado no app: IGDB (notas, capas, resumo, gêneros) e os DATs do No-Intro e do Redump, juntados pelo nome. Sem IGDB, só os DATs. Guardado por 30 dias
+2. [x] Tela 1 (Explorar): "Continue de onde parou" e as vitrines "Porque você jogou", "Na sua lista de desejos", "Clássicos" de cada plataforma, "Joias escondidas" e "Só saíram no Japão"
+3. [x] Tela 1c (jogo do catálogo): se você tem a ROM, Jogar; se não tem, lista de desejos. Nada é baixado
+4. [x] Tela 1b (lista de desejos), igual em todos os aparelhos quando há servidor, e no menu do START
+5. [x] Tela 7 (busca) com filtros de plataforma, gênero, ano, região e "Só o que tenho"; "Ver tudo" abre a busca já na plataforma
+6. [x] Abas Explorar e Biblioteca (L1/R1)
+
+O jogo é reconhecido pelo nome do arquivo (sem hash). Ficaram de fora: as vitrines "Traduções PT-BR" e "Neste dia", downloads (0.6) e capas no cartão SD.
+
+Para confirmar no Odin: o catálogo pelo IGDB (a rede deste ambiente não alcança o IGDB; os DATs foram testados) e o sync entre dois aparelhos de verdade.
 
 ## Depois
 
-- Catálogo (DATs do No-Intro e do Redump) e a área Explorar
+- Downloads na loja (0.6)
 - Cliente no desktop e no Steam Deck, atalhos na Steam
 - Tailscale para acessar o servidor fora de casa
 - RetroAchievements, instalação remota, patches e traduções
