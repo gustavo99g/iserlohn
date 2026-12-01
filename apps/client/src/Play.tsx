@@ -230,9 +230,13 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
   }, [ended.rom, ended.startedAt, ended.emuId, ended.names, ended.serials, ended.game]);
 
   const actions = [onHome, onAgain];
+  // Muitos states numa sessão: a lista rola com ▲▼, sem empurrar os botões para fora da tela.
+  const listRef = useRef<HTMLDivElement>(null);
   const where = savesWhere(ended.emuId ?? "retroarch", ended.emuName ?? "RetroArch");
   useInput((a: Action) => {
-    if (a === "left" || a === "right") {
+    if (a === "up" || a === "down") {
+      listRef.current?.scrollBy({ top: a === "up" ? -64 : 64, behavior: "smooth" });
+    } else if (a === "left" || a === "right") {
       const next = Math.max(0, Math.min(actions.length - 1, focus + (a === "left" ? -1 : 1)));
       if (next !== focus) sound("move");
       setFocus(next);
@@ -276,13 +280,20 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
       </div>
 
       <section className="save-list">
-        <h2>Saves encontrados depois do jogo</h2>
+        <h2>
+          Saves encontrados depois do jogo
+          {rows && rows.length > 3 && <span className="save-count"> · {rows.length} · ▲▼ para ver todos</span>}
+        </h2>
         {rows === null ? (
           <SaveItem name="Procurando os saves…" path={where} />
         ) : rows.length === 0 ? (
           <SaveItem name="Nenhum save mudou nesta sessão" path={`Procurei ${where}`} />
         ) : (
-          rows.slice(0, 3).map((r) => <SaveItem key={r.name + r.path} {...r} badge="Só neste aparelho" />)
+          <div className="save-scroll" ref={listRef}>
+            {rows.map((r) => (
+              <SaveItem key={r.name + r.path} {...r} badge="Só neste aparelho" />
+            ))}
+          </div>
         )}
       </section>
 
