@@ -1337,7 +1337,7 @@ function ConsoleArt({ shelf, size }: { shelf: Shelf; size: "big" | "small" }) {
   if (shelf.id === FAVS) {
     return (
       <span className={`console-art ${size} fav-art`}>
-        <Star size={size === "big" ? 120 : 64} />
+        <Star size={size === "big" ? 80 : 40} />
       </span>
     );
   }
@@ -1431,7 +1431,6 @@ function Systems({
                 <span className="center-body">
                   <span className="maker">{c.subtitle}</span>
                   <span className="center-name">{c.name}</span>
-                  <span className="desc">{c.def?.desc ?? "Os jogos que você marcou com Y, de todos os sistemas."}</span>
                   <span className="counts">
                     <span>
                       <b>{c.games.length}</b> jogos
