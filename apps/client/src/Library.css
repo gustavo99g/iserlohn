@@ -24,7 +24,7 @@ html, body, #root { height: 100%; }
 .screen section { background: none; border: 0; margin: 0; }
 .screen > .bg, .screen > .shade { position: absolute; inset: 0; }
 .bg { width: 100%; height: 100%; object-fit: cover; display: block; }
-/* Imagem pequena: a miniatura de 96 px esticada já sai suave (sem filtro de desfoque, que pesa na GPU). */
+/* Imagem pequena: a miniatura vem desfocada do Rust e esticada fica suave (sem filtro de desfoque, que pesa na GPU). */
 .bg.soft { image-rendering: auto; }
 .shade-systems {
   background: linear-gradient(180deg, rgba(15,22,32,0.9) 0%, rgba(15,22,32,0.62) 10%, rgba(15,22,32,0.16) 22%, rgba(15,22,32,0.08) 38%, rgba(15,22,32,0.7) 57%, rgba(15,22,32,0.95) 71%, #0f1620 100%);

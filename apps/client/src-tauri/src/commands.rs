@@ -618,7 +618,9 @@ pub fn clear_scraped(app: tauri::AppHandle) -> CmdResult<()> {
 /// Gera (ou reaproveita) uma miniatura JPEG da imagem em `path`, com `width` px de largura.
 /// Fica no cache do app, com nome tirado do caminho, da data e da largura: trocar a capa gera outra.
 #[tauri::command]
-pub async fn thumbnail(app: tauri::AppHandle, path: String, width: u32) -> CmdResult<Thumb> {
+/// `blur`: para fundo de imagem pequena. Sai com `width` px já desfocada, então esticar na tela
+/// fica suave (uma miniatura minúscula esticada pela WebView mostrava blocos).
+pub async fn thumbnail(app: tauri::AppHandle, path: String, width: u32, blur: Option<bool>) -> CmdResult<Thumb> {
     use tauri::Manager;
     let dir = app
         .path()
@@ -626,12 +628,13 @@ pub async fn thumbnail(app: tauri::AppHandle, path: String, width: u32) -> CmdRe
         .map_err(|e| e.to_string())?
         .join("thumbs");
     let _slot = THUMB_SLOTS.acquire().await.map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || make_thumb(&path, width, &dir))
+    let blur = blur.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || make_thumb(&path, width, blur, &dir))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
+fn make_thumb(path: &str, width: u32, blur: bool, dir: &Path) -> CmdResult<Thumb> {
     use std::hash::{Hash, Hasher};
     let modified = std::fs::metadata(path)
         .and_then(|m| m.modified())
@@ -640,7 +643,7 @@ fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (path, modified, width).hash(&mut h);
+    (path, modified, width, blur).hash(&mut h);
     let key = format!("{:016x}", h.finish());
     let out = dir.join(format!("{key}.jpg"));
     let size_file = dir.join(format!("{key}.size"));
@@ -664,7 +667,12 @@ fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
         .decode()
         .map_err(|e| e.to_string())?;
     let (w, hh) = (img.width(), img.height());
-    let small = if w > width {
+    let small = if blur {
+        // Do tamanho pedido (aumenta a pequena, com filtro suave) e desfocada.
+        let hh2 = ((hh as u64 * width as u64) / w.max(1) as u64).max(1) as u32;
+        let sized = img.resize_exact(width, hh2, image::imageops::FilterType::Triangle);
+        image::DynamicImage::ImageRgba8(image::imageops::blur(&sized.to_rgba8(), width as f32 / 120.0))
+    } else if w > width {
         img.thumbnail(width, u32::MAX)
     } else {
         img
@@ -711,11 +719,11 @@ mod tests {
             .save(&src)
             .unwrap();
         let cache = tmp.join("thumbs");
-        let a = make_thumb(src.to_str().unwrap(), 240, &cache).unwrap();
+        let a = make_thumb(src.to_str().unwrap(), 240, false, &cache).unwrap();
         assert_eq!((a.width, a.height), (600, 840));
         let img = image::open(&a.path).unwrap();
         assert_eq!((img.width(), img.height()), (240, 336));
-        let b = make_thumb(src.to_str().unwrap(), 240, &cache).unwrap();
+        let b = make_thumb(src.to_str().unwrap(), 240, false, &cache).unwrap();
         assert_eq!(a.path, b.path);
         let _ = std::fs::remove_dir_all(&tmp);
     }

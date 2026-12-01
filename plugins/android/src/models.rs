@@ -12,6 +12,9 @@ pub struct LaunchRequest {
     pub rom_path: String,
     /// Nome do core sem o sufixo, por exemplo `snes9x`.
     pub core: String,
+    /// Fecha o emulador quando o Iserlohn volta para a frente (o jogo acabou).
+    #[serde(default)]
+    pub close_on_exit: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -74,6 +77,9 @@ pub struct IntentRequest {
     /// Só para o evento `gameExited` saber qual jogo era.
     #[serde(default)]
     pub rom_path: String,
+    /// Fecha o emulador quando o Iserlohn volta para a frente (o jogo acabou).
+    #[serde(default)]
+    pub close_on_exit: bool,
 }
 
 /// Um armazenamento do aparelho: a memória interna ou um cartão SD.

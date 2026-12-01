@@ -135,8 +135,10 @@ export type Prefs = {
   showEmpty: boolean;
   /** Nome deste aparelho, escolhido no primeiro uso. */
   deviceName: string;
+  /** Fecha o emulador quando você volta para o Iserlohn depois do jogo. */
+  closeEmulator: boolean;
 };
-const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, emulators: {}, gameEmulators: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "" };
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, emulators: {}, gameEmulators: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "", closeEmulator: true };
 export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
 export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 

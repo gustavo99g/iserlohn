@@ -391,10 +391,10 @@ export default function App() {
     if (!api.isAndroid) throw "abrir jogos por aqui só funciona no Android por enquanto";
     try {
       if (l.kind !== "soon") store.setRunning(rom, g.system, g.path, emuOf(g, l));
-      if (l.kind === "retroarch") await api.launchRetroArch(pkg, rom, l.core);
+      if (l.kind === "retroarch") await api.launchRetroArch(pkg, rom, l.core, prefs.closeEmulator);
       else if (l.kind === "app") {
         const x = l.app.launch;
-        await api.launchIntent({ packageName: pkg, activity: x.activity, action: x.action, category: x.category, data: x.data, extras: x.extras, romPath: rom });
+        await api.launchIntent({ packageName: pkg, activity: x.activity, action: x.action, category: x.category, data: x.data, extras: x.extras, romPath: rom, closeOnExit: prefs.closeEmulator });
       }
     } catch (e) {
       store.takeRunning();

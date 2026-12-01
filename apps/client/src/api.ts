@@ -51,9 +51,9 @@ export const launchDesktop = (retroarch: string, corePath: string, romPath: stri
   });
 
 // Comandos do plugin (plugins/android). O prefixo é "plugin:<nome>|".
-export const launchRetroArch = (packageName: string, romPath: string, core: string) =>
+export const launchRetroArch = (packageName: string, romPath: string, core: string, closeOnExit = false) =>
   invoke<{ startedAt: number }>("plugin:iserlohn|launch_retroarch", {
-    payload: { packageName, romPath, core },
+    payload: { packageName, romPath, core, closeOnExit },
   });
 export type Volume = {
   uuid: string;
@@ -94,7 +94,8 @@ export const scanLibrary = (romsDir: string, mediaDir: string, systems: { id: st
 
 /** Miniatura em cache de uma imagem do aparelho, com o tamanho da original. */
 export type Thumb = { path: string; width: number; height: number };
-export const thumbnail = (path: string, width: number) => invoke<Thumb>("thumbnail", { path, width });
+/** `blur`: miniatura já desfocada, para fundo de imagem pequena. */
+export const thumbnail = (path: string, width: number, blur = false) => invoke<Thumb>("thumbnail", { path, width, blur });
 
 /** Caminho no aparelho -> URL que a WebView consegue mostrar (protocolo asset do Tauri). */
 // Arquivo trocado no mesmo caminho (capa nova com o mesmo nome): a WebView mostraria a antiga do cache.
@@ -181,6 +182,8 @@ export const launchIntent = (req: {
   extras?: Record<string, string>;
   category?: string;
   romPath?: string;
+  /** Fecha o emulador quando o Iserlohn volta para a frente. */
+  closeOnExit?: boolean;
 }) => invoke<{ startedAt: number }>("plugin:iserlohn|launch_intent", { payload: req });
 /** Abre um endereço no navegador ou na loja (página para instalar um emulador). */
 export const openUrl = (url: string) => launchIntent({ packageName: "", data: url });

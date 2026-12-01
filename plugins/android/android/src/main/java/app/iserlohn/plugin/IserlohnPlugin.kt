@@ -35,6 +35,7 @@ class LaunchArgs {
     var packageName: String = "com.retroarch.aarch64"
     lateinit var romPath: String
     lateinit var core: String
+    var closeOnExit: Boolean = false
 }
 
 // Abre qualquer emulador por intent. Os campos seguem o que o ES-DE usa em es_systems.xml.
@@ -51,6 +52,8 @@ class IntentArgs {
     var extras: Map<String, String>? = null
     /** Só para lembrar qual jogo está rodando (evento gameExited). */
     var romPath: String = ""
+    /** Fecha o emulador quando o Iserlohn volta para a frente. */
+    var closeOnExit: Boolean = false
 }
 
 @InvokeArg
@@ -91,6 +94,8 @@ private val KNOWN_EMULATORS = linkedMapOf(
 private const val PREFS = "iserlohn"
 private const val KEY_ROM = "running_rom"
 private const val KEY_STARTED = "running_started_at"
+/** Pacote do emulador a fechar quando o jogo acabar (só com a opção ligada). */
+private const val KEY_CLOSE = "running_close_pkg"
 
 @TauriPlugin
 class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
@@ -172,7 +177,8 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         val startedAt = System.currentTimeMillis()
-        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt).apply()
+        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt)
+            .putString(KEY_CLOSE, if (args.closeOnExit) args.packageName else null).apply()
 
         val ret = JSObject()
         ret.put("startedAt", startedAt)
@@ -298,7 +304,8 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         val startedAt = System.currentTimeMillis()
-        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt).apply()
+        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt)
+            .putString(KEY_CLOSE, if (args.closeOnExit) pkg else null).apply()
         val ret = JSObject()
         ret.put("startedAt", startedAt)
         invoke.resolve(ret)
@@ -341,7 +348,20 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         appState(true)
         val rom = prefs.getString(KEY_ROM, null) ?: return
         val startedAt = prefs.getLong(KEY_STARTED, 0L)
-        prefs.edit().remove(KEY_ROM).remove(KEY_STARTED).apply()
+        val close = prefs.getString(KEY_CLOSE, null)
+        prefs.edit().remove(KEY_ROM).remove(KEY_STARTED).remove(KEY_CLOSE).apply()
+        // O jogo acabou: fecha o emulador, que senão fica aberto em segundo plano. Espera uns
+        // segundos para ele terminar de gravar o que grava ao sair da frente (onStop).
+        if (!close.isNullOrBlank()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                try {
+                    val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                    am.killBackgroundProcesses(close)
+                } catch (e: Exception) {
+                    // Sem a permissão ou o emulador voltou para a frente: deixa aberto.
+                }
+            }, 3000)
+        }
 
         val endedAt = System.currentTimeMillis()
         val data = JSObject()
