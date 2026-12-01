@@ -62,6 +62,8 @@ pub struct GameSaves {
     states: Vec<FoundSave>,
     /// Nome para mostrar de alguns itens (save do PPSSPP, slot do state), por caminho.
     labels: std::collections::HashMap<String, String>,
+    /// Códigos de disco achados pelos states que mudaram desde `since_ms`, para o app guardar.
+    serials: Vec<String>,
 }
 
 /// Pastas onde o RetroArch costuma gravar os save states.
@@ -145,20 +147,47 @@ fn pcsx2_card_dirs() -> Vec<PathBuf> {
     .iter()
     .map(|p| root.join(p).join("files/memcards"))
     .collect();
-    dirs.extend(root_dirs_with(&["armsx2", "nethersx2", "aethersx2"], "memcards"));
+    dirs.extend(root_dirs_with(
+        &["armsx2", "nethersx2", "aethersx2"],
+        "memcards",
+    ));
     dirs
+}
+
+/// A pasta `sub` ao lado de cada pasta de cartões (`memcards` vira `savestates`, por exemplo).
+fn sibling_dirs(card_dirs: &[PathBuf], sub: &str) -> Vec<PathBuf> {
+    card_dirs
+        .iter()
+        .filter_map(|d| d.parent().map(|p| p.join(sub)))
+        .collect()
+}
+
+fn to_labels(labels: Vec<(PathBuf, String)>) -> std::collections::HashMap<String, String> {
+    labels
+        .into_iter()
+        .map(|(p, l)| (p.to_string_lossy().into_owned(), l))
+        .collect()
 }
 
 /// Saves e save states do jogo, conforme o emulador que abre ele (`emulator`, id do manifesto):
 /// RetroArch (padrão) nas pastas dele; DuckStation pelos cartões de memória (achados pelo título,
 /// `names`); PPSSPP pelo título no `PARAM.SFO`; ARMSX2 e NetherSX2 pelos cartões, que são de todos
-/// os jogos. Os outros ainda não têm onde procurar e voltam vazios.
+/// os jogos. Os states do DuckStation e do PCSX2 usam o código do disco: entram os de `serials` e
+/// os que mudaram desde `since_ms`. Os outros emuladores ainda não têm onde procurar.
 #[tauri::command]
 pub async fn game_saves(
     rom_path: String,
     emulator: Option<String>,
     names: Option<Vec<String>>,
+    serials: Option<Vec<String>>,
+    since_ms: Option<u64>,
 ) -> GameSaves {
+    let serials = serials.unwrap_or_default();
+    let by_serial = |dirs: Vec<PathBuf>| {
+        let (states, labels, learned) =
+            iserlohn_core::saves::find_serial_states(&dirs, &serials, since_ms);
+        (states, to_labels(labels), learned)
+    };
     let rom = PathBuf::from(&rom_path);
     let mut names = names.unwrap_or_default();
     if let Some(stem) = rom.file_stem() {
@@ -168,32 +197,42 @@ pub async fn game_saves(
         saves: Vec::new(),
         states: Vec::new(),
         labels: Default::default(),
+        serials: Vec::new(),
     };
     match emulator.as_deref().unwrap_or("retroarch") {
         "retroarch" => GameSaves {
             saves: iserlohn_core::saves::find_saves(&rom, &default_save_dirs(&rom)),
             states: iserlohn_core::saves::find_states(&rom, &default_state_dirs(&rom)),
-            labels: Default::default(),
-        },
-        "duckstation" => GameSaves {
-            saves: iserlohn_core::saves::find_memcards(&names, &duckstation_card_dirs()),
             ..empty()
         },
+        "duckstation" => {
+            let (states, labels, serials) =
+                by_serial(sibling_dirs(&duckstation_card_dirs(), "savestates"));
+            GameSaves {
+                saves: iserlohn_core::saves::find_memcards(&names, &duckstation_card_dirs()),
+                states,
+                labels,
+                serials,
+            }
+        }
         "ppsspp" => {
             let (saves, states, labels) = iserlohn_core::saves::find_ppsspp(&names, &ppsspp_dirs());
             GameSaves {
                 saves,
                 states,
-                labels: labels
-                    .into_iter()
-                    .map(|(p, l)| (p.to_string_lossy().into_owned(), l))
-                    .collect(),
+                labels: to_labels(labels),
+                serials: Vec::new(),
             }
         }
-        "armsx2" | "nethersx2" => GameSaves {
-            saves: iserlohn_core::saves::find_ps2_cards(&pcsx2_card_dirs()),
-            ..empty()
-        },
+        "armsx2" | "nethersx2" => {
+            let (states, labels, serials) = by_serial(sibling_dirs(&pcsx2_card_dirs(), "sstates"));
+            GameSaves {
+                saves: iserlohn_core::saves::find_ps2_cards(&pcsx2_card_dirs()),
+                states,
+                labels,
+                serials,
+            }
+        }
         _ => empty(),
     }
 }

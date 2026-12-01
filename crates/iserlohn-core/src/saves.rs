@@ -190,7 +190,10 @@ pub fn read_sfo(path: &Path) -> std::collections::HashMap<String, String> {
     let Ok(b) = fs::read(path) else {
         return out;
     };
-    let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize);
+    let u16_at = |o: usize| {
+        b.get(o..o + 2)
+            .map(|x| u16::from_le_bytes([x[0], x[1]]) as usize)
+    };
     let u32_at = |o: usize| {
         b.get(o..o + 4)
             .map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize)
@@ -203,7 +206,9 @@ pub fn read_sfo(path: &Path) -> std::collections::HashMap<String, String> {
     };
     for i in 0..n.min(64) {
         let e = 20 + i * 16;
-        let (Some(k), Some(fmt), Some(len), Some(d)) = (u16_at(e), u16_at(e + 2), u32_at(e + 4), u32_at(e + 12)) else {
+        let (Some(k), Some(fmt), Some(len), Some(d)) =
+            (u16_at(e), u16_at(e + 2), u32_at(e + 4), u32_at(e + 12))
+        else {
             break;
         };
         let Some(key) = b.get(keys + k..).and_then(|r| r.split(|c| *c == 0).next()) else {
@@ -215,7 +220,10 @@ pub fn read_sfo(path: &Path) -> std::collections::HashMap<String, String> {
         }
         if let Some(v) = b.get(data + d..data + d + len) {
             let v = String::from_utf8_lossy(v.split(|c| *c == 0).next().unwrap_or(v));
-            out.insert(String::from_utf8_lossy(key).into_owned(), v.trim().to_string());
+            out.insert(
+                String::from_utf8_lossy(key).into_owned(),
+                v.trim().to_string(),
+            );
         }
     }
     out
@@ -229,7 +237,11 @@ pub fn find_ppsspp(
     names: &[String],
     psp_dirs: &[PathBuf],
 ) -> (Vec<FoundSave>, Vec<FoundSave>, Vec<(PathBuf, String)>) {
-    let wanted: Vec<String> = names.iter().map(|n| loose(n)).filter(|n| !n.is_empty()).collect();
+    let wanted: Vec<String> = names
+        .iter()
+        .map(|n| loose(n))
+        .filter(|n| !n.is_empty())
+        .collect();
     let mut saves = Vec::new();
     let mut states = Vec::new();
     let mut labels = Vec::new();
@@ -241,7 +253,9 @@ pub fn find_ppsspp(
         for e in rd.flatten() {
             let dir = e.path();
             let sfo = read_sfo(&dir.join("PARAM.SFO"));
-            let Some(title) = sfo.get("TITLE") else { continue };
+            let Some(title) = sfo.get("TITLE") else {
+                continue;
+            };
             if !wanted.contains(&loose(title)) {
                 continue;
             }
@@ -256,14 +270,21 @@ pub fn find_ppsspp(
                     modified = modified.max(m.modified().map(to_ms).unwrap_or(0));
                 }
             }
-            let Ok(sha1) = sha1_file(&dir.join("PARAM.SFO")) else { continue };
+            let Ok(sha1) = sha1_file(&dir.join("PARAM.SFO")) else {
+                continue;
+            };
             let label = sfo
                 .get("SAVEDATA_TITLE")
                 .filter(|t| !t.is_empty())
                 .cloned()
                 .unwrap_or(folder);
             labels.push((dir.clone(), label));
-            saves.push(FoundSave { path: dir, size, modified_ms: modified, sha1 });
+            saves.push(FoundSave {
+                path: dir,
+                size,
+                modified_ms: modified,
+                sha1,
+            });
         }
     }
     for psp in psp_dirs {
@@ -329,6 +350,75 @@ pub fn find_ps2_cards(dirs: &[PathBuf]) -> Vec<FoundSave> {
     found
 }
 
+/// Código do disco e rótulo de um save state do DuckStation (`SLUS-01234_1.sav`,
+/// `SLUS-01234_resume.sav`) ou do PCSX2 (`SLUS-20946 (ABCD1234).01.p2s`).
+pub fn serial_state(file: &str) -> Option<(String, String)> {
+    let lower = file.to_lowercase();
+    if let Some(stem) = lower.strip_suffix(".sav").map(|_| &file[..file.len() - 4]) {
+        let (serial, slot) = stem.rsplit_once('_')?;
+        let label = if slot.eq_ignore_ascii_case("resume") {
+            "Save state automático".to_string()
+        } else {
+            format!("Save state, slot {}", slot.parse::<u32>().ok()?)
+        };
+        return Some((serial.to_string(), label));
+    }
+    if let Some(stem) = lower.strip_suffix(".p2s").map(|_| &file[..file.len() - 4]) {
+        let (head, slot) = stem.rsplit_once('.')?;
+        let serial = head.split(" (").next().unwrap_or(head).trim();
+        let label = match slot.parse::<u32>() {
+            Ok(n) => format!("Save state, slot {n}"),
+            Err(_) => "Save state".to_string(),
+        };
+        return Some((serial.to_string(), label));
+    }
+    None
+}
+
+/// Save states que usam o código do disco no nome (DuckStation, ARMSX2, NetherSX2). Entram os do
+/// código já conhecido (`serials`) e os que mudaram a partir de `since_ms` (o jogo que acabou de
+/// rodar é o único que pode ter mexido neles). Volta os states, o rótulo de cada um e os códigos
+/// achados pelo horário, para o app lembrar deles da próxima vez.
+pub fn find_serial_states(
+    dirs: &[PathBuf],
+    serials: &[String],
+    since_ms: Option<u64>,
+) -> (Vec<FoundSave>, Vec<(PathBuf, String)>, Vec<String>) {
+    let mut found = Vec::new();
+    let mut labels = Vec::new();
+    let mut learned: Vec<String> = Vec::new();
+    for dir in dirs {
+        let Ok(rd) = fs::read_dir(dir) else { continue };
+        for e in rd.flatten() {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some((serial, label)) = serial_state(&name) else {
+                continue;
+            };
+            let Ok(meta) = e.metadata() else { continue };
+            let modified_ms = meta.modified().map(to_ms).unwrap_or(0);
+            let known = serials.iter().any(|s| s.eq_ignore_ascii_case(&serial));
+            let recent = since_ms.is_some_and(|t| modified_ms >= t);
+            if !known && !recent {
+                continue;
+            }
+            if !known && !learned.contains(&serial) {
+                learned.push(serial.clone());
+            }
+            let Ok(sha1) = sha1_file(&path) else { continue };
+            labels.push((path.clone(), label));
+            found.push(FoundSave {
+                size: meta.len(),
+                modified_ms,
+                sha1,
+                path,
+            });
+        }
+    }
+    found.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
+    (found, labels, learned)
+}
+
 fn to_ms(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -381,7 +471,14 @@ mod tests {
         let psp = dir.path().join("PSP");
         let save = psp.join("SAVEDATA/ULUS10336DATA00");
         fs::create_dir_all(&save).unwrap();
-        fs::write(save.join("PARAM.SFO"), sfo(&[("TITLE", "Crisis Core: Final Fantasy VII"), ("SAVEDATA_TITLE", "Capítulo 3")])).unwrap();
+        fs::write(
+            save.join("PARAM.SFO"),
+            sfo(&[
+                ("TITLE", "Crisis Core: Final Fantasy VII"),
+                ("SAVEDATA_TITLE", "Capítulo 3"),
+            ]),
+        )
+        .unwrap();
         fs::write(save.join("DATA.BIN"), b"x").unwrap();
         let other = psp.join("SAVEDATA/ULUS10041DATA00");
         fs::create_dir_all(&other).unwrap();
@@ -391,13 +488,52 @@ mod tests {
         fs::write(st.join("ULUS10336_1.00_0.ppst"), b"s").unwrap();
         fs::write(st.join("ULUS10041_1.00_0.ppst"), b"s").unwrap();
 
-        let (saves, states, labels) = find_ppsspp(&["Crisis Core - Final Fantasy VII (USA)".into()], &[psp]);
+        let (saves, states, labels) =
+            find_ppsspp(&["Crisis Core - Final Fantasy VII (USA)".into()], &[psp]);
         assert_eq!(saves.len(), 1);
         assert!(saves[0].path.ends_with("ULUS10336DATA00"));
         assert_eq!(states.len(), 1);
         assert!(states[0].path.ends_with("ULUS10336_1.00_0.ppst"));
         assert!(labels.iter().any(|(_, l)| l == "Capítulo 3"));
         assert!(labels.iter().any(|(_, l)| l == "Slot 1"));
+    }
+
+    #[test]
+    fn states_pelo_codigo_do_disco() {
+        assert_eq!(
+            serial_state("SLUS-01234_1.sav"),
+            Some(("SLUS-01234".into(), "Save state, slot 1".into()))
+        );
+        assert_eq!(
+            serial_state("SLUS-01234_resume.sav"),
+            Some(("SLUS-01234".into(), "Save state automático".into()))
+        );
+        assert_eq!(
+            serial_state("SLUS-20946 (ABCD1234).02.p2s"),
+            Some(("SLUS-20946".into(), "Save state, slot 2".into()))
+        );
+        assert_eq!(serial_state("SLUS-20946 (ABCD1234).02.p2s.backup"), None);
+        assert_eq!(serial_state("Crash.srm"), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("SLUS-01234_1.sav"), b"a").unwrap();
+        fs::write(dir.path().join("SCES-00001_2.sav"), b"b").unwrap();
+        let dirs = [dir.path().to_path_buf()];
+        // Pelo código já conhecido.
+        let (found, labels, learned) = find_serial_states(&dirs, &["slus-01234".into()], None);
+        assert_eq!(found.len(), 1);
+        assert_eq!(labels[0].1, "Save state, slot 1");
+        assert!(learned.is_empty());
+        // Pelo horário: entram todos que mudaram e os códigos voltam para o app guardar.
+        let (found, _, mut learned) = find_serial_states(&dirs, &[], Some(0));
+        learned.sort();
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            learned,
+            vec!["SCES-00001".to_string(), "SLUS-01234".to_string()]
+        );
+        // Sem código e sem horário, nada.
+        assert!(find_serial_states(&dirs, &[], None).0.is_empty());
     }
 
     #[test]

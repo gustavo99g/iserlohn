@@ -24,13 +24,15 @@ export const pingServer = (server: string, token: string) =>
 export const findSaves = (romPath: string, extraDirs: string[] = []) =>
   invoke<FoundSave[]>("find_saves", { romPath, extraDirs });
 /** `labels`: nome para mostrar de alguns itens (save do PPSSPP, slot do state), por caminho. */
-export type GameSaves = { saves: FoundSave[]; states: FoundSave[]; labels?: Record<string, string> };
+export type GameSaves = { saves: FoundSave[]; states: FoundSave[]; labels?: Record<string, string>; serials?: string[] };
 /**
- * Saves (`.srm`) e save states do jogo nas pastas do RetroArch, do mais novo para o mais antigo.
- * No PS1 (`system` "psx"), os cartões de memória do DuckStation, achados pelos nomes do jogo em `names`.
+ * Saves e save states do jogo, do mais novo para o mais antigo, nas pastas do emulador que abre ele
+ * (`emulator`, id do manifesto: `retroarch`, `duckstation`, `ppsspp`...). `names` acha os cartões e
+ * saves pelo título. Os states do DuckStation e do PCSX2 usam o código do disco: entram os de
+ * `serials` e os que mudaram desde `sinceMs`; os códigos achados assim voltam em `serials`.
  */
-/** `emulator`: id do manifesto do emulador que abre o jogo (`retroarch`, `duckstation`, `ppsspp`...). */
-export const gameSaves = (romPath: string, emulator?: string, names?: string[]) => invoke<GameSaves>("game_saves", { romPath, emulator, names });
+export const gameSaves = (romPath: string, emulator?: string, names?: string[], serials?: string[], sinceMs?: number) =>
+  invoke<GameSaves>("game_saves", { romPath, emulator, names, serials, sinceMs: sinceMs === undefined ? undefined : Math.max(0, Math.floor(sinceMs)) });
 export const uploadSave = (args: {
   server: string;
   token: string;

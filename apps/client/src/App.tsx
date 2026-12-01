@@ -243,6 +243,7 @@ export default function App() {
         emuId: running.emuId,
         emuName: running.emuName,
         names: running.names,
+        serials: store.serialsOf(game),
       });
     });
     return () => {
@@ -362,7 +363,7 @@ export default function App() {
     }
     sound("ok");
     const emu = emuOf(g, l);
-    setOpening({ game: g, rom: g.path, l, pkg, op: { emulator: l.app.name, packageName: pkg, core: l.kind === "retroarch" ? l.core : undefined, emuId: emu.id, names: emu.names } });
+    setOpening({ game: g, rom: g.path, l, pkg, op: { emulator: l.app.name, packageName: pkg, core: l.kind === "retroarch" ? l.core : undefined, emuId: emu.id, names: emu.names, serials: store.serialsOf(g.path) } });
   };
   /** Chamado pela tela "Abrindo" depois de conferir o save e o emulador. Erro aparece na própria tela. */
   const launch = async (g: Entry, rom: string, l: Launcher, pkg: string) => {

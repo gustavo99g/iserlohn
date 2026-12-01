@@ -128,7 +128,7 @@ export function Details({
   useEffect(() => {
     setFiles(null);
     api
-      .gameSaves(game.path, emuId, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)])
+      .gameSaves(game.path, emuId, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)], store.serialsOf(game.path))
       .then(setFiles)
       .catch(() => setFiles({ saves: [], states: [] }));
   }, [game.path, game.stem, game.discs, emuId, title]);
@@ -205,10 +205,10 @@ export function Details({
   // O que dizer quando não acha nada, por emulador.
   const EMPTY: Record<string, { saves: [string, string]; states: [string, string]; where: string }> = {
     retroarch: { saves: ["Nenhum save ainda", "O save aparece aqui depois que você salvar no jogo"], states: ["Nenhum save state ainda", "Os states do RetroArch aparecem aqui (menu do RetroArch, Salvar state)"], where: "RetroArch/saves e RetroArch/states" },
-    duckstation: { saves: ["Nenhum cartão de memória ainda", "O cartão do DuckStation aparece aqui depois que você salvar no jogo"], states: ["Save states do DuckStation", "Ainda não aparecem aqui: o DuckStation dá a eles o código do disco, não o nome"], where: "Cartões de memória do DuckStation" },
+    duckstation: { saves: ["Nenhum cartão de memória ainda", "O cartão do DuckStation aparece aqui depois que você salvar no jogo"], states: ["Nenhum save state achado", "Os states do DuckStation usam o código do disco: aparecem aqui depois da primeira sessão em que você salvar um"], where: "Cartões de memória do DuckStation" },
     ppsspp: { saves: ["Nenhum save do PPSSPP ainda", "Aparece aqui depois que você salvar no jogo (PSP/SAVEDATA)"], states: ["Nenhum save state ainda", "Os states do PPSSPP aparecem depois do primeiro save do jogo: ele usa o código do jogo, que vem do save"], where: "PSP/SAVEDATA e PSP/PPSSPP_STATE" },
-    armsx2: { saves: ["Nenhum cartão de memória achado", "O cartão do ARMSX2 é um só para todos os jogos, em memcards. Se a pasta dele está em Android/data, o Android esconde"], states: ["Save states do ARMSX2", "Ainda não aparecem aqui: o ARMSX2 dá a eles o código do disco, não o nome"], where: "Cartões de memória do ARMSX2" },
-    nethersx2: { saves: ["Nenhum cartão de memória achado", "O cartão do NetherSX2 é um só para todos os jogos, em memcards. Se a pasta dele está em Android/data, o Android esconde"], states: ["Save states do NetherSX2", "Ainda não aparecem aqui: o NetherSX2 dá a eles o código do disco, não o nome"], where: "Cartões de memória do NetherSX2" },
+    armsx2: { saves: ["Nenhum cartão de memória achado", "O cartão do ARMSX2 é um só para todos os jogos, em memcards. Se a pasta dele está em Android/data, o Android esconde"], states: ["Nenhum save state achado", "Os states do ARMSX2 usam o código do disco: aparecem aqui depois da primeira sessão em que você salvar um"], where: "Cartões de memória do ARMSX2" },
+    nethersx2: { saves: ["Nenhum cartão de memória achado", "O cartão do NetherSX2 é um só para todos os jogos, em memcards. Se a pasta dele está em Android/data, o Android esconde"], states: ["Nenhum save state achado", "Os states do NetherSX2 usam o código do disco: aparecem aqui depois da primeira sessão em que você salvar um"], where: "Cartões de memória do NetherSX2" },
   };
   const empty = EMPTY[emuId] ?? {
     saves: [`Saves do ${emuName}`, `Ainda não aparecem aqui: ficam na pasta do ${emuName}, que costuma estar em Android/data, escondida dos outros apps`],

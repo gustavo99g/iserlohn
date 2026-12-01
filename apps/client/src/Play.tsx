@@ -14,7 +14,7 @@ type Step = { state: StepState; text: string };
 export { coreName };
 
 /** `emuId`: id do manifesto ou "retroarch", para procurar os saves onde esse emulador guarda. */
-export type Opening = { emulator: string; packageName: string; core?: string; emuId: string; names: string[] };
+export type Opening = { emulator: string; packageName: string; core?: string; emuId: string; names: string[]; serials?: string[] };
 
 const Check = () => (
   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -78,7 +78,7 @@ export function Launching({
     const set = (i: number, s: Step) => setSteps((all) => all.map((x, j) => (j === i ? s : x)));
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     (async () => {
-      const found = await api.gameSaves(rom, opening.emuId, opening.names).catch(() => null);
+      const found = await api.gameSaves(rom, opening.emuId, opening.names, opening.serials).catch(() => null);
       const last = found?.saves[0] ?? found?.states[0];
       if (cancelled.current) return;
       set(0, { state: "done", text: last ? `Save mais recente encontrado (${whenShort(last.modified_ms)})` : "Nenhum save ainda: o jogo começa do zero" });
@@ -174,6 +174,9 @@ export type Ended = {
   emuId?: string;
   emuName?: string;
   names?: string[];
+  /** Caminho do jogo na biblioteca e os códigos de disco já conhecidos dele. */
+  game?: string;
+  serials?: string[];
 };
 
 type SaveRow = { name: string; path: string };
@@ -193,12 +196,12 @@ const savesWhere = (emuId: string, emuName: string) => {
     case "retroarch":
       return "ao lado da ROM, em RetroArch/saves e em RetroArch/states";
     case "duckstation":
-      return "nos cartões de memória do DuckStation";
+      return "nos cartões de memória e nos save states do DuckStation";
     case "ppsspp":
       return "em PSP/SAVEDATA e PSP/PPSSPP_STATE";
     case "armsx2":
     case "nethersx2":
-      return `nos cartões de memória do ${emuName}`;
+      return `nos cartões de memória e nos save states do ${emuName}`;
     default:
       return `na pasta do ${emuName}, que o Android esconde dos outros apps`;
   }
@@ -214,15 +217,17 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
     // Folga de alguns segundos: o relógio do arquivo e o da sessão nem sempre batem.
     const since = ended.startedAt - 5000;
     api
-      .gameSaves(ended.rom, ended.emuId ?? "retroarch", ended.names)
-      .then((f) =>
+      .gameSaves(ended.rom, ended.emuId ?? "retroarch", ended.names, ended.serials, since)
+      .then((f) => {
+        // Códigos de disco achados pelos states desta sessão: os Detalhes passam a achar esses states.
+        if (ended.game) store.addSerials(ended.game, f.serials ?? []);
         setRows([
           ...f.saves.filter((s) => s.modified_ms >= since).map((s) => ({ name: fileName(s.path), path: `${relPath(s.path)} · alterado às ${store.formatClock(s.modified_ms)}` })),
-          ...f.states.filter((s) => s.modified_ms >= since).map((s) => ({ name: stateLabel(s.path), path: `${relPath(s.path)} · alterado às ${store.formatClock(s.modified_ms)}` })),
-        ]),
-      )
+          ...f.states.filter((s) => s.modified_ms >= since).map((s) => ({ name: f.labels?.[s.path] ?? stateLabel(s.path), path: `${relPath(s.path)} · alterado às ${store.formatClock(s.modified_ms)}` })),
+        ]);
+      })
       .catch(() => setRows([]));
-  }, [ended.rom, ended.startedAt, ended.emuId, ended.names]);
+  }, [ended.rom, ended.startedAt, ended.emuId, ended.names, ended.serials, ended.game]);
 
   const actions = [onHome, onAgain];
   const where = savesWhere(ended.emuId ?? "retroarch", ended.emuName ?? "RetroArch");

@@ -29,7 +29,8 @@ Se a aba de saves continuar vazia no Odin, a saída é mudar a pasta de dados do
 A aba de saves dos Detalhes segue o emulador que abre o jogo:
 
 - **PPSSPP**: lê o título de cada `PSP/SAVEDATA/*/PARAM.SFO` e compara com o nome do jogo do mesmo jeito do DuckStation. Os save states (`PSP/PPSSPP_STATE/<código>*.ppst`) aparecem pelo código do jogo tirado das pastas de save que bateram. Procura em `/storage/emulated/0/PSP` e em `Android/data/org.ppsspp.ppsspp(gold)/files/PSP`.
-- **ARMSX2 e NetherSX2**: mostram os cartões de memória (`memcards/*.ps2`) das pastas de dados na raiz da memória interna. O cartão é um só para todos os jogos, por isso a aba avisa. Os states usam o código do disco e ainda não aparecem.
+- **ARMSX2 e NetherSX2**: mostram os cartões de memória (`memcards/*.ps2`) das pastas de dados na raiz da memória interna. O cartão é um só para todos os jogos, por isso a aba avisa.
+- **States com o código do disco** (DuckStation em `savestates/SLUS-01234_1.sav`, ARMSX2 e NetherSX2 em `sstates/SLUS-20946 (CRC).01.p2s`): o nome não diz qual jogo é. No fim da sessão, o Iserlohn pega os states dessas pastas que mudaram enquanto o jogo rodava, guarda o código do disco no jogo, e daí em diante os Detalhes acham os states por esse código.
 - **Dolphin, Eden e os outros**: os dados ficam em `Android/data`, que o Android esconde. A aba explica isso em vez de ficar vazia.
 
 ## Comandos do plugin

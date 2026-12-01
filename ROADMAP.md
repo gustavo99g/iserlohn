@@ -66,7 +66,7 @@ Para confirmar no Odin: as conquistas (chave e usuário do RA no build), a descr
 4. [x] "9c. Emulador não encontrado": instalar, escolher outro ou voltar
 5. [x] Saúde do aparelho na tela 9: BIOS de cada emulador (na pasta que ele lê, só em `games/BIOS` ou faltando), emulador não instalado e acesso aos arquivos
 6. [x] Mais emuladores por sistema, a conferir no Odin: ePSXe, Flycast, Redream, Yaba Sanshiro 2, Pizza Boy GB/GBA, Snes9x EX+ e Citron. Na configuração inicial só aparecem os padrões e os instalados
-7. [x] Saves dos standalone nos Detalhes: PPSSPP (saves pelo `PARAM.SFO` e states pelo código), cartões do ARMSX2/NetherSX2. Falta: states do DuckStation e do PCSX2 pelo código do disco, cartões do Dolphin (`Android/data` escondido)
+7. [x] Saves dos standalone nos Detalhes: PPSSPP (saves pelo `PARAM.SFO` e states pelo código), cartões do ARMSX2/NetherSX2. States do DuckStation e do PCSX2 pelo código do disco, aprendido no fim da sessão. Falta: cartões do Dolphin (`Android/data` escondido)
 
 Novos sistemas: PSP, GameCube e Wii saem do "Em breve" (PPSSPP e Dolphin, com os núcleos do RetroArch como opção), PS2 abre pelo ARMSX2 (NetherSX2 de opção), Switch pelo Eden e entra o 3DS (Azahar).
 

@@ -101,6 +101,15 @@ export const formatWhen = (at: number) => {
 export const loadFavs = () => new Set(read<string[]>("lib:favs", []));
 export const saveFavs = (favs: Set<string>) => write("lib:favs", [...favs]);
 
+/** Códigos de disco de cada jogo (pelo caminho), aprendidos pelos save states do fim da sessão. */
+export const serialsOf = (game: string) => read<Record<string, string[]>>("lib:serials", {})[game] ?? [];
+export const addSerials = (game: string, serials: string[]) => {
+  if (!serials.length) return;
+  const all = read<Record<string, string[]>>("lib:serials", {});
+  all[game] = [...new Set([...(all[game] ?? []), ...serials])];
+  write("lib:serials", all);
+};
+
 /** Jogos escondidos da lista (por caminho da ROM). Nada é apagado do cartão. */
 export const loadHidden = () => new Set(read<string[]>("lib:hidden", []));
 export const saveHidden = (h: Set<string>) => write("lib:hidden", [...h]);
