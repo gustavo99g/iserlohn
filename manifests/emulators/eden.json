@@ -1,10 +1,10 @@
 {
   "id": "eden",
   "name": "Eden",
-  "packages": ["dev.eden.eden_emulator"],
+  "packages": ["dev.eden.eden_emulator", "dev.legacy.eden_emulator"],
   "systems": ["switch"],
   "recommended": ["switch"],
-  "launch": { "activity": "org.yuzu.yuzu_emu.activities.EmulationActivity", "action": "android.intent.action.VIEW", "data": "{provider}" },
+  "launch": { "activity": "org.yuzu.yuzu_emu.activities.EmulationActivity", "action": "android.nfc.action.TECH_DISCOVERED", "data": "{provider}" },
   "install": "https://github.com/eden-emulator/Releases/releases",
   "note": "Precisa das chaves (prod.keys) e do firmware instalados dentro dele",
   "status": "a conferir"

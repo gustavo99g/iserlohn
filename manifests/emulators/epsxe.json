@@ -3,7 +3,7 @@
   "name": "ePSXe",
   "packages": ["com.epsxe.ePSXe"],
   "systems": ["psx"],
-  "launch": { "activity": "com.epsxe.ePSXe.ePSXe", "extras": { "com.epsxe.ePSXe.isoName": "{path}" } },
+  "launch": { "activity": ".ePSXe", "action": "android.intent.action.MAIN", "extras": { "com.epsxe.ePSXe.isoName": "{path}" } },
   "install": "https://play.google.com/store/apps/details?id=com.epsxe.ePSXe",
   "bios": ["epsxe/bios"],
   "status": "a conferir"

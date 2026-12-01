@@ -70,6 +70,10 @@ private val KNOWN_EMULATORS = linkedMapOf(
     "org.dolphinemu.dolphinemu" to "Dolphin",
     "org.azahar_emu.azahar" to "Azahar",
     "dev.eden.eden_emulator" to "Eden",
+    "come.nanodata.armsx2" to "ARMSX2",
+    "com.armsx2.nightly" to "ARMSX2",
+    "dev.legacy.eden_emulator" to "Eden",
+    "xyz.aethersx2.cturnip" to "NetherSX2",
     "io.github.lime3ds.android" to "Azahar",
     "org.citron.citron_emu" to "Citron",
     "com.epsxe.ePSXe" to "ePSXe",
@@ -235,8 +239,13 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         val rom = args.romPath
         try {
             args.data?.takeIf { it.isNotBlank() }?.let {
-                intent.data = Uri.parse(expand(it, rom))
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val uri = Uri.parse(expand(it, rom))
+                intent.data = uri
+                // Só dá para repassar permissão do que é nosso ({provider}). Num {saf}, o emulador
+                // usa o acesso que ele mesmo tem à pasta dos jogos; pedir a permissão aqui derruba a intent.
+                if (uri.authority == "${activity.packageName}.iserlohn.roms") {
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
             }
             args.extras?.forEach { (k, v) -> intent.putExtra(k, expand(v, rom)) }
         } catch (e: IllegalArgumentException) {

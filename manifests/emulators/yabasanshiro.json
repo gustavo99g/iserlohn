@@ -3,7 +3,7 @@
   "name": "Yaba Sanshiro 2",
   "packages": ["org.devmiyax.yabasanshioro2.pro", "org.devmiyax.yabasanshioro2"],
   "systems": ["saturn"],
-  "launch": { "activity": "org.uoyabause.android.Yabause", "extras": { "org.uoyabause.android.FileNameEx": "{path}" } },
+  "launch": { "activity": "org.uoyabause.android.Yabause", "action": "android.intent.action.VIEW", "extras": { "org.uoyabause.android.FileNameUri": "{saf}" } },
   "install": "https://play.google.com/store/apps/details?id=org.devmiyax.yabasanshioro2",
   "note": "Roda sem BIOS (HLE); com a BIOS, mais jogos funcionam",
   "bios": ["yabause/bios"],

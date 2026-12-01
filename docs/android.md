@@ -87,31 +87,31 @@ Nem todo jogo tem mídia: sem capa, o app mostra um cartão com o nome.
 |---|---|---|---|---|
 | RetroArch (AArch64) | `com.retroarch.aarch64` | `com.retroarch.browser.retroactivity.RetroActivityFuture` | Extras `ROM`, `LIBRETRO`, `CONFIGFILE` | Validado na 0.1 |
 | DuckStation | `com.github.stenzek.duckstation` | `.EmulationActivity` | Extra `bootPath` com o caminho do arquivo | Validado na 0.2 |
-| PPSSPP | `org.ppsspp.ppsspp` | `.PpssppActivity` | `data` com `{provider}` (VIEW) | A conferir (0.4) |
-| NetherSX2 (Turnip) | `xyz.aethersx2.tturnip` | `xyz.aethersx2.android.EmulationActivity` | Extra `bootPath` com `{saf}` | A conferir (0.4) |
-| ARMSX2 | `com.armsx2` | (sem activity: o Android escolhe pela ação VIEW) | `data` com `{provider}` (VIEW) | A conferir (0.4), padrão do PS2 |
-| Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.MainActivity` | Extra `AutoStartFile` com `{saf}` | A conferir (0.4) |
-| Eden (Switch) | `dev.eden.eden_emulator` | `org.yuzu.yuzu_emu.activities.EmulationActivity` | `data` com `{provider}` (VIEW) | A conferir (0.4) |
-| Azahar (3DS) | `org.azahar_emu.azahar` | `org.citra.citra_emu.activities.EmulationActivity` | `data` com `{provider}` (VIEW) | A conferir (0.4) |
+| PPSSPP | `org.ppsspp.ppsspp(gold)` | `org.ppsspp.ppsspp.PpssppActivity` | VIEW, `data` com `{saf}` | A conferir (0.4) |
+| NetherSX2 | `xyz.aethersx2.tturnip` (e `cturnip`, `android`) | `xyz.aethersx2.android.EmulationActivity` | MAIN, extra `bootPath` com `{saf}` | A conferir (0.4) |
+| ARMSX2 | `com.armsx2` (e `come.nanodata.armsx2`, `com.armsx2.nightly`) | `com.armsx2.MainActivity` | VIEW, `data` com `{saf}` | A conferir (0.4), padrão do PS2. Sem activity, deu "activity não encontrada" (30/11) |
+| Dolphin | `org.dolphinemu.dolphinemu` | `.ui.main.TvMainActivity` | MAIN + LEANBACK_LAUNCHER, extra `AutoStartFile` com `{saf}` | A conferir (0.4) |
+| Eden (Switch) | `dev.eden.eden_emulator` (e `dev.legacy.eden_emulator`) | `org.yuzu.yuzu_emu.activities.EmulationActivity` | Ação `android.nfc.action.TECH_DISCOVERED`, `data` com `{provider}` | A conferir (0.4) |
+| Azahar (3DS) | `org.azahar_emu.azahar` (e `io.github.lime3ds.android`) | `org.citra.citra_emu.activities.EmulationActivity` | `data` com `{saf}` | A conferir (0.4) |
+| ePSXe | `com.epsxe.ePSXe` | `.ePSXe` | MAIN, extra `com.epsxe.ePSXe.isoName` com `{path}` | A conferir (0.4) |
+| Flycast | `com.flycast.emulator` | `com.flycast.emulator.MainActivity` | VIEW, `data` com `{saf}` | A conferir (0.4) |
+| Redream | `io.recompiled.redream` | `.MainActivity` | VIEW, `data` com `{saf}` | A conferir (0.4) |
+| Yaba Sanshiro 2 | `org.devmiyax.yabasanshioro2(.pro)` | `org.uoyabause.android.Yabause` | VIEW, extra `org.uoyabause.android.FileNameUri` com `{saf}` | A conferir (0.4) |
+| Pizza Boy GB / GBA | `it.dbtecno.pizzaboy(gba)(pro)` | `.MainActivity` | Extra `rom_uri` com `{saf}` | A conferir (0.4) |
+| Snes9x EX+ | `com.explusalpha.Snes9xPlus` | `com.imagine.BaseActivity` | `data` com `{saf}` | A conferir (0.4) |
+| Citron (Switch) | `org.citron.citron_emu` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4), não está no ES-DE |
 | Vita3K | `org.vita3k.emulator` | ? | ? | A conferir |
 | Cemu (Wii U) | `info.cemu.cemu` | ? | ? | A conferir |
 | Lemon | `dev.lemon.lemon_emulator` | ? | ? | A conferir |
-| ePSXe | `com.epsxe.ePSXe` | `com.epsxe.ePSXe.ePSXe` | Extra `com.epsxe.ePSXe.isoName` com `{path}` | A conferir (0.4) |
-| Flycast | `com.flycast.emulator` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
-| Redream | `io.recompiled.redream` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
-| Yaba Sanshiro 2 | `org.devmiyax.yabasanshioro2(.pro)` | `org.uoyabause.android.Yabause` | Extra `org.uoyabause.android.FileNameEx` com `{path}` | A conferir (0.4) |
-| Pizza Boy GB / GBA | `it.dbtecno.pizzaboy(gba)(pro)` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
-| Snes9x EX+ | `com.explusalpha.Snes9xPlus` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
-| Citron (Switch) | `org.citron.citron_emu` | (pela ação VIEW) | `data` com `{provider}` | A conferir (0.4) |
 | GameNative (Steam) | `app.gamenative` | — | Intent `app.gamenative.LAUNCH_GAME` com `app_id` | Depois |
 | DroidDeck | `com.droiddeck.launcher` | — | — | Depois |
 
-As linhas "a conferir" vieram do ES-DE e estão nos manifestos (`manifests/emulators`, ver o README de lá). Precisam ser testadas no Odin.
+As linhas "a conferir" foram copiadas do `es_find_rules.xml` (pacote e activity) e do `es_systems.xml` (ação, `data` e extras) do ES-DE para Android, em 01/12/2026, e estão nos manifestos (`manifests/emulators`, ver o README de lá). Precisam ser testadas no Odin.
 
 Como a ROM chega no emulador:
 
-- `{saf}` (NetherSX2, Dolphin): um `content://` do armazenamento do Android. O emulador só abre se tiver acesso à pasta dos jogos, liberada dentro dele (no NetherSX2, Game Directories; no Dolphin, a pasta de jogos).
-- `{provider}` (PPSSPP, ARMSX2, Azahar, Eden): um `content://` do próprio Iserlohn (`FileProvider`, `res/xml/iserlohn_roms.xml`), com permissão de leitura dada na intent.
+- `{saf}` (quase todos): um `content://` do armazenamento do Android, como o `%ROMSAF%` do ES-DE. O Iserlohn não repassa permissão: o emulador só abre se ele mesmo tiver acesso à pasta dos jogos, liberada dentro dele (no ARMSX2 e no NetherSX2, a pasta de jogos; no Dolphin, idem).
+- `{provider}` (Eden, Citron): um `content://` do próprio Iserlohn (`FileProvider`, `res/xml/iserlohn_roms.xml`), com permissão de leitura dada na intent.
 - Sem activity e com a ação VIEW: a intent vai para o pacote e o Android escolhe a tela que abre o arquivo. Usado quando a activity não é conhecida.
 - Pacote em branco com `data`: o Android abre o link (usado em "Instalar", para a loja ou a página de releases).
 

@@ -4,7 +4,7 @@
   "packages": ["org.dolphinemu.dolphinemu"],
   "systems": ["gc", "wii"],
   "recommended": ["gc", "wii"],
-  "launch": { "activity": ".ui.main.MainActivity", "action": "android.intent.action.MAIN", "category": "android.intent.category.LAUNCHER", "extras": { "AutoStartFile": "{saf}" } },
+  "launch": { "activity": ".ui.main.TvMainActivity", "action": "android.intent.action.MAIN", "category": "android.intent.category.LEANBACK_LAUNCHER", "extras": { "AutoStartFile": "{saf}" } },
   "install": "https://play.google.com/store/apps/details?id=org.dolphinemu.dolphinemu",
   "note": "Precisa da pasta dos jogos liberada dentro dele",
   "status": "a conferir"

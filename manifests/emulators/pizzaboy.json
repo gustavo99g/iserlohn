@@ -3,7 +3,7 @@
   "name": "Pizza Boy GB",
   "packages": ["it.dbtecno.pizzaboypro", "it.dbtecno.pizzaboy"],
   "systems": ["gb"],
-  "launch": { "action": "android.intent.action.VIEW", "data": "{provider}" },
+  "launch": { "activity": ".MainActivity", "extras": { "rom_uri": "{saf}" } },
   "install": "https://play.google.com/store/apps/details?id=it.dbtecno.pizzaboy",
   "status": "a conferir"
 }
