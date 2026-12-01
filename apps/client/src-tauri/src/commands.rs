@@ -620,7 +620,12 @@ pub fn clear_scraped(app: tauri::AppHandle) -> CmdResult<()> {
 #[tauri::command]
 /// `blur`: para fundo de imagem pequena. Sai com `width` px já desfocada, então esticar na tela
 /// fica suave (uma miniatura minúscula esticada pela WebView mostrava blocos).
-pub async fn thumbnail(app: tauri::AppHandle, path: String, width: u32, blur: Option<bool>) -> CmdResult<Thumb> {
+pub async fn thumbnail(
+    app: tauri::AppHandle,
+    path: String,
+    width: u32,
+    blur: Option<bool>,
+) -> CmdResult<Thumb> {
     use tauri::Manager;
     let dir = app
         .path()
@@ -643,7 +648,8 @@ fn make_thumb(path: &str, width: u32, blur: bool, dir: &Path) -> CmdResult<Thumb
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (path, modified, width, blur).hash(&mut h);
+    // "v2": o desfoque ficou mais leve, as miniaturas desfocadas antigas não servem mais.
+    (path, modified, width, blur, if blur { "v2" } else { "" }).hash(&mut h);
     let key = format!("{:016x}", h.finish());
     let out = dir.join(format!("{key}.jpg"));
     let size_file = dir.join(format!("{key}.size"));
@@ -671,7 +677,10 @@ fn make_thumb(path: &str, width: u32, blur: bool, dir: &Path) -> CmdResult<Thumb
         // Do tamanho pedido (aumenta a pequena, com filtro suave) e desfocada.
         let hh2 = ((hh as u64 * width as u64) / w.max(1) as u64).max(1) as u32;
         let sized = img.resize_exact(width, hh2, image::imageops::FilterType::Triangle);
-        image::DynamicImage::ImageRgba8(image::imageops::blur(&sized.to_rgba8(), width as f32 / 120.0))
+        image::DynamicImage::ImageRgba8(image::imageops::blur(
+            &sized.to_rgba8(),
+            width as f32 / 320.0,
+        ))
     } else if w > width {
         img.thumbnail(width, u32::MAX)
     } else {

@@ -231,7 +231,7 @@ export function Details({
 
   return (
     <div className="screen details">
-      <Backdrop path={bg} className="details-bg" sharp={700} />
+      <Backdrop path={bg} className="details-bg" />
       <div className="details-shade" aria-hidden="true" />
 
       <header className="details-top">

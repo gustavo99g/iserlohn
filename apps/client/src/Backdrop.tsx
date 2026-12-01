@@ -8,12 +8,13 @@ const BACKDROP_DELAY = 220;
  * Fundo em tela cheia. Usa a miniatura de 960 px (a WebView do Odin tem 960x540, então não perde nada)
  * em vez da imagem original, e só troca depois que o foco para um instante: decodificar um fanart
  * grande a cada passo do direcional pesava, ainda mais transmitindo a tela.
- * Imagem pequena (print de 256 px, fanart fraco) vira uma miniatura de 480 px já desfocada pelo Rust:
- * esticada, fica suave sem o desfoque em tela cheia (caro para a GPU). A de 96 px esticada mostrava
- * blocos na WebView do Odin. `sharp` é a largura mínima para ficar nítida:
+ * Só a imagem bem pequena (print de 256 a 320 px) vira uma miniatura de 480 px levemente desfocada
+ * pelo Rust, para não mostrar os pixels esticada. A partir de 480 px a imagem já fica boa esticada
+ * e vai nítida, como nos Detalhes. (Antes o corte era 1100 px, e um fanart de 1000 px virava um
+ * borrão no carrossel e na grade.) `sharp` é a largura mínima para ficar nítida:
  * menor que isso, a imagem esticada mostraria os pixels.
  */
-export function Backdrop({ path, className = "bg", sharp = 1100 }: { path?: string; className?: string; sharp?: number }) {
+export function Backdrop({ path, className = "bg", sharp = 480 }: { path?: string; className?: string; sharp?: number }) {
   const [shown, setShown] = useState<{ src: string; soft: boolean } | null>(null);
   // A URL muda quando o arquivo é trocado no mesmo caminho (scrape, capa nova): refaz o fundo.
   const url = api.fileUrl(path);
