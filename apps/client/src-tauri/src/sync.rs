@@ -828,3 +828,49 @@ mod tests {
         assert!(data_a.join("sync-backup").read_dir().unwrap().next().is_some());
     }
 }
+
+// ---------------------------------------------------------------- lista de desejos (loja)
+
+/// Um jogo da lista de desejos no servidor.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Wish {
+    pub id: String,
+    pub item: serde_json::Value,
+    #[serde(default)]
+    pub device: String,
+    /// Data em texto ISO, do jeito que o servidor manda.
+    #[serde(default)]
+    pub added_at: Option<String>,
+}
+
+/// A lista do servidor, ou None se ele não respondeu.
+#[tauri::command]
+pub async fn wishlist_get(cfg: ServerCfg) -> CmdResult<Option<Vec<Wish>>> {
+    let url = format!("{}/wishlist", base_url(&cfg));
+    let res = async { Ok::<_, NetErr>(check(authed(client().get(&url), &cfg.token).send().await?).await?.json().await?) }.await;
+    match res {
+        Ok(v) => Ok(Some(v)),
+        Err(NetErr::Offline) => Ok(None),
+        Err(NetErr::Other(e)) => Err(e),
+    }
+}
+
+/// Põe (`item` com valor) ou tira (`item` nulo) um jogo da lista. Volta false se o servidor não respondeu.
+#[tauri::command]
+pub async fn wishlist_set(cfg: ServerCfg, id: String, item: Option<serde_json::Value>) -> CmdResult<bool> {
+    let url = format!("{}/wishlist/{id}", base_url(&cfg));
+    let res = async {
+        let req = match &item {
+            Some(it) => client().put(&url).query(&[("device", cfg.device.as_str())]).json(it),
+            None => client().delete(&url),
+        };
+        check(authed(req, &cfg.token).send().await?).await?;
+        Ok::<_, NetErr>(())
+    }
+    .await;
+    match res {
+        Ok(()) => Ok(true),
+        Err(NetErr::Offline) => Ok(false),
+        Err(NetErr::Other(e)) => Err(e),
+    }
+}

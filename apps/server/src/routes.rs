@@ -4,7 +4,7 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use iserlohn_core::hash::sha1_bytes;
@@ -23,6 +23,8 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{game_id}/saves/latest", get(latest_save))
         .route("/games/{game_id}/saves/{hash}/file", get(download_save))
         .route("/games/{game_id}/saves/{hash}/restore", post(restore_save))
+        .route("/wishlist", get(wishlist))
+        .route("/wishlist/{id}", put(wish_add).delete(wish_remove))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
 
     Router::new()
@@ -522,4 +524,65 @@ async fn download_save(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(AppError::NotFound),
         Err(e) => Err(e.into()),
     }
+}
+
+// ---------------------------------------------------------------- lista de desejos
+
+/// Ids do catálogo, como `snes:1234` ou `psx:chrono-cross`.
+fn check_wish_id(id: &str) -> Result<(), AppError> {
+    let ok = !id.is_empty()
+        && id.len() <= 200
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_' | '.'));
+    if ok { Ok(()) } else { Err(AppError::BadRequest("id inválido")) }
+}
+
+#[derive(sqlx::FromRow, serde::Serialize)]
+struct Wish {
+    id: String,
+    item: serde_json::Value,
+    device: String,
+    added_at: DateTime<Utc>,
+}
+
+async fn wishlist(State(state): State<AppState>) -> Result<Json<Vec<Wish>>, AppError> {
+    let rows: Vec<Wish> = sqlx::query_as("SELECT id, item, device, added_at FROM wishlist ORDER BY added_at DESC")
+        .fetch_all(&state.db)
+        .await?;
+    Ok(Json(rows))
+}
+
+#[derive(Deserialize)]
+struct WishParams {
+    #[serde(default)]
+    device: String,
+}
+
+/// Põe (ou atualiza) um jogo na lista. O corpo é o JSON que o app mostra.
+async fn wish_add(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(p): Query<WishParams>,
+    Json(item): Json<serde_json::Value>,
+) -> Result<Json<Wish>, AppError> {
+    check_wish_id(&id)?;
+    if item.to_string().len() > 16 * 1024 {
+        return Err(AppError::BadRequest("item grande demais"));
+    }
+    let row: Wish = sqlx::query_as(
+        "INSERT INTO wishlist (id, item, device) VALUES ($1, $2, $3)
+         ON CONFLICT (id) DO UPDATE SET item = EXCLUDED.item
+         RETURNING id, item, device, added_at",
+    )
+    .bind(&id)
+    .bind(&item)
+    .bind(&p.device)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(Json(row))
+}
+
+async fn wish_remove(State(state): State<AppState>, Path(id): Path<String>) -> Result<&'static str, AppError> {
+    check_wish_id(&id)?;
+    sqlx::query("DELETE FROM wishlist WHERE id = $1").bind(&id).execute(&state.db).await?;
+    Ok("ok")
 }

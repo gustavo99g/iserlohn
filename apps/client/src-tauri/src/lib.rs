@@ -1,3 +1,4 @@
+mod catalog;
 mod commands;
 mod library;
 mod scraper;
@@ -32,6 +33,9 @@ pub fn run() {
             sync::restore_version,
             sync::sync_overview,
             sync::game_key,
+            catalog::catalog,
+            sync::wishlist_get,
+            sync::wishlist_set,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Iserlohn");
