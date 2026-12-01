@@ -30,12 +30,17 @@ Antes de trocar um save do aparelho pelo do servidor, o app guarda uma cópia em
 | RetroArch | `.srm` (o mais recente das pastas de save) | `.state*`, até 2, só a versão mais recente |
 | DuckStation | Cartão do jogo; o cartão compartilhado vai como um save à parte | Pelo código do disco |
 | ARMSX2, NetherSX2 | Cada cartão de memória é um save à parte | Pelo código do disco |
+| PPSSPP | As pastas de save do jogo (`PSP/SAVEDATA`), juntas num pacote | `PSP/PPSSPP_STATE` |
 
 Cartões compartilhados (PS1 e PS2) usam a chave `psx-cartao-<nome>` e `ps2-cartao-<nome>`, para não brigar entre jogos.
 
 Os states podem ser desligados em **Configurações → Servidor e saves**. Um state de uma versão do emulador pode não abrir em outra.
 
-Ainda não sincroniza: saves do PPSSPP (são pastas) e cartões do Dolphin.
+Os saves do PSP são pastas: as do jogo vão juntas num pacote só (`iserlohn_core::pack`), com formato fixo para o hash não mudar se nada mudou. Ao baixar, o pacote é aberto de volta em `SAVEDATA`.
+
+Ainda não sincroniza: cartões do Dolphin.
+
+**Fila de envio**: o que ficou de sessões sem rede aparece em Configurações → Servidor e saves → Saves esperando o servidor, com o botão "Enviar agora".
 
 ## Histórico
 

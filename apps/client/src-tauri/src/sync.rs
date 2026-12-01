@@ -12,9 +12,11 @@
 
 use crate::commands::{
     authed, default_save_dirs, default_state_dirs, duckstation_card_dirs, game_saves,
-    pcsx2_card_dirs, sibling_dirs,
+    pcsx2_card_dirs, ppsspp_dirs, sibling_dirs,
 };
 use iserlohn_core::models::{SaveVersion, game_id as make_game_id, slug};
+use iserlohn_core::hash::sha1_bytes;
+use iserlohn_core::pack;
 use iserlohn_core::saves::FoundSave;
 use iserlohn_core::sync::{SyncAction, decide};
 use serde::{Deserialize, Serialize};
@@ -145,14 +147,18 @@ fn backup_local(app: &Path, key: &str, path: &Path) -> CmdResult<()> {
     if !path.is_file() {
         return Ok(());
     }
+    let bytes = std::fs::read(path).map_err(|e| format!("não fiz a cópia de segurança: {e}"))?;
+    backup_bytes(app, key, &file_name_of(path), &bytes)
+}
+
+fn backup_bytes(app: &Path, key: &str, name: &str, bytes: &[u8]) -> CmdResult<()> {
     let dir = dir_of(app)?.join("sync-backup").join(key);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    std::fs::copy(path, dir.join(format!("{stamp}-{name}"))).map_err(|e| format!("não fiz a cópia de segurança: {e}"))?;
+    std::fs::write(dir.join(format!("{stamp}-{name}")), bytes).map_err(|e| format!("não fiz a cópia de segurança: {e}"))?;
     let mut all: Vec<_> = std::fs::read_dir(&dir)
         .map(|rd| rd.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
@@ -173,6 +179,38 @@ struct Tracked {
     target_dir: Option<PathBuf>,
     /// Nome do jogo para o servidor (o do jogo, ou "Cartão de memória" nos compartilhados).
     title: String,
+    /// Saves que são pastas (PPSSPP): vão juntas num pacote (`iserlohn_core::pack`).
+    pack: Option<PackInfo>,
+}
+
+/// As pastas de save do jogo e a pasta `SAVEDATA` onde elas ficam.
+struct PackInfo {
+    savedata: PathBuf,
+    dirs: Vec<PathBuf>,
+}
+
+impl Tracked {
+    /// O que sobe para o servidor: o arquivo, ou o pacote das pastas.
+    fn body(&self) -> Result<(String, Vec<u8>), NetErr> {
+        let local = self.local.as_ref().ok_or_else(|| NetErr::Other("sem save no aparelho".into()))?;
+        let bytes = match &self.pack {
+            Some(p) => pack::pack_dirs(&p.dirs),
+            None => std::fs::read(&local.path),
+        }
+        .map_err(|e| NetErr::Other(format!("não li {}: {e}", local.path.display())))?;
+        Ok((file_name_of(&local.path), bytes))
+    }
+
+    /// Grava no aparelho o que veio do servidor (com cópia de segurança antes).
+    fn write(&self, app: &Path, dest: &Path, bytes: &[u8]) -> CmdResult<()> {
+        let Some(p) = &self.pack else {
+            return write_local(app, &self.key, dest, bytes);
+        };
+        if let Ok(cur) = pack::pack_dirs(&p.dirs) {
+            backup_bytes(app, &self.key, &file_name_of(dest), &cur)?;
+        }
+        pack::unpack(bytes, &p.savedata).map(|_| ())
+    }
 }
 
 fn first_existing(dirs: Vec<PathBuf>) -> Option<PathBuf> {
@@ -210,6 +248,7 @@ async fn tracked_saves(game: &GameRef) -> (Vec<Tracked>, Vec<FoundSave>, HashMap
             local: found.saves.first().cloned(),
             target_dir: retroarch_dir(default_save_dirs(&rom)),
             title: game.title.clone(),
+            pack: None,
         }),
         "duckstation" => {
             // O cartão do próprio jogo; o compartilhado vira uma chave só dele.
@@ -221,12 +260,14 @@ async fn tracked_saves(game: &GameRef) -> (Vec<Tracked>, Vec<FoundSave>, HashMap
                     local: Some(s.clone()),
                     target_dir: None,
                     title: "Cartão de memória compartilhado (DuckStation)".into(),
+                    pack: None,
                 }),
                 (own, _) => tracked.push(Tracked {
                     key: id,
                     local: own.cloned(),
                     target_dir: first_existing(duckstation_card_dirs()),
                     title: game.title.clone(),
+                    pack: None,
                 }),
             }
         }
@@ -238,6 +279,34 @@ async fn tracked_saves(game: &GameRef) -> (Vec<Tracked>, Vec<FoundSave>, HashMap
                     local: Some(s.clone()),
                     target_dir: None,
                     title: format!("Cartão de memória {} (PS2)", file_name_of(&s.path)),
+                    pack: None,
+                });
+            }
+        }
+        "ppsspp" => {
+            // Cada save do PSP é uma pasta em SAVEDATA: as do jogo vão juntas num pacote só.
+            let dirs: Vec<PathBuf> = found.saves.iter().map(|s| s.path.clone()).collect();
+            let savedata = dirs
+                .first()
+                .and_then(|d| d.parent().map(Path::to_path_buf))
+                .or_else(|| first_existing(ppsspp_dirs()).map(|d| d.join("SAVEDATA")));
+            if let Some(savedata) = savedata {
+                let local = if dirs.is_empty() {
+                    None
+                } else {
+                    pack::pack_dirs(&dirs).ok().map(|bytes| FoundSave {
+                        path: savedata.join(format!("{}.pspsave", slug(&stem))),
+                        size: bytes.len() as u64,
+                        modified_ms: found.saves.iter().map(|s| s.modified_ms).max().unwrap_or(0),
+                        sha1: sha1_bytes(&bytes),
+                    })
+                };
+                tracked.push(Tracked {
+                    key: id,
+                    local,
+                    target_dir: Some(savedata.clone()),
+                    title: game.title.clone(),
+                    pack: Some(PackInfo { savedata, dirs }),
                 });
             }
         }
@@ -272,6 +341,7 @@ fn state_target_dir(game: &GameRef) -> Option<PathBuf> {
         "retroarch" => retroarch_dir(default_state_dirs(&rom)),
         "duckstation" => first_existing(sibling_dirs(&duckstation_card_dirs(), "savestates")),
         "armsx2" | "nethersx2" => first_existing(sibling_dirs(&pcsx2_card_dirs(), "sstates")),
+        "ppsspp" => first_existing(ppsspp_dirs().into_iter().map(|d| d.join("PPSSPP_STATE")).collect()),
         _ => None,
     }
 }
@@ -358,18 +428,18 @@ async fn upload(
     title: &str,
     kind: &str,
     slot: &str,
-    path: &Path,
+    body: (String, Vec<u8>),
     base: Option<&str>,
     reason: &str,
 ) -> Result<Sent, NetErr> {
-    let bytes = std::fs::read(path).map_err(|e| NetErr::Other(format!("não li {}: {e}", path.display())))?;
+    let (file_name, bytes) = body;
     let url = format!("{}/games/{key}/saves", base_url(cfg));
     let mut q: Vec<(&str, String)> = vec![
         ("device", cfg.device.clone()),
         ("emulator", game.emulator.clone()),
         ("kind", kind.into()),
         ("slot", slot.into()),
-        ("file_name", file_name_of(path)),
+        ("file_name", file_name),
         ("title", title.into()),
         ("system", game.system.clone()),
         ("reason", reason.into()),
@@ -385,6 +455,11 @@ async fn upload(
         return Ok(Sent::Conflict(resp.json().await?));
     }
     Ok(Sent::Ok(check(resp).await?.json().await?))
+}
+
+fn read_file(path: &Path) -> Result<(String, Vec<u8>), NetErr> {
+    let bytes = std::fs::read(path).map_err(|e| NetErr::Other(format!("não li {}: {e}", path.display())))?;
+    Ok((file_name_of(path), bytes))
 }
 
 /// Grava os bytes do servidor no lugar do save local (com cópia de segurança antes).
@@ -448,7 +523,7 @@ async fn sync_one(
                 return Ok(());
             };
             let bytes = download(cfg, &t.key, &remote.hash).await?;
-            write_local(app, &t.key, &dest, &bytes).map_err(NetErr::Other)?;
+            t.write(app, &dest, &bytes).map_err(NetErr::Other)?;
             set_base(app, &t.key, &remote.hash).map_err(NetErr::Other)?;
             report.save = "download".into();
         }
@@ -458,8 +533,7 @@ async fn sync_one(
             report.save = "conflict".into();
         }
         SyncAction::Upload => {
-            let local = t.local.as_ref().expect("upload só com save local");
-            match upload(cfg, game, &t.key, &t.title, "save", "", &local.path, remote.as_ref().map(|r| r.hash.as_str()), if allow_download { "offline" } else { "session" }).await? {
+            match upload(cfg, game, &t.key, &t.title, "save", "", t.body()?, remote.as_ref().map(|r| r.hash.as_str()), if allow_download { "offline" } else { "session" }).await? {
                 Sent::Ok(v) => {
                     set_base(app, &t.key, &v.hash).map_err(NetErr::Other)?;
                     report.remote = Some(v);
@@ -576,7 +650,7 @@ pub(crate) async fn sync_after_in(app: &Path, cfg: ServerCfg, game: GameRef, sin
         changed.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
         for s in changed.into_iter().take(MAX_STATES) {
             let slot = state_slot(&game, &s.path);
-            match upload(&cfg, &game, &key, &game.title, "state", &slot, &s.path, None, "session").await? {
+            match upload(&cfg, &game, &key, &game.title, "state", &slot, read_file(&s.path)?, None, "session").await? {
                 Sent::Ok(_) | Sent::Conflict(_) => report.states_up.push(file_name_of(&s.path)),
             }
         }
@@ -609,7 +683,7 @@ pub(crate) async fn sync_resolve_in(app: &Path, cfg: ServerCfg, game: GameRef, k
                 continue;
             }
             // O que for descartado entra no histórico: o local sobe, e o do servidor já está lá.
-            match upload(&cfg, &game, &t.key, &t.title, "save", "", &local.path, Some(&remote.hash), if keep == "local" { "session" } else { "conflict" }).await? {
+            match upload(&cfg, &game, &t.key, &t.title, "save", "", t.body()?, Some(&remote.hash), if keep == "local" { "session" } else { "conflict" }).await? {
                 Sent::Ok(v) => {
                     if keep == "local" {
                         set_base(app, &t.key, &v.hash).map_err(NetErr::Other)?;
@@ -625,7 +699,7 @@ pub(crate) async fn sync_resolve_in(app: &Path, cfg: ServerCfg, game: GameRef, k
                         .await?;
                     let restored: SaveVersion = check(resp).await?.json().await?;
                     let bytes = download(&cfg, &t.key, &restored.hash).await?;
-                    write_local(app, &t.key, &local.path, &bytes).map_err(NetErr::Other)?;
+                    t.write(app, &local.path, &bytes).map_err(NetErr::Other)?;
                     set_base(app, &t.key, &restored.hash).map_err(NetErr::Other)?;
                     report.save = "download".into();
                     report.remote = Some(restored);
@@ -699,7 +773,7 @@ pub(crate) async fn restore_version_in(app: &Path, cfg: ServerCfg, game: GameRef
             && local.sha1 != r.hash
             && local.sha1 != hash
         {
-            let _ = upload(&cfg, &game, &t.key, &t.title, "save", "", &local.path, Some(&r.hash), "session").await?;
+            let _ = upload(&cfg, &game, &t.key, &t.title, "save", "", t.body()?, Some(&r.hash), "session").await?;
         }
         let url = format!("{}/games/{}/saves/{hash}/restore", base_url(&cfg), t.key);
         let resp = authed(client().post(&url), &cfg.token)
@@ -712,7 +786,7 @@ pub(crate) async fn restore_version_in(app: &Path, cfg: ServerCfg, game: GameRef
             return Ok(());
         };
         let bytes = download(&cfg, &t.key, &restored.hash).await?;
-        write_local(app, &t.key, &dest, &bytes).map_err(NetErr::Other)?;
+        t.write(app, &dest, &bytes).map_err(NetErr::Other)?;
         set_base(app, &t.key, &restored.hash).map_err(NetErr::Other)?;
         report.save = "download".into();
         report.remote = Some(restored);

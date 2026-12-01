@@ -226,3 +226,6 @@ export const saveWishlist = (w: Wish[]) => write("lib:wishlist", w);
 /** Mudanças feitas sem servidor, para mandar quando ele responder (id -> pôs ou tirou). */
 export const loadWishOps = () => read<Record<string, "add" | "remove">>("lib:wishlist-ops", {});
 export const saveWishOps = (o: Record<string, "add" | "remove">) => write("lib:wishlist-ops", o);
+/** Desejos que já estavam prontos pra jogar no último aviso (para avisar só dos novos). */
+export const loadWishReady = () => read<string[]>("lib:wishlist-ready", []);
+export const saveWishReady = (ids: string[]) => write("lib:wishlist-ready", ids);

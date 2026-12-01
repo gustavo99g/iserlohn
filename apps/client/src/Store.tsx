@@ -54,6 +54,35 @@ export const ownedOf = (idx: Map<string, Map<string, Owned>>, g: Game): Owned | 
   return m.get(g.key) ?? g.names.map((n) => m.get(titleKey(n))).find(Boolean);
 };
 
+/**
+ * Um jogo por título, entre as plataformas: o mesmo jogo (mesmo id do IGDB, ou o mesmo nome)
+ * em várias fica uma vez só. Fica a versão que você tem; se não tem nenhuma, a original (a que
+ * saiu antes). A ordem da lista é mantida.
+ */
+export function dedupe(games: Game[], owned: (g: Game) => Owned | undefined): Game[] {
+  const groupOf = (g: Game) => (g.igdbId ? `igdb:${g.igdbId}` : `key:${g.key}`);
+  const when = (g: Game) => g.releasedMs ?? (g.year ? Date.UTC(g.year, 11, 31) : Number.MAX_SAFE_INTEGER);
+  const best = new Map<string, Game>();
+  for (const g of games) {
+    const k = groupOf(g);
+    const cur = best.get(k);
+    if (!cur) {
+      best.set(k, g);
+      continue;
+    }
+    const mine = (x: Game) => (owned(x) ? 0 : 1);
+    if (mine(g) < mine(cur) || (mine(g) === mine(cur) && when(g) < when(cur))) best.set(k, g);
+  }
+  // Nomes iguais entre um catálogo com IGDB e um só com DAT também contam como o mesmo jogo.
+  const byKey = new Map<string, Game>();
+  for (const g of best.values()) {
+    const cur = byKey.get(g.key);
+    if (!cur || (owned(g) ? 0 : 1) < (owned(cur) ? 0 : 1) || ((!!owned(g) === !!owned(cur)) && when(g) < when(cur))) byKey.set(g.key, g);
+  }
+  const keep = new Set([...byKey.values()].map((g) => g.id));
+  return games.filter((g) => keep.has(g.id));
+}
+
 /** Sistemas que têm catálogo (DAT no libretro ou plataforma no IGDB). */
 export const CATALOG_SYSTEMS = ["gb", "snes", "gba", "wonderswancolor", "n3ds", "psx", "ps2", "psp", "saturn", "dreamcast", "segacd", "gc", "wii", "switch"].filter((id) => systemById(id));
 
@@ -129,7 +158,9 @@ export function buildShelves({
   last?: { title: string; system: string };
   onMore: (system: string) => void;
 }): Shelf[] {
-  const all = catalogs.flatMap((c) => c.games);
+  // Sem repetidos entre as plataformas: o port some das vitrines e fica a versão original.
+  const all = dedupe(catalogs.flatMap((c) => c.games), owned);
+  const kept = new Set(all.map((g) => g.id));
   const rated = (g: Game, min = 8) => g.rating !== null && g.ratingCount >= min;
   const byRating = (a: Game, b: Game) => (b.rating ?? 0) - (a.rating ?? 0) || b.ratingCount - a.ratingCount;
   const shelves: Shelf[] = [];
@@ -147,12 +178,14 @@ export function buildShelves({
     }
   }
 
-  const wishGames = all.filter((g) => wished.has(g.id));
+  // A lista de desejos mostra a versão que você guardou, mesmo que seja um port.
+  const wishGames = catalogs.flatMap((c) => c.games).filter((g) => wished.has(g.id));
   if (wishGames.length) shelves.push({ id: "wishes", title: "Na sua lista de desejos", sub: "Os que você ainda quer jogar", games: wishGames.slice(0, 14) });
 
   for (const c of catalogs) {
-    const top = c.games.filter((g) => rated(g)).sort(byRating);
-    const games = top.length >= 6 ? top : c.games.filter((g) => g.regions.some((r) => r === "EUA" || r === "Mundo" || r === "Europa") && g.cover);
+    const mine = c.games.filter((g) => kept.has(g.id));
+    const top = mine.filter((g) => rated(g)).sort(byRating);
+    const games = top.length >= 6 ? top : mine.filter((g) => g.regions.some((r) => r === "EUA" || r === "Mundo" || r === "Europa") && g.cover);
     if (!games.length) continue;
     shelves.push({
       id: `sys:${c.system}`,
@@ -672,7 +705,11 @@ export function Search({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [system]);
 
-  const pool = useMemo(() => (system ? (catalogs[system]?.games ?? []) : Object.values(catalogs).flatMap((c) => c.games)), [catalogs, system]);
+  // Numa plataforma, todos os jogos dela; em todas, cada jogo uma vez (a versão original).
+  const pool = useMemo(
+    () => (system ? (catalogs[system]?.games ?? []) : dedupe(Object.values(catalogs).flatMap((c) => c.games), owned)),
+    [catalogs, system, owned],
+  );
   const genres = useMemo(() => ["", ...[...new Set(pool.flatMap((g) => g.genres))].sort((a, b) => a.localeCompare(b, "pt-BR"))], [pool]);
   const qk = titleKey(q);
   const results = useMemo(() => {

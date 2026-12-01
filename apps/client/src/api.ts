@@ -275,6 +275,10 @@ export type CatalogGame = {
   regions: string[];
   names: string[];
   key: string;
+  /** Id no IGDB: o mesmo jogo em outra plataforma tem o mesmo. */
+  igdbId?: number | null;
+  /** Quando saiu nesta plataforma (ms). */
+  releasedMs?: number | null;
 };
 export type Catalog = { system: string; builtAtMs: number; source: "igdb" | "dat"; games: CatalogGame[]; notes: string[] };
 export type IgdbLogin = { clientId: string; clientSecret: string };

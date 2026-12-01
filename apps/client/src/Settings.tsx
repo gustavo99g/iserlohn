@@ -41,6 +41,8 @@ export function Settings({
   onEmulators,
   server,
   onServer,
+  pending,
+  catalog,
   onClose,
   sound,
 }: {
@@ -68,6 +70,10 @@ export function Settings({
   /** Servidor de saves (0.5). */
   server: store.Server;
   onServer: (s: store.Server) => void;
+  /** Saves que ficaram na fila (sessões sem rede) e o botão de enviar agora. */
+  pending: { titles: string[]; sending: boolean; onSend: () => void };
+  /** Catálogo da loja: quando foi montado e o botão de montar de novo. */
+  catalog: { systems: number; builtAt?: number; refreshing: string[]; onRefresh: () => void };
   onClose: () => void;
   sound: (s: Sound) => void;
 }) {
@@ -123,8 +129,36 @@ export function Settings({
           on: prefs.syncStates,
           set: (v) => set({ syncStates: v }),
         },
+        {
+          kind: "action",
+          label: "Saves esperando o servidor",
+          desc: pending.sending
+            ? "Enviando…"
+            : pending.titles.length
+              ? `${pending.titles.length} ${pending.titles.length === 1 ? "jogo" : "jogos"} de sessões sem rede: ${pending.titles.slice(0, 3).join(", ")}${pending.titles.length > 3 ? "…" : ""}. Vão sozinhos quando o servidor voltar`
+              : "Nenhum · tudo o que você jogou já está no servidor",
+          button: pending.sending ? "Enviando" : "Enviar agora",
+          act: () => !pending.sending && pending.titles.length > 0 && server.url && pending.onSend(),
+        },
         { kind: "info", label: "Nome deste aparelho", desc: `${prefs.deviceName || "Sem nome"} · aparece no histórico e na tela de conflito. Muda em Biblioteca, Refazer o primeiro uso` },
         { kind: "info", label: "Como funciona", desc: "Antes de abrir um jogo, o Iserlohn baixa o save mais novo do servidor. Ao fechar, envia o que mudou. O servidor guarda as últimas versões de cada save, para voltar pelo histórico nos Detalhes" },
+      ],
+    },
+    {
+      id: "store",
+      label: "Loja",
+      rows: [
+        {
+          kind: "action",
+          label: "Atualizar o catálogo",
+          desc: catalog.refreshing.length
+            ? `Montando de novo: ${catalog.refreshing.length} ${catalog.refreshing.length === 1 ? "plataforma" : "plataformas"} na fila…`
+            : catalog.systems
+              ? `${catalog.systems} ${catalog.systems === 1 ? "plataforma" : "plataformas"}${catalog.builtAt ? ` · montado em ${new Date(catalog.builtAt).toLocaleDateString("pt-BR")}` : ""}. Vale 30 dias; atualize para ver jogos e notas novas do IGDB`
+              : "O catálogo é montado quando você abre o Explorar",
+          button: catalog.refreshing.length ? "Montando" : "Atualizar",
+          act: () => !catalog.refreshing.length && catalog.onRefresh(),
+        },
       ],
     },
     {

@@ -173,9 +173,9 @@ export default function App() {
     if (!c) {
       setCloud(null);
       setCloudOff(false);
-      return;
+      return Promise.resolve();
     }
-    api
+    return api
       .syncOverview(c)
       .then(async (v) => {
         setCloud(v ? new Set(v.map((x) => x.hash)) : null);
@@ -816,6 +816,33 @@ export default function App() {
       catBusy.current = false;
     })();
   }, []);
+  /** Configurações, Loja: monta de novo o catálogo de cada plataforma já carregada. */
+  const [catRefreshing, setCatRefreshing] = useState<string[]>([]);
+  const refreshCatalogs = async () => {
+    const list = Object.keys(catalogs);
+    if (!list.length) return flash("Abra o Explorar uma vez para montar o catálogo.");
+    setCatRefreshing(list);
+    let failed = 0;
+    for (const s of list) {
+      const k = keysRef.current;
+      try {
+        const c = await api.catalog(s, store.hasIgdb(k) ? k.igdb : null, true);
+        setCatalogs((m) => ({ ...m, [s]: c }));
+      } catch {
+        failed++;
+      }
+      setCatRefreshing((l) => l.filter((x) => x !== s));
+    }
+    flash(failed ? `Catálogo atualizado, menos ${failed} ${failed === 1 ? "plataforma" : "plataformas"} (sem rede?)` : "Catálogo atualizado");
+  };
+  const [sendingPending, setSendingPending] = useState(false);
+  const sendPending = async () => {
+    setSendingPending(true);
+    await refreshCloud();
+    setSendingPending(false);
+    const left = store.loadPending().length;
+    flash(left ? `${left} ${left === 1 ? "save continua" : "saves continuam"} na fila: o servidor não respondeu` : "Saves enviados ao servidor");
+  };
   const librarySystems = useMemo(() => (library ?? []).filter((sg) => sg.games.length).map((sg) => sg.id), [library]);
   useEffect(() => {
     if (tab !== "explore" && !storeStack.length) return;
@@ -869,6 +896,30 @@ export default function App() {
     flash(has ? `${g.title} saiu da lista de desejos` : `${g.title} foi para a lista de desejos`);
     syncWishes();
   };
+
+  // Desejo pronto pra jogar: a ROM de um jogo da lista apareceu na biblioteca. Avisa uma vez.
+  useEffect(() => {
+    if (!library) return;
+    const ready = wishes.filter((w) => owned(w.game)).map((w) => w.game);
+    const seen = new Set(store.loadWishReady());
+    const fresh = ready.filter((g) => !seen.has(g.id));
+    if (!fresh.length) {
+      store.saveWishReady(ready.map((g) => g.id));
+      return;
+    }
+    const names = fresh.map((g) => g.title);
+    const t = window.setTimeout(() => {
+      store.saveWishReady(ready.map((g) => g.id));
+      flash(
+        names.length === 1
+          ? `${names[0]}, da sua lista de desejos, já está na biblioteca. Pronto pra jogar!`
+          : `${names.length} jogos da lista de desejos já estão na biblioteca: ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}`,
+      );
+    }, 1200);
+    return () => window.clearTimeout(t);
+    // Só quando a biblioteca ou a lista mudam.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [library, wishes, owned]);
 
   /** Vai para o jogo na grade da Biblioteca (e abre os detalhes, se pedido). */
   const goToGame = (g: Entry, openDetails = false) => {
@@ -1164,6 +1215,13 @@ export default function App() {
           onServer={(sv) => {
             store.saveServer(sv);
             setServer(store.loadServer());
+          }}
+          pending={{ titles: store.loadPending().map((p) => p.game.title), sending: sendingPending, onSend: sendPending }}
+          catalog={{
+            systems: Object.keys(catalogs).length,
+            builtAt: Object.keys(catalogs).length ? Math.min(...Object.values(catalogs).map((c) => c.builtAtMs)) : undefined,
+            refreshing: catRefreshing,
+            onRefresh: refreshCatalogs,
           }}
           onSetup={() => {
             setSettings(false);

@@ -21,6 +21,11 @@ type CmdResult<T> = Result<T, String>;
 
 /// Quanto tempo o catálogo guardado vale antes de ser montado de novo.
 const MAX_AGE_MS: u64 = 30 * 24 * 3600 * 1000;
+/// Sobe quando o catálogo ganha campos novos (2: id do IGDB, data na plataforma e tipo do jogo).
+const VERSION: u32 = 2;
+/// Tipos do IGDB que entram (jogo, expansão independente, remake, remaster, versão expandida e
+/// port). Ficam de fora DLC, coletâneas, mods, episódios, temporadas, forks, pacotes e updates.
+const IGDB_TYPES: [i64; 6] = [0, 4, 8, 9, 10, 11];
 const DATS: &str = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat";
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -50,11 +55,20 @@ pub struct CatalogGame {
     pub names: Vec<String>,
     /// Nome reduzido (sem acento, pontuação nem parênteses), para comparar com a biblioteca.
     pub key: String,
+    /// Id do jogo no IGDB: o mesmo em todas as plataformas, para a loja achar o jogo repetido.
+    #[serde(default)]
+    pub igdb_id: Option<u64>,
+    /// Quando saiu nesta plataforma (ms desde 1970), para a loja preferir a versão original.
+    #[serde(default)]
+    pub released_ms: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalog {
+    /// Versão do formato: catálogo guardado de uma versão antiga é montado de novo.
+    #[serde(default)]
+    pub version: u32,
     pub system: String,
     pub built_at_ms: u64,
     /// "igdb" (IGDB com os DATs) ou "dat" (só os DATs).
@@ -292,7 +306,7 @@ async fn load_igdb(client: &reqwest::Client, login: &IgdbLogin, platform: u32) -
     let mut all = Vec::new();
     for page in 0..40 {
         let body = format!(
-            "fields name,summary,first_release_date,genres.name,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,total_rating,total_rating_count,cover.image_id,screenshots.image_id,artworks.image_id,game_modes.name; where platforms = ({platform}) & version_parent = null & parent_game = null; sort id asc; limit 500; offset {};",
+            "fields name,summary,first_release_date,game_type,category,release_dates.platform,release_dates.date,genres.name,involved_companies.company.name,involved_companies.developer,involved_companies.publisher,total_rating,total_rating_count,cover.image_id,screenshots.image_id,artworks.image_id,game_modes.name; where platforms = ({platform}) & version_parent = null & parent_game = null; sort id asc; limit 500; offset {};",
             page * 500
         );
         let mut tries = 0;
@@ -339,8 +353,27 @@ fn libretro_img(system: &str, kind: &str, name: &str) -> Option<String> {
     ))
 }
 
+/// Tipo do jogo no IGDB (`game_type`, ou o antigo `category`); sem tipo conta como jogo.
+fn igdb_type(g: &serde_json::Value) -> i64 {
+    g["game_type"].as_i64().or_else(|| g["game_type"]["id"].as_i64()).or_else(|| g["category"].as_i64()).unwrap_or(0)
+}
+
 fn from_igdb(system: &str, g: &serde_json::Value, dat: Option<&DatGroup>) -> Option<CatalogGame> {
+    if !IGDB_TYPES.contains(&igdb_type(g)) {
+        return None;
+    }
     let title = g["name"].as_str()?.trim().to_string();
+    // Data em que saiu nesta plataforma (o `first_release_date` é a primeira em qualquer uma).
+    let platform = igdb_platform(system).map(i64::from);
+    let released = g["release_dates"]
+        .as_array()
+        .and_then(|rs| {
+            rs.iter()
+                .filter(|r| platform.is_some() && r["platform"].as_i64() == platform)
+                .filter_map(|r| r["date"].as_i64())
+                .min()
+        })
+        .or_else(|| g["first_release_date"].as_i64());
     let companies = |role: &str| {
         g["involved_companies"].as_array().and_then(|cs| {
             cs.iter()
@@ -366,7 +399,9 @@ fn from_igdb(system: &str, g: &serde_json::Value, dat: Option<&DatGroup>) -> Opt
         id: format!("{system}:{}", g["id"]),
         system: system.into(),
         key: title_key(&title),
-        year: g["first_release_date"].as_i64().map(year_of).or(dat.and_then(|d| d.year)),
+        igdb_id: g["id"].as_u64(),
+        released_ms: released.map(|s| s * 1000),
+        year: released.map(year_of).or(dat.and_then(|d| d.year)),
         genres: g["genres"]
             .as_array()
             .map(|gs| gs.iter().filter_map(|x| x["name"].as_str()).map(igdb_genre).collect())
@@ -420,16 +455,18 @@ fn merge(system: &str, igdb: Option<&[serde_json::Value]>, dats: &HashMap<String
                     let key = title_key(g["name"].as_str()?);
                     from_igdb(system, g, dats.get(&key))
                 })
-                // O IGDB às vezes tem o mesmo jogo duas vezes (relançamento com outro id): fica o mais avaliado.
                 .collect::<Vec<_>>()
                 .into_iter()
+                // O IGDB às vezes tem o mesmo jogo duas vezes (port ou remaster com outro id):
+                // fica o original (o que saiu antes nesta plataforma), e no empate o mais avaliado.
                 .fold(Vec::<CatalogGame>::new(), |mut acc, g| {
                     if seen.insert(g.key.clone()) {
                         acc.push(g);
-                    } else if let Some(prev) = acc.iter_mut().find(|p| p.key == g.key)
-                        && g.rating_count > prev.rating_count
-                    {
-                        *prev = g;
+                    } else if let Some(prev) = acc.iter_mut().find(|p| p.key == g.key) {
+                        let when = |x: &CatalogGame| x.released_ms.unwrap_or(i64::MAX);
+                        if (when(&g), std::cmp::Reverse(g.rating_count)) < (when(prev), std::cmp::Reverse(prev.rating_count)) {
+                            *prev = g;
+                        }
                     }
                     acc
                 })
@@ -459,7 +496,7 @@ pub async fn catalog(app: tauri::AppHandle, system: String, igdb: Option<IgdbLog
     if let Some(c) = &cached {
         let fresh = now_ms().saturating_sub(c.built_at_ms) < MAX_AGE_MS;
         // Um catálogo só de DAT é refeito quando a chave do IGDB aparece.
-        let upgrade = has_igdb && c.source == "dat";
+        let upgrade = (has_igdb && c.source == "dat") || c.version < VERSION;
         if fresh && !upgrade && !refresh.unwrap_or(false) {
             return Ok(c.clone());
         }
@@ -499,6 +536,7 @@ async fn build(system: &str, igdb: Option<IgdbLogin>) -> Result<Catalog, String>
         return Err(notes.first().cloned().unwrap_or_else(|| "Este sistema ainda não tem catálogo".into()));
     }
     Ok(Catalog {
+        version: VERSION,
         system: system.into(),
         built_at_ms: now_ms(),
         source: source.into(),
@@ -584,6 +622,26 @@ game (
         // Sem DAT nem capa no IGDB: sem capa (o libretro precisa do nome da versão).
         let t = games.iter().find(|g| g.title == "Terranigma").unwrap();
         assert!(t.cover.is_none() && t.names.is_empty());
+    }
+
+    #[test]
+    fn sem_repetidos_e_com_o_original() {
+        // SNES é a plataforma 19 no IGDB.
+        let igdb: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[{"id":10,"name":"Street Fighter II","game_type":11,"total_rating_count":90,
+                 "release_dates":[{"platform":19,"date":800000000}]},
+                {"id":11,"name":"Street Fighter II","game_type":0,"total_rating_count":20,
+                 "release_dates":[{"platform":19,"date":700000000},{"platform":6,"date":600000000}]},
+                {"id":12,"name":"Super Mario All-Stars + Super Mario World","game_type":3},
+                {"id":13,"name":"Terranigma","category":0}]"#,
+        )
+        .unwrap();
+        let games = merge("snes", Some(&igdb), &HashMap::new());
+        assert_eq!(games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), vec!["Street Fighter II", "Terranigma"]);
+        let sf = &games[0];
+        assert_eq!(sf.igdb_id, Some(11), "fica o que saiu antes no SNES");
+        assert_eq!(sf.released_ms, Some(700000000000), "a data do SNES, não a do PC");
+        assert_eq!(sf.year, Some(1992));
     }
 
     #[test]

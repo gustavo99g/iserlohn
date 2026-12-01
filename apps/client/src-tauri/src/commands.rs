@@ -124,7 +124,7 @@ fn root_dirs_with(parts: &[&str], sub: &str) -> Vec<PathBuf> {
 }
 
 /// Pastas `PSP` do PPSSPP: a da raiz (padrão) e a dos dados do app (versões novas).
-fn ppsspp_dirs() -> Vec<PathBuf> {
+pub(crate) fn ppsspp_dirs() -> Vec<PathBuf> {
     let root = PathBuf::from("/storage/emulated/0");
     vec![
         root.join("PSP"),

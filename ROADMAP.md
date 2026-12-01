@@ -83,7 +83,9 @@ Fora da 0.4: servidor e sync (0.5), PS3, Xbox 360 e PC.
 5. [x] Backup diário no Google Drive (rclone): banco e pasta de saves, com o que foi apagado guardado à parte
 6. [x] Servidor e nome do aparelho nas Configurações, com "Testar conexão"
 
-Detalhes em [docs/saves.md](docs/saves.md). Ainda não sincroniza: saves do PPSSPP e cartões do Dolphin.
+7. [x] Saves do PPSSPP (pastas) num pacote só, e a fila de envio nas Configurações com "Enviar agora"
+
+Detalhes em [docs/saves.md](docs/saves.md). Ainda não sincroniza: cartões do Dolphin.
 
 ### Loja (Explorar)
 
@@ -93,6 +95,8 @@ Detalhes em [docs/saves.md](docs/saves.md). Ainda não sincroniza: saves do PPSS
 4. [x] Tela 1b (lista de desejos), igual em todos os aparelhos quando há servidor, e no menu do START
 5. [x] Tela 7 (busca) com filtros de plataforma, gênero, ano, região e "Só o que tenho"; "Ver tudo" abre a busca já na plataforma
 6. [x] Abas Explorar e Biblioteca (L1/R1)
+7. [x] Sem jogos repetidos: o mesmo jogo em várias plataformas (mesmo id do IGDB ou mesmo nome) aparece uma vez, na versão que você tem ou, se não tem, na original (a que saiu antes). Coletâneas, DLCs, mods e pacotes do IGDB ficam de fora. Filtrando por uma plataforma, aparecem todos os jogos dela
+8. [x] "Atualizar o catálogo" nas Configurações (Loja) e aviso quando um jogo da lista de desejos aparece na biblioteca
 
 O jogo é reconhecido pelo nome do arquivo (sem hash). Ficaram de fora: as vitrines "Traduções PT-BR" e "Neste dia", downloads (0.6) e capas no cartão SD.
 
