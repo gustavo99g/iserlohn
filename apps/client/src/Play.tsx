@@ -13,7 +13,8 @@ type Step = { state: StepState; text: string };
 
 export { coreName };
 
-export type Opening = { emulator: string; packageName: string; core?: string };
+/** `emuId`: id do manifesto ou "retroarch", para procurar os saves onde esse emulador guarda. */
+export type Opening = { emulator: string; packageName: string; core?: string; emuId: string; names: string[] };
 
 const Check = () => (
   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -77,7 +78,7 @@ export function Launching({
     const set = (i: number, s: Step) => setSteps((all) => all.map((x, j) => (j === i ? s : x)));
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     (async () => {
-      const found = await api.gameSaves(rom).catch(() => null);
+      const found = await api.gameSaves(rom, opening.emuId, opening.names).catch(() => null);
       const last = found?.saves[0] ?? found?.states[0];
       if (cancelled.current) return;
       set(0, { state: "done", text: last ? `Save mais recente encontrado (${whenShort(last.modified_ms)})` : "Nenhum save ainda: o jogo começa do zero" });
@@ -169,18 +170,39 @@ export type Ended = {
   week: { ms: number; games: number };
   /** Capa do jogo (caminho no aparelho), quando a biblioteca tem. */
   cover?: string;
+  /** Emulador que rodou o jogo (id do manifesto ou "retroarch"), o nome dele e os nomes do jogo para achar os saves. */
+  emuId?: string;
+  emuName?: string;
+  names?: string[];
 };
 
 type SaveRow = { name: string; path: string };
 
 const relPath = (p: string) => p.replace(/^\/storage\/emulated\/0\//, "").replace(/\/[^/]*$/, "");
 const stateLabel = (file: string) => {
+  if (/\.ppst$/i.test(file)) return "Save state do PPSSPP";
   const m = file.match(/\.state(\d*|\.auto)$/);
   if (!m) return "Save state";
   if (m[1] === ".auto") return "Save state automático";
   return `Save state, slot ${m[1] || "0"}`;
 };
 const fileName = (p: string) => p.split("/").pop() ?? p;
+/** Onde o Iserlohn procura os saves de cada emulador (o mesmo do Rust, em `game_saves`). */
+const savesWhere = (emuId: string, emuName: string) => {
+  switch (emuId) {
+    case "retroarch":
+      return "ao lado da ROM, em RetroArch/saves e em RetroArch/states";
+    case "duckstation":
+      return "nos cartões de memória do DuckStation";
+    case "ppsspp":
+      return "em PSP/SAVEDATA e PSP/PPSSPP_STATE";
+    case "armsx2":
+    case "nethersx2":
+      return `nos cartões de memória do ${emuName}`;
+    default:
+      return `na pasta do ${emuName}, que o Android esconde dos outros apps`;
+  }
+};
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Tela 5: quanto você jogou, os números da semana e os saves que mudaram no jogo. */
@@ -192,7 +214,7 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
     // Folga de alguns segundos: o relógio do arquivo e o da sessão nem sempre batem.
     const since = ended.startedAt - 5000;
     api
-      .gameSaves(ended.rom)
+      .gameSaves(ended.rom, ended.emuId ?? "retroarch", ended.names)
       .then((f) =>
         setRows([
           ...f.saves.filter((s) => s.modified_ms >= since).map((s) => ({ name: fileName(s.path), path: `${relPath(s.path)} · alterado às ${store.formatClock(s.modified_ms)}` })),
@@ -200,9 +222,10 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
         ]),
       )
       .catch(() => setRows([]));
-  }, [ended.rom, ended.startedAt]);
+  }, [ended.rom, ended.startedAt, ended.emuId, ended.names]);
 
   const actions = [onHome, onAgain];
+  const where = savesWhere(ended.emuId ?? "retroarch", ended.emuName ?? "RetroArch");
   useInput((a: Action) => {
     if (a === "left" || a === "right") {
       const next = Math.max(0, Math.min(actions.length - 1, focus + (a === "left" ? -1 : 1)));
@@ -250,9 +273,9 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
       <section className="save-list">
         <h2>Saves encontrados depois do jogo</h2>
         {rows === null ? (
-          <SaveItem name="Procurando os saves…" path="RetroArch/saves e RetroArch/states" />
+          <SaveItem name="Procurando os saves…" path={where} />
         ) : rows.length === 0 ? (
-          <SaveItem name="Nenhum save mudou nesta sessão" path="Procurei ao lado da ROM, em RetroArch/saves e em RetroArch/states" />
+          <SaveItem name="Nenhum save mudou nesta sessão" path={`Procurei ${where}`} />
         ) : (
           rows.slice(0, 3).map((r) => <SaveItem key={r.name + r.path} {...r} badge="Só neste aparelho" />)
         )}

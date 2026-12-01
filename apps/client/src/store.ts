@@ -59,9 +59,11 @@ export const weekStart = (at = Date.now()) => {
 
 /** O jogo que acabou de ser aberto, para saber de qual sistema era quando o emulador fechar. */
 /** `path` é o arquivo aberto (o disco); `game` é o caminho do jogo, onde o tempo fica guardado. */
-export const setRunning = (path: string, system: string, game = path) => write("lib:running", { path, system, game });
+export type Running = { path: string; system: string; game?: string; emuId?: string; emuName?: string; names?: string[] };
+export const setRunning = (path: string, system: string, game = path, emu?: { id: string; name: string; names: string[] }) =>
+  write("lib:running", { path, system, game, emuId: emu?.id, emuName: emu?.name, names: emu?.names });
 export const takeRunning = () => {
-  const r = read<{ path: string; system: string; game?: string } | null>("lib:running", null);
+  const r = read<Running | null>("lib:running", null);
   write("lib:running", null);
   return r;
 };

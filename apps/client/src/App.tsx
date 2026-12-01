@@ -33,6 +33,12 @@ const PANEL_W = 640;
 
 /** Nome do jogo: o do gamelist do ES-DE, se houver; senão, o nome do arquivo limpo. */
 const titleOf = (g: api.Game) => g.meta?.name ?? displayTitle(g.stem);
+/** O emulador que abre o jogo e os nomes que o Rust usa para achar os saves dele. */
+const emuOf = (g: api.Game, l: Launcher) => ({
+  id: l.kind === "app" ? l.app.id : "retroarch",
+  name: l.kind === "app" ? l.app.name : "RetroArch",
+  names: [titleOf(g), g.stem, ...(g.discs ?? []).map((d) => d.split("/").pop() ?? d)],
+});
 
 /** Gênero principal ("Role Playing Game / Action" -> "Role Playing Game"). */
 const genreOf = (g: api.Game) => g.meta?.genre?.split(/[/,]/)[0].trim() || undefined;
@@ -234,6 +240,9 @@ export default function App() {
         sessions: plays[game].sessions,
         week: { ms: week.reduce((t, s) => t + (s.endedAt - s.startedAt), 0), games: new Set(week.map((s) => s.game)).size },
         cover: find(game)?.media.cover ?? undefined,
+        emuId: running.emuId,
+        emuName: running.emuName,
+        names: running.names,
       });
     });
     return () => {
@@ -352,13 +361,14 @@ export default function App() {
       return setEmuMissing({ game: g, app: l.app, perGame });
     }
     sound("ok");
-    setOpening({ game: g, rom: g.path, l, pkg, op: { emulator: l.app.name, packageName: pkg, core: l.kind === "retroarch" ? l.core : undefined } });
+    const emu = emuOf(g, l);
+    setOpening({ game: g, rom: g.path, l, pkg, op: { emulator: l.app.name, packageName: pkg, core: l.kind === "retroarch" ? l.core : undefined, emuId: emu.id, names: emu.names } });
   };
   /** Chamado pela tela "Abrindo" depois de conferir o save e o emulador. Erro aparece na própria tela. */
   const launch = async (g: Entry, rom: string, l: Launcher, pkg: string) => {
     if (!api.isAndroid) throw "abrir jogos por aqui só funciona no Android por enquanto";
     try {
-      store.setRunning(rom, g.system, g.path);
+      if (l.kind !== "soon") store.setRunning(rom, g.system, g.path, emuOf(g, l));
       if (l.kind === "retroarch") await api.launchRetroArch(pkg, rom, l.core);
       else if (l.kind === "app") {
         const x = l.app.launch;
