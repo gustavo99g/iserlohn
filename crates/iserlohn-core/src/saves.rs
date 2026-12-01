@@ -184,6 +184,151 @@ pub fn find_memcards(names: &[String], dirs: &[PathBuf]) -> Vec<FoundSave> {
     found
 }
 
+/// Campos de texto de um `PARAM.SFO` (PSP e PS2): `TITLE`, `SAVEDATA_TITLE`, `DISC_ID`...
+pub fn read_sfo(path: &Path) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let Ok(b) = fs::read(path) else {
+        return out;
+    };
+    let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize);
+    let u32_at = |o: usize| {
+        b.get(o..o + 4)
+            .map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize)
+    };
+    if b.get(0..4) != Some(b"\0PSF") {
+        return out;
+    }
+    let (Some(keys), Some(data), Some(n)) = (u32_at(8), u32_at(12), u32_at(16)) else {
+        return out;
+    };
+    for i in 0..n.min(64) {
+        let e = 20 + i * 16;
+        let (Some(k), Some(fmt), Some(len), Some(d)) = (u16_at(e), u16_at(e + 2), u32_at(e + 4), u32_at(e + 12)) else {
+            break;
+        };
+        let Some(key) = b.get(keys + k..).and_then(|r| r.split(|c| *c == 0).next()) else {
+            continue;
+        };
+        // 0x0204: texto UTF-8 terminado em zero.
+        if fmt != 0x0204 {
+            continue;
+        }
+        if let Some(v) = b.get(data + d..data + d + len) {
+            let v = String::from_utf8_lossy(v.split(|c| *c == 0).next().unwrap_or(v));
+            out.insert(String::from_utf8_lossy(key).into_owned(), v.trim().to_string());
+        }
+    }
+    out
+}
+
+/// Saves e states do PPSSPP de um jogo. Os saves ficam em `PSP/SAVEDATA/<código><sufixo>/`, com o
+/// título do jogo no `PARAM.SFO`: é por ele que o jogo é achado. Os states (`PSP/PPSSPP_STATE/
+/// <código>_1.00_<n>.ppst`) usam o código do jogo, que vem dos saves achados.
+/// Devolve os saves (a pasta de cada um), os states e o nome de cada item para mostrar.
+pub fn find_ppsspp(
+    names: &[String],
+    psp_dirs: &[PathBuf],
+) -> (Vec<FoundSave>, Vec<FoundSave>, Vec<(PathBuf, String)>) {
+    let wanted: Vec<String> = names.iter().map(|n| loose(n)).filter(|n| !n.is_empty()).collect();
+    let mut saves = Vec::new();
+    let mut states = Vec::new();
+    let mut labels = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    for psp in psp_dirs {
+        let Ok(rd) = fs::read_dir(psp.join("SAVEDATA")) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let dir = e.path();
+            let sfo = read_sfo(&dir.join("PARAM.SFO"));
+            let Some(title) = sfo.get("TITLE") else { continue };
+            if !wanted.contains(&loose(title)) {
+                continue;
+            }
+            let folder = e.file_name().to_string_lossy().into_owned();
+            if folder.len() >= 9 && !ids.contains(&folder[..9].to_string()) {
+                ids.push(folder[..9].to_string());
+            }
+            let (mut size, mut modified) = (0, 0);
+            for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                if let Ok(m) = f.metadata() {
+                    size += m.len();
+                    modified = modified.max(m.modified().map(to_ms).unwrap_or(0));
+                }
+            }
+            let Ok(sha1) = sha1_file(&dir.join("PARAM.SFO")) else { continue };
+            let label = sfo
+                .get("SAVEDATA_TITLE")
+                .filter(|t| !t.is_empty())
+                .cloned()
+                .unwrap_or(folder);
+            labels.push((dir.clone(), label));
+            saves.push(FoundSave { path: dir, size, modified_ms: modified, sha1 });
+        }
+    }
+    for psp in psp_dirs {
+        let Ok(rd) = fs::read_dir(psp.join("PPSSPP_STATE")) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !name.ends_with(".ppst") || !ids.iter().any(|id| name.starts_with(id.as_str())) {
+                continue;
+            }
+            let Ok(meta) = e.metadata() else { continue };
+            let Ok(sha1) = sha1_file(&path) else { continue };
+            // "ULUS10041_1.00_0.ppst" -> slot 0; "..._undo.ppst" e afins ficam com o nome do arquivo.
+            let slot = name
+                .trim_end_matches(".ppst")
+                .rsplit('_')
+                .next()
+                .and_then(|n| n.parse::<u32>().ok());
+            if let Some(n) = slot {
+                labels.push((path.clone(), format!("Slot {}", n + 1)));
+            }
+            states.push(FoundSave {
+                size: meta.len(),
+                modified_ms: meta.modified().map(to_ms).unwrap_or(0),
+                sha1,
+                path,
+            });
+        }
+    }
+    saves.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
+    states.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
+    (saves, states, labels)
+}
+
+/// Cartões de memória do PCSX2 e derivados (ARMSX2, NetherSX2): `memcards/Mcd001.ps2`. São um só
+/// para todos os jogos, então entram todos os achados.
+pub fn find_ps2_cards(dirs: &[PathBuf]) -> Vec<FoundSave> {
+    let mut found = Vec::new();
+    for dir in dirs {
+        let Ok(rd) = fs::read_dir(dir) else { continue };
+        for e in rd.flatten() {
+            let path = e.path();
+            let is_card = path
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| x.eq_ignore_ascii_case("ps2"));
+            if !is_card {
+                continue;
+            }
+            let Ok(meta) = e.metadata() else { continue };
+            let Ok(sha1) = sha1_file(&path) else { continue };
+            found.push(FoundSave {
+                size: meta.len(),
+                modified_ms: meta.modified().map(to_ms).unwrap_or(0),
+                sha1,
+                path,
+            });
+        }
+    }
+    found.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
+    found
+}
+
 fn to_ms(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -193,6 +338,76 @@ fn to_ms(t: SystemTime) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Um PARAM.SFO mínimo com os campos de texto dados.
+    fn sfo(fields: &[(&str, &str)]) -> Vec<u8> {
+        let mut keys = Vec::new();
+        let mut data = Vec::new();
+        let mut entries = Vec::new();
+        for (k, v) in fields {
+            let ko = keys.len() as u16;
+            keys.extend_from_slice(k.as_bytes());
+            keys.push(0);
+            let d = data.len() as u32;
+            let mut val = v.as_bytes().to_vec();
+            val.push(0);
+            let len = val.len() as u32;
+            data.extend_from_slice(&val);
+            while data.len() % 4 != 0 {
+                data.push(0);
+            }
+            entries.extend_from_slice(&ko.to_le_bytes());
+            entries.extend_from_slice(&0x0204u16.to_le_bytes());
+            entries.extend_from_slice(&len.to_le_bytes());
+            entries.extend_from_slice(&len.to_le_bytes());
+            entries.extend_from_slice(&d.to_le_bytes());
+        }
+        let key_off = 20 + entries.len() as u32;
+        let data_off = key_off + keys.len() as u32;
+        let mut out = b"\0PSF".to_vec();
+        out.extend_from_slice(&0x0101u32.to_le_bytes());
+        out.extend_from_slice(&key_off.to_le_bytes());
+        out.extend_from_slice(&data_off.to_le_bytes());
+        out.extend_from_slice(&(fields.len() as u32).to_le_bytes());
+        out.extend(entries);
+        out.extend(keys);
+        out.extend(data);
+        out
+    }
+
+    #[test]
+    fn acha_saves_e_states_do_ppsspp_pelo_titulo() {
+        let dir = tempfile::tempdir().unwrap();
+        let psp = dir.path().join("PSP");
+        let save = psp.join("SAVEDATA/ULUS10336DATA00");
+        fs::create_dir_all(&save).unwrap();
+        fs::write(save.join("PARAM.SFO"), sfo(&[("TITLE", "Crisis Core: Final Fantasy VII"), ("SAVEDATA_TITLE", "Capítulo 3")])).unwrap();
+        fs::write(save.join("DATA.BIN"), b"x").unwrap();
+        let other = psp.join("SAVEDATA/ULUS10041DATA00");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("PARAM.SFO"), sfo(&[("TITLE", "Outro Jogo")])).unwrap();
+        let st = psp.join("PPSSPP_STATE");
+        fs::create_dir_all(&st).unwrap();
+        fs::write(st.join("ULUS10336_1.00_0.ppst"), b"s").unwrap();
+        fs::write(st.join("ULUS10041_1.00_0.ppst"), b"s").unwrap();
+
+        let (saves, states, labels) = find_ppsspp(&["Crisis Core - Final Fantasy VII (USA)".into()], &[psp]);
+        assert_eq!(saves.len(), 1);
+        assert!(saves[0].path.ends_with("ULUS10336DATA00"));
+        assert_eq!(states.len(), 1);
+        assert!(states[0].path.ends_with("ULUS10336_1.00_0.ppst"));
+        assert!(labels.iter().any(|(_, l)| l == "Capítulo 3"));
+        assert!(labels.iter().any(|(_, l)| l == "Slot 1"));
+    }
+
+    #[test]
+    fn cartoes_do_pcsx2() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("Mcd001.ps2"), b"c").unwrap();
+        fs::write(dir.path().join("leia.txt"), b"x").unwrap();
+        let found = find_ps2_cards(&[dir.path().to_path_buf()]);
+        assert_eq!(found.len(), 1);
+    }
 
     #[test]
     fn acha_save_na_pasta_e_na_subpasta_do_core() {

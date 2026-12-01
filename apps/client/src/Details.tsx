@@ -120,18 +120,18 @@ export function Details({
       .catch((e) => setFound({ source, query, result: { candidates: [], errors: [] }, error: String(e) }));
   };
 
-  // No PS1 pelo DuckStation, os saves são os cartões de memória dele.
-  const cardsOf = (() => {
+  // Cada emulador guarda os saves de um jeito: o Rust procura conforme o que abre o jogo.
+  const emuId = (() => {
     const x = launcherFor(def, emu, game.path);
-    return x.kind === "app" && x.app.id === "duckstation";
+    return x.kind === "app" ? x.app.id : "retroarch";
   })();
   useEffect(() => {
     setFiles(null);
     api
-      .gameSaves(game.path, cardsOf ? "psx" : undefined, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)])
+      .gameSaves(game.path, emuId, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)])
       .then(setFiles)
       .catch(() => setFiles({ saves: [], states: [] }));
-  }, [game.path, game.stem, game.discs, cardsOf, title]);
+  }, [game.path, game.stem, game.discs, emuId, title]);
 
   useEffect(() => {
     if (!raOn) return;
@@ -193,24 +193,36 @@ export function Details({
   const romShown = game.path.replace(/^\/storage\/[^/]+\//, "/");
 
   const list = files ? (tab === "saves" ? files.saves : files.states) : null;
-  const duck = l.kind === "app" && l.app.id === "duckstation";
+  const emuName = l.kind === "app" ? l.app.name : "RetroArch";
+  const fileName = (p: string) => p.split("/").pop() ?? p;
   const cardName = (p: string) => {
-    const m = (p.split("/").pop() ?? p).match(/^(.*)_(\d+)\.mcd$/i);
-    return !m ? p.split("/").pop() ?? p : m[1].toLowerCase() === "shared_card" ? `Cartão compartilhado ${m[2]}` : `Cartão de memória ${m[2]}`;
+    const f = fileName(p);
+    const duck = f.match(/^(.*)_(\d+)\.mcd$/i);
+    if (duck) return duck[1].toLowerCase() === "shared_card" ? `Cartão compartilhado ${duck[2]}` : `Cartão de memória ${duck[2]}`;
+    const ps2 = f.match(/^Mcd0*(\d+)\.ps2$/i);
+    return ps2 ? `Cartão de memória ${ps2[1]} (de todos os jogos)` : f;
   };
+  // O que dizer quando não acha nada, por emulador.
+  const EMPTY: Record<string, { saves: [string, string]; states: [string, string]; where: string }> = {
+    retroarch: { saves: ["Nenhum save ainda", "O save aparece aqui depois que você salvar no jogo"], states: ["Nenhum save state ainda", "Os states do RetroArch aparecem aqui (menu do RetroArch, Salvar state)"], where: "RetroArch/saves e RetroArch/states" },
+    duckstation: { saves: ["Nenhum cartão de memória ainda", "O cartão do DuckStation aparece aqui depois que você salvar no jogo"], states: ["Save states do DuckStation", "Ainda não aparecem aqui: o DuckStation dá a eles o código do disco, não o nome"], where: "Cartões de memória do DuckStation" },
+    ppsspp: { saves: ["Nenhum save do PPSSPP ainda", "Aparece aqui depois que você salvar no jogo (PSP/SAVEDATA)"], states: ["Nenhum save state ainda", "Os states do PPSSPP aparecem depois do primeiro save do jogo: ele usa o código do jogo, que vem do save"], where: "PSP/SAVEDATA e PSP/PPSSPP_STATE" },
+    armsx2: { saves: ["Nenhum cartão de memória achado", "O cartão do ARMSX2 é um só para todos os jogos, em memcards. Se a pasta dele está em Android/data, o Android esconde"], states: ["Save states do ARMSX2", "Ainda não aparecem aqui: o ARMSX2 dá a eles o código do disco, não o nome"], where: "Cartões de memória do ARMSX2" },
+    nethersx2: { saves: ["Nenhum cartão de memória achado", "O cartão do NetherSX2 é um só para todos os jogos, em memcards. Se a pasta dele está em Android/data, o Android esconde"], states: ["Save states do NetherSX2", "Ainda não aparecem aqui: o NetherSX2 dá a eles o código do disco, não o nome"], where: "Cartões de memória do NetherSX2" },
+  };
+  const empty = EMPTY[emuId] ?? {
+    saves: [`Saves do ${emuName}`, `Ainda não aparecem aqui: ficam na pasta do ${emuName}, que costuma estar em Android/data, escondida dos outros apps`],
+    states: [`Save states do ${emuName}`, `Ainda não aparecem aqui: ficam na pasta do ${emuName}`],
+    where: `Pasta do ${emuName}`,
+  };
+  const labelOf = (p: string) => files?.labels?.[p];
   const rows =
     list === null
-      ? [{ name: "Procurando…", meta: duck ? "Cartões de memória do DuckStation" : "RetroArch/saves e RetroArch/states" }]
+      ? [{ name: "Procurando…", meta: empty.where }]
       : list.length === 0
-        ? [
-            duck
-              ? tab === "saves"
-                ? { name: "Nenhum cartão de memória ainda", meta: "O cartão do DuckStation aparece aqui depois que você salvar no jogo" }
-                : { name: "Save states do DuckStation", meta: "Ainda não aparecem aqui: o DuckStation dá a eles o código do disco, não o nome" }
-              : { name: tab === "saves" ? "Nenhum save ainda" : "Nenhum save state ainda", meta: tab === "saves" ? "O save aparece aqui depois que você salvar no jogo" : "Os states do RetroArch aparecem aqui (menu do RetroArch, Salvar state)" },
-          ]
+        ? [{ name: empty[tab === "saves" ? "saves" : "states"][0], meta: empty[tab === "saves" ? "saves" : "states"][1] }]
         : list.slice(0, 4).map((f) => ({
-            name: tab === "saves" ? (duck ? cardName(f.path) : f.path.split("/").pop() ?? f.path) : slotOf(f.path),
+            name: labelOf(f.path) ?? (tab === "saves" ? cardName(f.path) : slotOf(f.path)),
             meta: `${tab === "saves" ? "Salvo " + when(f.modified_ms).toLowerCase() : when(f.modified_ms)} neste aparelho · ${kb(f.size)}`,
             badge: "Só neste aparelho",
           }));

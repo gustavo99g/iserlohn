@@ -24,6 +24,14 @@ O DuckStation grava um cartão de memória por jogo em `<pasta de dados>/memcard
 
 Se a aba de saves continuar vazia no Odin, a saída é mudar a pasta de dados do DuckStation (Configurações, Pasta de dados) para `/storage/emulated/0/DuckStation`. Com o tipo "um cartão por jogo (código)", o nome é o código do disco (`SCUS-94163_1.mcd`) e o Iserlohn ainda não acha.
 
+## Saves dos outros standalone
+
+A aba de saves dos Detalhes segue o emulador que abre o jogo:
+
+- **PPSSPP**: lê o título de cada `PSP/SAVEDATA/*/PARAM.SFO` e compara com o nome do jogo do mesmo jeito do DuckStation. Os save states (`PSP/PPSSPP_STATE/<código>*.ppst`) aparecem pelo código do jogo tirado das pastas de save que bateram. Procura em `/storage/emulated/0/PSP` e em `Android/data/org.ppsspp.ppsspp(gold)/files/PSP`.
+- **ARMSX2 e NetherSX2**: mostram os cartões de memória (`memcards/*.ps2`) das pastas de dados na raiz da memória interna. O cartão é um só para todos os jogos, por isso a aba avisa. Os states usam o código do disco e ainda não aparecem.
+- **Dolphin, Eden e os outros**: os dados ficam em `Android/data`, que o Android esconde. A aba explica isso em vez de ficar vazia.
+
 ## Comandos do plugin
 
 | Comando | O que faz |
