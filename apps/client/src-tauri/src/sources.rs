@@ -523,7 +523,7 @@ pub struct IgdbLogin {
 }
 
 /// Token da Twitch (vale ~60 dias): guardado em memória enquanto o app está aberto.
-static IGDB_TOKEN: Mutex<Option<(String, String, SystemTime)>> = Mutex::new(None);
+pub(crate) static IGDB_TOKEN: Mutex<Option<(String, String, SystemTime)>> = Mutex::new(None);
 
 /// Id de cada sistema no IGDB.
 pub fn igdb_platform(id: &str) -> Option<u32> {
@@ -545,7 +545,7 @@ pub fn igdb_platform(id: &str) -> Option<u32> {
     })
 }
 
-async fn igdb_token(client: &reqwest::Client, login: &IgdbLogin) -> Result<String, String> {
+pub(crate) async fn igdb_token(client: &reqwest::Client, login: &IgdbLogin) -> Result<String, String> {
     if let Some((id, token, until)) = IGDB_TOKEN.lock().unwrap().clone() {
         if id == login.client_id && SystemTime::now() < until {
             return Ok(token);
@@ -577,7 +577,7 @@ async fn igdb_token(client: &reqwest::Client, login: &IgdbLogin) -> Result<Strin
     Ok(token)
 }
 
-fn igdb_img(size: &str, id: &str) -> String {
+pub(crate) fn igdb_img(size: &str, id: &str) -> String {
     format!("https://images.igdb.com/igdb/image/upload/{size}/{id}.jpg")
 }
 
@@ -669,7 +669,7 @@ pub fn igdb_candidates(json: &serde_json::Value) -> Vec<Candidate> {
 }
 
 /// Gênero do IGDB em português, no estilo curto dos filtros.
-fn igdb_genre(name: &str) -> String {
+pub(crate) fn igdb_genre(name: &str) -> String {
     match name {
         "Role-playing (RPG)" => "RPG",
         "Platform" => "Plataforma",
@@ -734,7 +734,7 @@ pub fn igdb_meta(g: &serde_json::Value) -> Meta {
 }
 
 /// Ano de uma data em segundos desde 1970 (UTC).
-fn year_of(t: i64) -> i64 {
+pub(crate) fn year_of(t: i64) -> i64 {
     // Dias -> data civil (algoritmo de Howard Hinnant).
     let z = t.div_euclid(86_400) + 719_468;
     let era = z.div_euclid(146_097);

@@ -3,6 +3,7 @@
 // ◀▶ troca o valor das opções de lista, B volta para a coluna (e da coluna, fecha).
 import { useEffect, useRef, useState } from "react";
 import { SYSTEMS, launcherFor, launcherLabel } from "./systems";
+import * as api from "./api";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
@@ -38,6 +39,10 @@ export function Settings({
   review,
   onReview,
   onEmulators,
+  server,
+  onServer,
+  pending,
+  catalog,
   onClose,
   sound,
 }: {
@@ -62,17 +67,100 @@ export function Settings({
   onReview: () => void;
   /** Abre a tela 9 (Emuladores por sistema). */
   onEmulators: () => void;
+  /** Servidor de saves (0.5). */
+  server: store.Server;
+  onServer: (s: store.Server) => void;
+  /** Saves que ficaram na fila (sessões sem rede) e o botão de enviar agora. */
+  pending: { titles: string[]; sending: boolean; onSend: () => void };
+  /** Catálogo da loja: quando foi montado e o botão de montar de novo. */
+  catalog: { systems: number; builtAt?: number; refreshing: string[]; onRefresh: () => void };
   onClose: () => void;
   sound: (s: Sound) => void;
 }) {
   const [sec, setSec] = useState(0);
   const [zone, setZone] = useState<"nav" | "rows">("nav");
   const [row, setRow] = useState(0);
-  const [editing, setEditing] = useState<null | "folders" | "keys">(null);
+  const [editing, setEditing] = useState<null | "folders" | "keys" | "server">(null);
+  // O que o servidor guarda (GET /saves): null enquanto pergunta, false se não respondeu.
+  const [stored, setStored] = useState<api.SaveVersion[] | null | false>(null);
+  useEffect(() => {
+    const cfg = store.syncCfg(prefs);
+    if (!cfg) return setStored(false);
+    setStored(null);
+    api.syncOverview(cfg).then((v) => setStored(v ?? false)).catch(() => setStored(false));
+    // Só quando o servidor muda.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [server.url, server.token]);
   const rowsRef = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<store.Prefs>) => onPrefs({ ...prefs, ...patch });
 
+  const saves = stored ? stored.filter((v) => v.kind !== "state") : [];
+  const states = stored ? stored.filter((v) => v.kind === "state") : [];
+  const bytes = stored ? stored.reduce((t, v) => t + v.size, 0) : 0;
   const sections: Section[] = [
+    {
+      id: "server",
+      label: "Servidor e saves",
+      rows: [
+        {
+          kind: "action",
+          label: "Servidor",
+          desc: !server.url
+            ? "Não configurado · os saves ficam só neste aparelho"
+            : stored === null
+              ? `${server.url} · conferindo…`
+              : stored === false
+                ? `${server.url} · sem resposta agora`
+                : `${server.url} · conectado`,
+          button: server.url ? "Editar" : "Configurar",
+          act: () => setEditing("server"),
+        },
+        {
+          kind: "info",
+          label: "Guardado no servidor",
+          desc: stored
+            ? `${saves.length} ${saves.length === 1 ? "save" : "saves"} e ${states.length} ${states.length === 1 ? "save state" : "save states"} · ${formatBytes(bytes)} nas versões em uso`
+            : "Aparece quando o servidor responder",
+        },
+        {
+          kind: "toggle",
+          label: "Guardar save states no servidor",
+          desc: prefs.syncStates ? "Os 2 mais novos de cada sessão vão junto com o save do jogo" : "Desligado, só os saves do jogo são enviados",
+          on: prefs.syncStates,
+          set: (v) => set({ syncStates: v }),
+        },
+        {
+          kind: "action",
+          label: "Saves esperando o servidor",
+          desc: pending.sending
+            ? "Enviando…"
+            : pending.titles.length
+              ? `${pending.titles.length} ${pending.titles.length === 1 ? "jogo" : "jogos"} de sessões sem rede: ${pending.titles.slice(0, 3).join(", ")}${pending.titles.length > 3 ? "…" : ""}. Vão sozinhos quando o servidor voltar`
+              : "Nenhum · tudo o que você jogou já está no servidor",
+          button: pending.sending ? "Enviando" : "Enviar agora",
+          act: () => !pending.sending && pending.titles.length > 0 && server.url && pending.onSend(),
+        },
+        { kind: "info", label: "Nome deste aparelho", desc: `${prefs.deviceName || "Sem nome"} · aparece no histórico e na tela de conflito. Muda em Biblioteca, Refazer o primeiro uso` },
+        { kind: "info", label: "Como funciona", desc: "Antes de abrir um jogo, o Iserlohn baixa o save mais novo do servidor. Ao fechar, envia o que mudou. O servidor guarda as últimas versões de cada save, para voltar pelo histórico nos Detalhes" },
+      ],
+    },
+    {
+      id: "store",
+      label: "Loja",
+      rows: [
+        {
+          kind: "action",
+          label: "Atualizar o catálogo",
+          desc: catalog.refreshing.length
+            ? `Montando de novo: ${catalog.refreshing.length} ${catalog.refreshing.length === 1 ? "plataforma" : "plataformas"} na fila…`
+            : catalog.systems
+              ? `${catalog.systems} ${catalog.systems === 1 ? "plataforma" : "plataformas"}${catalog.builtAt ? ` · montado em ${new Date(catalog.builtAt).toLocaleDateString("pt-BR")}` : ""}. Vale 30 dias; atualize para ver jogos e notas novas do IGDB`
+              : "O catálogo é montado quando você abre o Explorar",
+          button: catalog.refreshing.length ? "Montando" : "Atualizar",
+          act: () => !catalog.refreshing.length && catalog.onRefresh(),
+        },
+      ],
+    },
     {
       id: "library",
       label: "Biblioteca",
@@ -178,7 +266,7 @@ export function Settings({
       id: "about",
       label: "Sobre o Iserlohn",
       rows: [
-        { kind: "info", label: "Versão 0.4", desc: "Conquistas, dados dos jogos e saves do PS1. Saves na nuvem chegam na 0.5." },
+        { kind: "info", label: "Versão 0.5", desc: "Saves no seu servidor, com histórico e conflito, e a loja com o catálogo de cada plataforma." },
         { kind: "info", label: "Fotos dos consoles", desc: "Evan Amos, Wikimedia Commons (domínio público, CC0 e CC BY-SA 3.0)" },
         { kind: "action", label: "Ferramentas de teste", desc: "Testes do controle, do cartão SD e do servidor", button: "Abrir", act: onDebug },
       ],
@@ -329,6 +417,17 @@ export function Settings({
         />
       )}
 
+      {editing === "server" && (
+        <ServerEditor
+          server={server}
+          onSave={(sv) => {
+            onServer(sv);
+            setEditing(null);
+          }}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+
       <footer className="hints">
         {zone === "rows" && rows[row]?.kind === "choice" && (
           <span className="hint">
@@ -405,6 +504,52 @@ function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSav
       <div className="row">
         <button type="button" className="primary" onClick={() => onSave(k)}>
           Salvar
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const formatBytes = (n: number) => {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(1).replace(".", ",")} GB`;
+};
+
+function ServerEditor({ server, onSave, onCancel }: { server: store.Server; onSave: (s: store.Server) => void; onCancel: () => void }) {
+  const [sv, setSv] = useState(server);
+  const [test, setTest] = useState("");
+  const check = () => {
+    setTest("Testando…");
+    api
+      .pingServer(sv.url.trim().replace(/\/+$/, ""), sv.token.trim())
+      .then(() => setTest("Conectado: endereço e token certos"))
+      .catch((e) => setTest(`Não conectou: ${e}`));
+  };
+  return (
+    <div className="folder-editor">
+      <label>
+        Endereço do servidor
+        <input value={sv.url} placeholder="https://203-0-113-7.sslip.io" onChange={(e) => setSv({ ...sv, url: e.target.value })} />
+      </label>
+      <label>
+        Token (o API_TOKEN do .env da VPS)
+        <input type="password" value={sv.token} onChange={(e) => setSv({ ...sv, token: e.target.value })} />
+      </label>
+      {test && <p className="setup-note">{test}</p>}
+      <div className="row">
+        <button type="button" className="primary" onClick={() => onSave(sv)}>
+          Salvar
+        </button>
+        <button type="button" onClick={check}>
+          Testar conexão
+        </button>
+        <button type="button" onClick={() => onSave({ url: "", token: "" })}>
+          Desligar o servidor
         </button>
         <button type="button" onClick={onCancel}>
           Cancelar

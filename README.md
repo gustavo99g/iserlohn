@@ -1,15 +1,17 @@
 # Iserlohn
 
-Um launcher para jogos emulados, feito para o portátil (Odin 3) e controlado por inteiro no controle. Ele mostra a sua biblioteca por sistema, abre cada jogo no emulador certo e, mais para frente, guarda os saves num servidor seu para continuar em outro aparelho.
+Um launcher para jogos emulados, feito para o portátil (Odin 3) e controlado por inteiro no controle. Ele mostra a sua biblioteca por sistema, abre cada jogo no emulador certo, guarda os saves num servidor seu para continuar em outro aparelho e tem uma loja (Explorar) com o catálogo de cada plataforma.
 
-Projeto pessoal e privado. O servidor não fica exposto na internet, e o projeto não distribui ROMs nem BIOS.
+Projeto pessoal e privado. O servidor só aceita pedidos com o seu token, e o projeto não distribui ROMs nem BIOS: a loja não baixa nada, só mostra o catálogo e guarda a sua lista de desejos.
 
 ## Estado atual
 
 | Versão | Situação |
 |---|---|
 | 0.1 | Validada no Odin: abre o RetroArch por intent, percebe a volta do jogo, acha o save `.srm` e recebe o controle na WebView |
-| 0.2 | Em andamento: launcher local que lê as ROMs do cartão SD e substitui o ES-DE |
+| 0.2 | Launcher local que lê as ROMs do cartão SD e substitui o ES-DE |
+| 0.3 e 0.4 | Artes, coleções, conquistas, dados dos jogos e emuladores standalone |
+| 0.5 | Em teste: servidor na VPS com sync de saves, histórico e conflito, backup no Drive e a loja (Explorar) |
 
 O plano completo está em [ROADMAP.md](ROADMAP.md).
 
@@ -32,7 +34,8 @@ O plano completo está em [ROADMAP.md](ROADMAP.md).
 - A **interface** é React com TypeScript e roda na WebView do Android através do Tauri 2.
 - O **Rust** do app lê pastas, calcula hashes e conversa com o servidor.
 - O **plugin Kotlin** faz o que só o Android faz: abrir emuladores por intent, listar volumes e apps, pedir permissões e avisar quando você volta do jogo.
-- O **servidor** guarda os saves com hash e histórico. Ele é opcional até a 0.5.
+- O **servidor** guarda os saves com hash e histórico, e a lista de desejos. Sem ele, o app funciona só no aparelho.
+- A **loja** monta o catálogo de cada plataforma no próprio app, com o IGDB (notas, capas, resumo) e os DATs do No-Intro e do Redump (libretro-database), e guarda por 30 dias.
 
 ## Estrutura
 
@@ -75,17 +78,18 @@ O projeto Android (`apps/client/src-tauri/gen/android`) não vai para o Git: o C
 ## Servidor
 
 ```bash
-cp .env.example .env    # preencha POSTGRES_PASSWORD e API_TOKEN
-docker compose up -d
+cp .env.example .env    # preencha POSTGRES_PASSWORD, API_TOKEN e DOMAIN
+docker compose up -d --build
 ```
 
-O servidor fica na porta 8080. No app, a URL é `http://<IP do servidor>:8080` e o token é o `API_TOKEN`. Não abra essa porta no roteador.
+O Caddy dá o HTTPS em `https://<DOMAIN>`. No app, o endereço e o token ficam em **Configurações → Servidor e saves**. Passo a passo, backup no Drive e a API em [docs/servidor.md](docs/servidor.md).
 
 ## Documentação
 
 - [ROADMAP.md](ROADMAP.md): versões e o que entra em cada uma
 - [docs/android.md](docs/android.md): armazenamento, intents dos emuladores e o plugin Kotlin
-- [docs/saves.md](docs/saves.md): sync de saves, espaço e backup
+- [docs/saves.md](docs/saves.md): sync de saves, histórico, conflito e espaço
+- [docs/servidor.md](docs/servidor.md): servidor na VPS, HTTPS, backup no Google Drive e a API
 
 ## Legal
 

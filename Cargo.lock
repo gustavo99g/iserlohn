@@ -1833,6 +1833,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-iserlohn",
+ "tempfile",
  "tokio",
 ]
 

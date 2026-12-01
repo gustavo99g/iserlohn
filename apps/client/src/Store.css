@@ -1,0 +1,128 @@
+/* Loja (0.5): "1. Explorar", "1b. Lista de desejos", "1c. Jogo do catálogo" e "7. Busca", medidas dos artboards. */
+
+.store, .store-game, .store-wishes, .store-search { background: #0f1620; }
+.store-hints { border-top: 1px solid #141e2a; padding-top: 12px; }
+
+/* Abas e pílula de sync na barra de cima (artboard Main). */
+.tab-key { font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid #243647; padding: 3px 7px; line-height: 1.2; }
+.screen .tabs .tab { font: 600 18px var(--title); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); background: none; padding: 9px 16px; }
+.screen .tabs .tab.on { font-weight: 700; color: #0f1620; background: #c8e0f4; padding: 9px 20px; }
+.sync-pill { display: flex; align-items: center; gap: 8px; margin-right: 8px; font: 13px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.sync-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #4a6378; }
+.sync-pill.ok .dot { background: #6ee7b7; }
+.sync-pill.off .dot { background: #e8a840; }
+
+/* ---------- 1. Explorar ---------- */
+.store-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 22px 0 24px 0; display: flex; flex-direction: column; gap: 26px; }
+.store-hero { margin: 0 40px !important; height: 280px; flex-shrink: 0; position: relative; overflow: hidden; background: #0a1018 !important; border: 1px solid #243647 !important; box-sizing: border-box; }
+.hero-corner { position: absolute; width: 14px; height: 14px; z-index: 2; border: 0 solid #c8e0f4; }
+.hero-corner.tl { top: 8px; left: 8px; border-top-width: 2px; border-left-width: 2px; }
+.hero-corner.tr { top: 8px; right: 8px; border-top-width: 2px; border-right-width: 2px; }
+.hero-corner.bl { bottom: 8px; left: 8px; border-bottom-width: 2px; border-left-width: 2px; }
+.hero-corner.br { bottom: 8px; right: 8px; border-bottom-width: 2px; border-right-width: 2px; }
+.hero-shot { position: absolute; top: 0; right: 0; width: 62%; height: 100%; object-fit: cover; object-position: 50% 58%; display: block; }
+.hero-shade { position: absolute; inset: 0; background: linear-gradient(90deg, #0f1620 0%, #0f1620 38%, rgba(15,22,32,0.55) 50%, rgba(15,22,32,0) 66%); }
+.hero-text { position: relative; height: 100%; box-sizing: border-box; max-width: 560px; padding: 0 40px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.hero-eyebrow { font: 600 13px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
+.hero-text h1 { margin: 0; font: 700 52px/1 var(--title); letter-spacing: 0.04em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.hero-facts { display: flex; gap: 18px; font: 13px var(--mono); color: #c8e0f4; }
+.hero-facts .ok { color: #6ee7b7; }
+.hero-text p { margin: 0; font-size: 15px; line-height: 1.5; color: #a8ccdc; }
+.hero-actions { display: flex; gap: 12px; margin-top: 8px; }
+.hero-actions .btn-big { height: 46px !important; padding: 0 22px !important; }
+.hero-actions .btn-big.primary { padding: 0 30px !important; }
+.hero-actions .btn-big:not(.primary) { background: rgba(36,54,71,0.85) !important; }
+
+.store-shelf { display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; }
+.shelf-head { display: flex; align-items: baseline; gap: 12px; padding: 0 40px; }
+.shelf-head h2 { margin: 0; font: 700 25px var(--title); letter-spacing: 0.02em; text-transform: none; }
+.shelf-head .sub { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-head .more { margin-left: auto; font: 13px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+/* Folga em cima e embaixo para as marcas de canto do jogo em foco não serem cortadas. */
+.shelf-row { display: flex; gap: 18px; padding: 16px 40px 12px 40px; margin: -8px 0 -8px 0; overflow-x: auto; scrollbar-width: none; }
+.screen .store-tile { flex-shrink: 0; width: 160px; display: flex; flex-direction: column; gap: 6px; text-align: left; color: var(--text); background: none; position: relative; transition: transform .12s; }
+.screen .store-tile.on { transform: translateY(-4px) scale(1.04); box-shadow: 0 14px 30px rgba(0,0,0,0.5); }
+.tile-art { width: 160px; height: 160px; position: relative; display: block; background: #141e2a; overflow: hidden; }
+.tile-art > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile-title { width: 160px; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-sys { font: 13px var(--mono); letter-spacing: 0.08em; color: var(--muted); }
+.store-tile.more .tile-art { display: flex; align-items: center; justify-content: center; font: 13px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--amber); }
+
+/* Selo no canto da capa: ✓ biblioteca, ★ desejos. */
+.store-badge { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; line-height: 1; background: #0f1620; z-index: 1; }
+.store-badge.lib { color: #6ee7b7; box-shadow: inset 0 0 0 1px #6ee7b7; }
+.store-badge.wish { color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
+
+/* Sem capa: o nome no lugar. */
+.store-blank { width: 100%; height: 100%; display: flex; align-items: flex-end; padding: 12px; box-sizing: border-box; background: linear-gradient(160deg, #1b2837, #141e2a); }
+.store-blank > span { font: 700 17px/1.15 var(--title); letter-spacing: 0.02em; color: #c8e0f4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+
+.store-loading { margin: 0 40px; padding: 18px 20px; background: #141e2a; font-size: 15px; color: var(--muted); box-shadow: inset 3px 0 0 var(--amber); }
+
+/* ---------- 1c. Jogo do catálogo ---------- */
+.screen > .store-game-bg { position: absolute; top: 0; right: 0; left: auto; width: 60%; height: 100%; object-fit: cover; object-position: 50% 40%; display: block; }
+.screen > .store-game-shade { position: absolute; inset: 0; background: linear-gradient(90deg, #0f1620 0%, #0f1620 40%, rgba(15,22,32,0.86) 58%, rgba(15,22,32,0.6) 100%), linear-gradient(180deg, rgba(15,22,32,0) 60%, #0f1620 100%); }
+.store-game-top, .store-sub-top { gap: 16px; }
+.crumb { font-size: 15px; color: var(--muted); white-space: nowrap; }
+.store-pill { margin-left: auto; font-size: 13px; font-weight: 600; padding: 5px 10px; background: rgba(15,22,32,0.8); color: #c8e0f4; white-space: nowrap; }
+.store-pill.ok { background: #123029; color: #6ee7b7; }
+.store-game-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 36px; padding: 22px 40px 0 40px; flex: 1; min-height: 0; }
+.store-game-art { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.store-game-cover { width: 100%; height: auto; max-height: 300px; object-fit: contain; object-position: left top; display: block; }
+span.store-game-cover { height: 300px; }
+.store-game-shot { width: 100%; height: 190px; object-fit: cover; display: block; flex-shrink: 0; }
+.store-game-info { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.store-game-info .eyebrow { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); }
+.store-game-info h1 { margin: 0; font: 700 49px/1 var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
+.store-game-desc { margin: 0; max-width: 640px; font-size: 16px; line-height: 1.5; color: #c8e0f4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; }
+.store-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.store-chips > span { height: 30px; padding: 0 10px; background: rgba(20,30,42,0.9); font-size: 13px; display: flex; align-items: center; color: #c8e0f4; }
+.store-game-actions { display: flex; gap: 12px; margin-top: 6px; }
+.store-game-actions .btn-big { font-size: 17px !important; padding: 0 24px !important; }
+.btn-big.wished { background: #1e3247 !important; color: var(--amber) !important; }
+.store-status { max-width: 640px; background: rgba(20,30,42,0.94); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; box-shadow: inset 3px 0 0 var(--amber); }
+.store-status .strong { font-size: 15px; font-weight: 600; }
+.store-status > span:not(.strong) { font-size: 14px; line-height: 1.5; color: var(--muted); }
+.store-game .hints { border-top: 0; }
+
+/* ---------- 1b. Lista de desejos ---------- */
+.store-sub-top h1 { margin: 0; font: 700 29px var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
+.store-sub-top .count { margin-left: auto; font-size: 14px; color: var(--muted); }
+.wishes-body { padding: 22px 40px 0 40px !important; display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
+.wishes-intro { font-size: 15px; color: var(--muted); }
+.wishes-list { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; scrollbar-width: none; min-height: 0; padding: 4px; margin: -4px; }
+.screen .wish-row { display: flex; align-items: center; gap: 16px; background: #141e2a; padding: 10px 16px 10px 10px; text-align: left; color: var(--text); flex-shrink: 0; }
+.screen .wish-row.on { background: #1b2a3a; box-shadow: inset 0 0 0 2px #c8e0f4; }
+.wish-row.empty { padding: 28px; color: var(--muted); font-size: 16px; }
+.wish-art { width: 92px; height: 74px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; }
+.wish-art > img { max-width: 92px; max-height: 74px; display: block; }
+.wish-art .store-blank { padding: 6px; }
+.wish-art .store-blank > span { font-size: 12px; -webkit-line-clamp: 3; }
+.wish-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.wish-text .title { font: 700 20px var(--title); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wish-text .meta { font-size: 14px; color: var(--muted); }
+.badge.muted { background: #243647; color: #c8e0f4; }
+.wishes-note { margin: 0; font-size: 14px; color: var(--muted); }
+.store-wishes .hints { margin-top: auto; border-top: 0; }
+
+/* ---------- 7. Busca ---------- */
+.search-box { flex: 1; height: 52px; margin: 0; background: #141e2a; display: flex; align-items: center; gap: 12px; padding: 0 18px; color: var(--muted); }
+.search-box.on { box-shadow: 0 0 0 2px #c8e0f4; }
+.search-box input { flex: 1; margin: 0; padding: 0; border: 0; background: transparent; color: var(--text); font: 700 19px var(--title); letter-spacing: 0.08em; text-transform: uppercase; outline: none; }
+.search-box input::placeholder { color: #4a6378; }
+.search-filters { display: flex; flex-wrap: wrap; gap: 10px; padding: 18px 40px 0 40px; }
+.screen .filter { position: relative; height: 44px; padding: 0 16px; display: flex; align-items: center; gap: 8px; font: 700 15px var(--title); letter-spacing: 0.08em; text-transform: uppercase; background: #141e2a; color: var(--text); }
+.filter .k { color: var(--muted); }
+.screen .filter.set { background: #c8e0f4; color: #0f1620; }
+.filter.set .k { color: #4a6378; }
+.screen .filter.clear { padding: 0 14px; background: transparent; color: var(--amber); }
+.screen .filter.on { box-shadow: 0 0 0 3px #0f1620, 0 0 0 5px #c8e0f4; }
+.search-results { padding: 18px 40px 0 40px !important; display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+.search-count { font-size: 14px; color: var(--muted); }
+.search-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; align-items: start; overflow-y: auto; scrollbar-width: none; min-height: 0; padding: 10px; margin: -10px; }
+.screen .search-tile { position: relative; display: flex; flex-direction: column; gap: 8px; text-align: left; color: var(--text); background: none; min-width: 0; }
+.search-tile .tile-art { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+.search-tile .title { font: 700 17px var(--title); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-tile .meta { font-size: 13px; line-height: 1.4; color: var(--muted); margin-top: -4px; }
+.search-empty { background: #141e2a; padding: 28px; text-align: center; color: var(--muted); font-size: 16px; }
+.store-search .hints { border-top: 0; }

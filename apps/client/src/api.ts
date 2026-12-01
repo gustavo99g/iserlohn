@@ -10,6 +10,13 @@ export type SaveVersion = {
   device: string;
   emulator: string;
   created_at: string;
+  kind?: "save" | "state";
+  slot?: string;
+  file_name?: string;
+  play_ms?: number | null;
+  /** `session`, `offline`, `conflict` ou `restore`. */
+  reason?: string;
+  title?: string;
 };
 export type UploadOutcome =
   | { status: "uploaded"; save: SaveVersion }
@@ -210,3 +217,74 @@ export const onGamepadKey = (cb: (e: GamepadKey) => void): Promise<PluginListene
   addPluginListener("iserlohn", "gamepadKey", cb);
 
 export const isAndroid = /android/i.test(navigator.userAgent);
+
+// Sync de saves com o servidor (apps/client/src-tauri/src/sync.rs)
+export type SyncCfg = { server: string; token: string; device: string };
+export type GameRef = {
+  romPath: string;
+  system: string;
+  title: string;
+  emulator: string;
+  names?: string[];
+  serials?: string[];
+  discs?: string[];
+  playMs?: number;
+  /** Sincroniza os save states também. */
+  states?: boolean;
+};
+export type LocalSide = { path: string; modifiedMs: number; size: number; hash: string };
+export type SyncReport = {
+  offline: boolean;
+  /** `up_to_date`, `download`, `upload`, `conflict`, `none` ou `unsupported`. */
+  save: string;
+  remote: SaveVersion | null;
+  local: LocalSide | null;
+  statesUp: string[];
+  statesDown: string[];
+  notes: string[];
+};
+export type History = { offline: boolean; key: string | null; versions: SaveVersion[]; states: SaveVersion[]; base: string | null; local: LocalSide | null };
+export const syncBefore = (cfg: SyncCfg, game: GameRef) => invoke<SyncReport>("sync_before", { cfg, game });
+export const syncAfter = (cfg: SyncCfg, game: GameRef, sinceMs: number) =>
+  invoke<SyncReport>("sync_after", { cfg, game, sinceMs: Math.max(0, Math.floor(sinceMs)) });
+/** Tela 8: `keep` é "local" (o deste aparelho) ou "server". */
+export const syncResolve = (cfg: SyncCfg, game: GameRef, keep: "local" | "server") => invoke<SyncReport>("sync_resolve", { cfg, game, keep });
+export const saveHistory = (cfg: SyncCfg, game: GameRef) => invoke<History>("save_history", { cfg, game });
+export const restoreVersion = (cfg: SyncCfg, game: GameRef, hash: string) => invoke<SyncReport>("restore_version", { cfg, game, hash });
+/** null quando o servidor não respondeu. */
+export const syncOverview = (cfg: SyncCfg) => invoke<SaveVersion[] | null>("sync_overview", { cfg });
+export const gameKey = (system: string, romPath: string) => invoke<string>("game_key", { system, romPath });
+
+// Loja (Explorar): catálogo de cada plataforma (apps/client/src-tauri/src/catalog.rs)
+export type CatalogGame = {
+  id: string;
+  system: string;
+  title: string;
+  year: number | null;
+  genres: string[];
+  developer: string | null;
+  publisher: string | null;
+  players: string | null;
+  /** 0 a 100 (IGDB). */
+  rating: number | null;
+  ratingCount: number;
+  summary: string | null;
+  cover: string | null;
+  screenshot: string | null;
+  art: string | null;
+  regions: string[];
+  names: string[];
+  key: string;
+  /** Id no IGDB: o mesmo jogo em outra plataforma tem o mesmo. */
+  igdbId?: number | null;
+  /** Quando saiu nesta plataforma (ms). */
+  releasedMs?: number | null;
+};
+export type Catalog = { system: string; builtAtMs: number; source: "igdb" | "dat"; games: CatalogGame[]; notes: string[] };
+export type IgdbLogin = { clientId: string; clientSecret: string };
+export const catalog = (system: string, igdb: IgdbLogin | null, refresh = false) => invoke<Catalog>("catalog", { system, igdb, refresh });
+export type ServerWish = { id: string; item: CatalogGame; device: string; added_at?: string };
+/** null quando o servidor não respondeu. */
+export const wishlistGet = (cfg: SyncCfg) => invoke<ServerWish[] | null>("wishlist_get", { cfg });
+/** `item` null tira da lista. Volta false quando o servidor não respondeu. */
+export const wishlistSet = (cfg: SyncCfg, id: string, item: CatalogGame | null) => invoke<boolean>("wishlist_set", { cfg, id, item });

@@ -1,0 +1,77 @@
+/* Sync de saves (0.5): "8. Conflito de save" e "13. Histórico de saves", medidas dos artboards. */
+
+/* ---------- Conflito (8) ---------- */
+.conflict { background: #0f1620; align-items: center; justify-content: center; }
+.screen > .conflict-shade { position: absolute; inset: 0; background: rgba(8, 13, 20, 0.82); }
+.conflict-box {
+  width: 880px; box-sizing: border-box; background: #141e2a; padding: 32px 36px;
+  display: flex; flex-direction: column; gap: 22px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+}
+.conflict-head { display: flex; gap: 20px; align-items: center; }
+.conflict-head img { width: 110px; height: auto; display: block; flex-shrink: 0; }
+.conflict-head-text { display: flex; flex-direction: column; gap: 8px; }
+.conflict-head h1 { margin: 0; font: 700 33px var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
+.conflict-head p { margin: 0; font-size: 16px; line-height: 1.5; color: var(--muted); }
+.conflict-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.screen .conflict-option {
+  padding: 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; text-align: left;
+  color: var(--text); background: #1b2837; box-shadow: inset 0 0 0 1px #243647;
+}
+.screen .conflict-option.on { background: #1b2a3a; box-shadow: inset 0 0 0 2px #c8e0f4; }
+.conflict-kind { display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); }
+.conflict-kind .radio { width: 22px; height: 22px; border-radius: 50%; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 2px solid #4a6378; }
+.conflict-kind .radio > span { width: 10px; height: 10px; border-radius: 50%; }
+.conflict-option.on .radio { border-color: #c8e0f4; }
+.conflict-option.on .radio > span { background: #c8e0f4; }
+.conflict-device { font: 700 24px var(--title); letter-spacing: 0.02em; }
+.conflict-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.conflict-facts > span, .history-facts > span { display: flex; flex-direction: column; gap: 2px; }
+.conflict-facts .k, .history-facts .k { font-size: 13px; color: var(--muted); }
+.conflict-facts .v, .history-facts .v { font-size: 16px; font-weight: 600; }
+.conflict-note { font-size: 14px; color: var(--muted); }
+.conflict-history { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+.conflict-history .link { color: var(--amber); }
+.conflict-actions { display: flex; gap: 12px; }
+
+/* ---------- Histórico (13) ---------- */
+.history { background: #0f1620; }
+.history .topbar { gap: 16px; }
+.history-title { display: flex; flex-direction: column; gap: 2px; }
+.history-title h1 { margin: 0; font: 700 29px var(--title); letter-spacing: 0.05em; text-transform: uppercase; }
+.history-title span { font-size: 14px; color: var(--muted); }
+.history-empty { margin: 40px; padding: 28px; background: #141e2a; color: var(--muted); font-size: 16px; }
+.history-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; padding: 22px 40px 0 40px; flex: 1; min-height: 0; }
+.history-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: none; min-height: 0; }
+.screen .history-item {
+  width: 100%; min-height: 56px; padding: 8px 16px; display: flex; align-items: center; gap: 14px;
+  color: var(--text); background: #141e2a; text-align: left;
+}
+.screen .history-item.on { background: #1b2a3a; box-shadow: inset 0 0 0 2px #c8e0f4; }
+.history-item .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; background: #4a6378; }
+.history-item .dot.current { background: #6ee7b7; }
+.history-text { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.history-text .when { font-size: 16px; font-weight: 600; }
+.history-text .meta { font-size: 13px; color: var(--muted); }
+.history-item .tag { font-size: 13px; color: var(--amber); font-weight: 600; }
+.history-panel { background: #141e2a; padding: 24px; display: flex; flex-direction: column; gap: 16px; align-self: start; }
+.history-when { font: 700 29px var(--title); letter-spacing: 0.02em; }
+.history-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.history-panel p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.history-panel .btn-big { justify-content: center; }
+.history-current {
+  height: 52px; background: #123029; color: #6ee7b7; font: 700 16px var(--title); letter-spacing: 0.08em; text-transform: uppercase;
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* "Ver histórico" ao lado das abas dos Detalhes (artboard Jogo). */
+.screen .details-history { margin-left: auto; align-self: center; display: flex; align-items: center; gap: 8px; padding: 10px 4px; font-size: 15px; font-weight: 600; color: var(--amber); background: none; }
+
+/* Servidor fora do ar (17c): faixa entre a barra de cima e a grade. */
+.offline-bar {
+  margin: 14px 40px 0 40px; height: 40px; background: rgba(20, 30, 42, 0.94); box-shadow: inset 3px 0 0 #e8a840;
+  display: flex; align-items: center; gap: 12px; padding: 0 16px; font-size: 14px; flex-shrink: 0;
+}
+.offline-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: #e8a840; flex-shrink: 0; }
+.offline-bar .strong { font-weight: 600; white-space: nowrap; }
+.offline-bar .dim { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.offline-bar .retry { margin-left: auto; flex-shrink: 0; }
