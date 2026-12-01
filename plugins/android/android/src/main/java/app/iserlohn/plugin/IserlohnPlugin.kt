@@ -185,10 +185,10 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
      * emuladores que já têm acesso à pasta dos jogos) e `{provider}` URI do FileProvider do Iserlohn
      * (%ROMPROVIDER%, com permissão de leitura dada ao emulador).
      */
-    private fun expand(value: String, rom: String): String {
+    private fun expand(value: String, rom: String, pkg: String): String {
         if (!value.contains('{') || rom.isBlank()) return value
         var out = value.replace("{path}", rom).replace("{file}", Uri.fromFile(File(rom)).toString())
-        if (out.contains("{saf}")) out = out.replace("{saf}", safUri(rom))
+        if (out.contains("{saf}")) out = out.replace("{saf}", safUri(rom, pkg))
         if (out.contains("{provider}")) {
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.iserlohn.roms", File(rom))
             out = out.replace("{provider}", uri.toString())
@@ -197,14 +197,47 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** `/storage/emulated/0/x/y` -> `primary:x/y`; `/storage/ABCD-1234/x` -> `ABCD-1234:x`. */
-    private fun safUri(rom: String): String {
-        val m = Regex("^/storage/([^/]+)/(.*)$").find(rom)
-        val docId = when {
-            rom.startsWith("/storage/emulated/0/") -> "primary:" + rom.removePrefix("/storage/emulated/0/")
+    private fun docIdOf(path: String): String? {
+        val m = Regex("^/storage/([^/]+)/(.*)$").find(path)
+        return when {
+            path.startsWith("/storage/emulated/0/") -> "primary:" + path.removePrefix("/storage/emulated/0/")
             m != null -> m.groupValues[1] + ":" + m.groupValues[2]
-            else -> return Uri.fromFile(File(rom)).toString()
+            else -> null
         }
-        return DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId).toString()
+    }
+
+    /**
+     * URI do documento dentro de uma árvore (`.../tree/<pasta>/document/<arquivo>`). O emulador lê
+     * pela permissão que ele tem na pasta dos jogos, e essa permissão só vale para URIs com a árvore
+     * igual à pasta liberada; um URI de documento solto não é coberto e o emulador diz que o arquivo
+     * não existe. Então procura, da pasta da ROM para cima, a pasta que o emulador (`pkg`) liberou.
+     * Sem achar, usa a pasta da ROM.
+     */
+    private fun safUri(rom: String, pkg: String): String {
+        val auth = "com.android.externalstorage.documents"
+        val docId = docIdOf(rom) ?: return Uri.fromFile(File(rom)).toString()
+        val uid = try {
+            activity.packageManager.getApplicationInfo(pkg, 0).uid
+        } catch (e: Exception) {
+            -1
+        }
+        var dir = File(rom).parentFile
+        var fallback: Uri? = null
+        while (dir != null) {
+            val dirId = docIdOf(dir.path) ?: break
+            val uri = DocumentsContract.buildDocumentUriUsingTree(DocumentsContract.buildTreeDocumentUri(auth, dirId), docId)
+            if (fallback == null) fallback = uri
+            if (uid >= 0) {
+                val ok = try {
+                    activity.checkUriPermission(uri, -1, uid, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+                } catch (e: Exception) {
+                    false
+                }
+                if (ok) return uri.toString()
+            }
+            dir = dir.parentFile
+        }
+        return (fallback ?: DocumentsContract.buildDocumentUri(auth, docId)).toString()
     }
 
     @Command
@@ -239,7 +272,7 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         val rom = args.romPath
         try {
             args.data?.takeIf { it.isNotBlank() }?.let {
-                val uri = Uri.parse(expand(it, rom))
+                val uri = Uri.parse(expand(it, rom, pkg))
                 intent.data = uri
                 // Só dá para repassar permissão do que é nosso ({provider}). Num {saf}, o emulador
                 // usa o acesso que ele mesmo tem à pasta dos jogos; pedir a permissão aqui derruba a intent.
@@ -247,7 +280,7 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 }
             }
-            args.extras?.forEach { (k, v) -> intent.putExtra(k, expand(v, rom)) }
+            args.extras?.forEach { (k, v) -> intent.putExtra(k, expand(v, rom, pkg)) }
         } catch (e: IllegalArgumentException) {
             // FileProvider recusa caminhos fora das pastas configuradas.
             return invoke.reject("Não deu para passar a ROM ao emulador: ${e.message}")

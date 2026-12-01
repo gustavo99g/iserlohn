@@ -119,7 +119,7 @@ As linhas "a conferir" foram copiadas do `es_find_rules.xml` (pacote e activity)
 
 Como a ROM chega no emulador:
 
-- `{saf}` (quase todos): um `content://` do armazenamento do Android, como o `%ROMSAF%` do ES-DE. O Iserlohn não repassa permissão: o emulador só abre se ele mesmo tiver acesso à pasta dos jogos, liberada dentro dele (no NetherSX2, a pasta de jogos).
+- `{saf}` (quase todos): um `content://` do armazenamento do Android, como o `%ROMSAF%` do ES-DE, no formato de árvore (`.../tree/<pasta>/document/<arquivo>`). O Iserlohn não repassa permissão: o emulador abre pela permissão que ele mesmo tem na pasta dos jogos, liberada dentro dele. Essa permissão só cobre URIs com a árvore igual à pasta liberada, então o Iserlohn pergunta ao Android (`checkUriPermission` com o uid do emulador) qual pasta acima da ROM o emulador liberou. Um URI de documento solto (sem árvore) fazia o PPSSPP dizer que o arquivo não existe (01/12).
 - `{provider}` (Dolphin, Eden, Citron): um `content://` do próprio Iserlohn (`FileProvider`, `res/xml/iserlohn_roms.xml`), com permissão de leitura dada na intent.
 - Sem activity e com a ação VIEW: a intent vai para o pacote e o Android escolhe a tela que abre o arquivo. Usado quando a activity não é conhecida.
 - Pacote em branco com `data`: o Android abre o link (usado em "Instalar", para a loja ou a página de releases).
