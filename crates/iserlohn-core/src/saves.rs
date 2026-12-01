@@ -328,11 +328,13 @@ pub fn find_ppsspp(
 pub fn find_ps2_cards(dirs: &[PathBuf]) -> Vec<FoundSave> {
     let mut found = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut any_ini = false;
     for dir in dirs {
         let Ok(rd) = fs::read_dir(dir) else { continue };
         let enabled = dir
             .parent()
             .and_then(|p| ps2_enabled_cards(&p.join("inis")));
+        any_ini |= enabled.is_some();
         for e in rd.flatten() {
             let path = e.path();
             let is_card = path
@@ -361,6 +363,21 @@ pub fn find_ps2_cards(dirs: &[PathBuf]) -> Vec<FoundSave> {
         }
     }
     found.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
+    // O mesmo cartão em duas pastas (a de dados do app e uma cópia na raiz, por exemplo): fica o
+    // mais novo, que é o que o emulador está usando.
+    let mut names = std::collections::HashSet::new();
+    found.retain(|s| {
+        let name = s
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase());
+        names.insert(name)
+    });
+    // Sem ini legível, não dá para saber quais slots estão ligados. O PCSX2 cria o Mcd001 e o
+    // Mcd002, mas só liga o 1: fica o cartão mexido por último, que é o que está em uso.
+    if !any_ini {
+        found.truncate(1);
+    }
     found
 }
 
@@ -725,6 +742,14 @@ mod tests {
         fs::write(dir.path().join("leia.txt"), b"x").unwrap();
         let found = find_ps2_cards(&[dir.path().to_path_buf(), dir.path().to_path_buf()]);
         assert_eq!(found.len(), 1, "a mesma pasta duas vezes não duplica");
+        let other = tempfile::tempdir().unwrap();
+        fs::write(other.path().join("Mcd001.ps2"), b"c").unwrap();
+        let found = find_ps2_cards(&[dir.path().to_path_buf(), other.path().to_path_buf()]);
+        assert_eq!(
+            found.len(),
+            1,
+            "o mesmo cartão em duas pastas aparece uma vez"
+        );
 
         // Com o ini, só o cartão ligado.
         let data = tempfile::tempdir().unwrap();
