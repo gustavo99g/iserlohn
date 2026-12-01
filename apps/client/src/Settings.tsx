@@ -150,13 +150,6 @@ export function Settings({
           button: "Abrir",
           act: onEmulators,
         },
-        {
-          kind: "toggle",
-          label: "Fechar o emulador ao voltar",
-          desc: "Quando você volta para o Iserlohn, o emulador fecha em 3 s. Salve no jogo antes de sair",
-          on: prefs.closeEmulator,
-          set: (v) => set({ closeEmulator: v }),
-        },
         ...SYSTEMS.filter((s) => s.launcher.kind !== "soon").map((s): Row => ({ kind: "info", label: s.name, desc: launcherLabel(launcherFor(s, prefs)) })),
         {
           kind: "info",

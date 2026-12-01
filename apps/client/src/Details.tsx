@@ -36,6 +36,7 @@ export function Details({
   emu,
   fav,
   paused,
+  videoSound = false,
   onPlay,
   onCore,
   onExtras,
@@ -58,6 +59,8 @@ export function Details({
   emu: EmuPrefs;
   fav: boolean;
   paused: boolean;
+  /** Vídeo de prévia com som (Configurações). */
+  videoSound?: boolean;
   onPlay: () => void;
   onCore: () => void;
   onExtras: () => void;
@@ -256,7 +259,12 @@ export function Details({
               <span>{title}</span>
             </div>
           )}
-          {shot && <img className="details-shot" src={api.fileUrl(shot)} alt={`Tela de ${title}`} />}
+          {game.media.video && !paused ? (
+            // O vídeo de prévia continua aqui (a grade atrás para o dela), no lugar do print.
+            <video key={game.media.video} className="details-shot" src={api.fileUrl(game.media.video)} poster={shot ? api.fileUrl(shot) : undefined} autoPlay loop muted={!videoSound} playsInline aria-label={`Vídeo de ${title}`} />
+          ) : (
+            shot && <img className="details-shot" src={api.fileUrl(shot)} alt={`Tela de ${title}`} />
+          )}
           <div className="details-stats">
             <div className="stat-card small">
               <span className="k">Tempo total</span>

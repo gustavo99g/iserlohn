@@ -1055,6 +1055,7 @@ export default function App() {
               emu={prefs}
               fav={favs.has(collGame.path)}
               paused={!!viewer || !!emuPick}
+              videoSound={prefs.videoSound}
               onPlay={() => play(collGame)}
               onCore={() => setEmuPick({ game: collGame, mode: "change" })}
               onExtras={openExtras}
@@ -1172,7 +1173,7 @@ export default function App() {
           hidden={hidden}
           filter={filters[shelf.id]}
           prefs={prefs}
-          paused={!!viewer || !active || !!emuPick}
+          paused={!!viewer || !active || !!emuPick || details}
           onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))}
           onPlay={() => game && play(game)}
           onDetails={() => setDetails(true)}
@@ -1192,6 +1193,7 @@ export default function App() {
             emu={prefs}
             fav={favs.has(game.path)}
             paused={!!viewer || !!emuPick}
+            videoSound={prefs.videoSound}
             onPlay={() => play(game)}
             onCore={() => setEmuPick({ game, mode: "change" })}
             onExtras={openExtras}

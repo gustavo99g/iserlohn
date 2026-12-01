@@ -135,10 +135,13 @@ export type Prefs = {
   showEmpty: boolean;
   /** Nome deste aparelho, escolhido no primeiro uso. */
   deviceName: string;
-  /** Fecha o emulador quando você volta para o Iserlohn depois do jogo. */
+  /**
+   * Fecha o emulador quando você volta para o Iserlohn depois do jogo. Desligado e fora das
+   * Configurações: no Odin (01/12) o killBackgroundProcesses não fechou nenhum emulador.
+   */
   closeEmulator: boolean;
 };
-const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, emulators: {}, gameEmulators: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "", closeEmulator: true };
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, emulators: {}, gameEmulators: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "", closeEmulator: false };
 export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
 export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 
