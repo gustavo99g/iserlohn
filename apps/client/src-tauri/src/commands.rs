@@ -8,7 +8,7 @@ use std::time::Instant;
 type CmdResult<T> = Result<T, String>;
 
 /// Monta o cliente HTTP com o token, se houver (`Authorization: Bearer ...`).
-fn authed(req: reqwest::RequestBuilder, token: &str) -> reqwest::RequestBuilder {
+pub(crate) fn authed(req: reqwest::RequestBuilder, token: &str) -> reqwest::RequestBuilder {
     if token.is_empty() {
         req
     } else {
@@ -32,7 +32,7 @@ pub async fn ping_server(server: String, token: String) -> CmdResult<String> {
 }
 
 /// Pastas onde o RetroArch costuma gravar saves neste sistema operacional.
-fn default_save_dirs(rom: &Path) -> Vec<PathBuf> {
+pub(crate) fn default_save_dirs(rom: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     // Quando `savefile_directory` é "default", o save fica ao lado da ROM.
     if let Some(parent) = rom.parent() {
@@ -58,16 +58,16 @@ pub fn find_saves(rom_path: String, extra_dirs: Vec<String>) -> Vec<FoundSave> {
 /// Saves e save states de um jogo, cada lista do mais novo para o mais antigo.
 #[derive(Serialize)]
 pub struct GameSaves {
-    saves: Vec<FoundSave>,
-    states: Vec<FoundSave>,
+    pub(crate) saves: Vec<FoundSave>,
+    pub(crate) states: Vec<FoundSave>,
     /// Nome para mostrar de alguns itens (save do PPSSPP, slot do state), por caminho.
-    labels: std::collections::HashMap<String, String>,
+    pub(crate) labels: std::collections::HashMap<String, String>,
     /// Códigos de disco achados pelos states que mudaram desde `since_ms`, para o app guardar.
     serials: Vec<String>,
 }
 
 /// Pastas onde o RetroArch costuma gravar os save states.
-fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
+pub(crate) fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(parent) = rom.parent() {
         dirs.push(parent.to_path_buf());
@@ -83,7 +83,7 @@ fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
 /// Pastas de cartões de memória do DuckStation. No Android, a pasta de dados padrão fica em
 /// `Android/data` (que o Android 11+ pode esconder dos outros apps); quem muda a pasta de dados
 /// nas configurações dele costuma usar uma pasta "DuckStation" na raiz da memória interna.
-fn duckstation_card_dirs() -> Vec<PathBuf> {
+pub(crate) fn duckstation_card_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if cfg!(target_os = "android") {
         let root = PathBuf::from("/storage/emulated/0");
@@ -134,7 +134,7 @@ fn ppsspp_dirs() -> Vec<PathBuf> {
 }
 
 /// Pastas de cartões de memória do ARMSX2 e do NetherSX2 (PCSX2).
-fn pcsx2_card_dirs() -> Vec<PathBuf> {
+pub(crate) fn pcsx2_card_dirs() -> Vec<PathBuf> {
     let root = PathBuf::from("/storage/emulated/0/Android/data");
     let mut dirs: Vec<PathBuf> = [
         "com.armsx2",
@@ -155,7 +155,7 @@ fn pcsx2_card_dirs() -> Vec<PathBuf> {
 }
 
 /// A pasta `sub` ao lado de cada pasta de cartões (`memcards` vira `savestates`, por exemplo).
-fn sibling_dirs(card_dirs: &[PathBuf], sub: &str) -> Vec<PathBuf> {
+pub(crate) fn sibling_dirs(card_dirs: &[PathBuf], sub: &str) -> Vec<PathBuf> {
     card_dirs
         .iter()
         .filter_map(|d| d.parent().map(|p| p.join(sub)))
