@@ -225,6 +225,45 @@ fn ra_match<'a>(games: &'a [RaGame], hash: Option<&str>, name: &str) -> Option<&
         let n = norm(name);
         games.iter().find(|g| norm(&g.title) == n)
     })
+    .or_else(|| {
+        // Nome curto da ROM ("Xenosaga Episode 2") contra o título com subtítulo do
+        // RetroAchievements ("Xenosaga Episode II: Jenseits von Gut und Böse"): as palavras do
+        // nome têm que ser o começo do título, palavra por palavra (o III não vale pelo II).
+        let want = words(name);
+        if want.is_empty() {
+            return None;
+        }
+        games
+            .iter()
+            .filter(|g| !g.title.contains('~'))
+            .filter(|g| words(&g.title).starts_with(&want))
+            .min_by_key(|g| g.title.len())
+    })
+}
+
+/// Palavras do nome em minúsculas, sem o que vem entre parênteses e com os números de 1 a 10
+/// em algarismos romanos ("Episode 2" e "Episode II" ficam iguais).
+fn words(name: &str) -> Vec<String> {
+    const ROMAN: [&str; 10] = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+    let mut clean = String::new();
+    let mut depth = 0i32;
+    for c in name.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            _ if depth > 0 => {}
+            '\'' | '’' => {}
+            c if c.is_alphanumeric() => clean.extend(c.to_lowercase()),
+            _ => clean.push(' '),
+        }
+    }
+    clean
+        .split_whitespace()
+        .map(|w| match w.parse::<usize>() {
+            Ok(n @ 1..=10) => ROMAN[n - 1].to_string(),
+            _ => w.to_string(),
+        })
+        .collect()
 }
 
 /// Uma conquista do jogo, com a data em que a pessoa ganhou (se ganhou).
@@ -803,5 +842,34 @@ mod tests {
             1
         );
         assert!(ra_match(&games, None, "Secret of Mana").is_none());
+
+        let xeno = vec![
+            RaGame {
+                id: 10,
+                title: "Xenosaga Episode III: Also Sprach Zarathustra".into(),
+                hashes: vec![],
+            },
+            RaGame {
+                id: 11,
+                title: "Xenosaga Episode II: Jenseits von Gut und Böse".into(),
+                hashes: vec![],
+            },
+            RaGame {
+                id: 12,
+                title: "~Hack~ Xenosaga Episode II Redux".into(),
+                hashes: vec![],
+            },
+        ];
+        assert_eq!(
+            ra_match(&xeno, None, "Xenosaga Episode 2 (USA) (Disc 1)")
+                .unwrap()
+                .id,
+            11
+        );
+        assert_eq!(
+            ra_match(&xeno, None, "Xenosaga Episode III").unwrap().id,
+            10
+        );
+        assert!(ra_match(&xeno, None, "Xenosaga Episode I").is_none());
     }
 }
