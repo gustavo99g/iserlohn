@@ -123,13 +123,6 @@ export function Settings({
         { kind: "action", label: "Chave do SteamGridDB", desc: keys.steamgriddb && keys.steamgriddb === store.BUILT_IN_SGDB ? "A do app · fanart, logo e capa" : keys.steamgriddb ? "Definida · fanart, logo e capa" : "Não definida · gere em steamgriddb.com, Preferências, API", button: "Editar", act: () => setEditing("keys") },
         {
           kind: "action",
-          label: "Conta do ScreenScraper",
-          desc: store.hasScreenScraper(keys) ? `Definida · ${keys.ss.user}` : "Não definida · precisa do devid e devpassword, além do seu usuário",
-          button: "Editar",
-          act: () => setEditing("keys"),
-        },
-        {
-          kind: "action",
           label: "Chave do RetroAchievements",
           desc: keys.ra && keys.ra === store.BUILT_IN_RA ? "A do app · capa, tela de título e print, pelo arquivo da ROM" : keys.ra ? "Definida · capa, tela de título e print" : "Não definida · gere no seu perfil em retroachievements.org, Configurações, Chave da API web",
           button: "Editar",
@@ -382,7 +375,6 @@ export type ScrapeStatus = { running: boolean; done: number; total: number; curr
 
 function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSave: (k: store.ScraperKeys) => void; onCancel: () => void }) {
   const [k, setK] = useState(keys);
-  const ss = (patch: Partial<store.ScraperKeys["ss"]>) => setK({ ...k, ss: { ...k.ss, ...patch } });
   const igdb = (patch: Partial<store.ScraperKeys["igdb"]>) => setK({ ...k, igdb: { ...k.igdb, ...patch } });
   return (
     <div className="folder-editor">
@@ -408,26 +400,6 @@ function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSav
         <label>
           Client Secret
           <input type="password" value={k.igdb.clientSecret} onChange={(e) => igdb({ clientSecret: e.target.value.trim() })} />
-        </label>
-      </div>
-      <div className="row">
-        <label>
-          ScreenScraper: devid
-          <input value={k.ss.devId} onChange={(e) => ss({ devId: e.target.value.trim() })} />
-        </label>
-        <label>
-          devpassword
-          <input type="password" value={k.ss.devPassword} onChange={(e) => ss({ devPassword: e.target.value })} />
-        </label>
-      </div>
-      <div className="row">
-        <label>
-          Seu usuário
-          <input value={k.ss.user} onChange={(e) => ss({ user: e.target.value.trim() })} />
-        </label>
-        <label>
-          Sua senha
-          <input type="password" value={k.ss.password} onChange={(e) => ss({ password: e.target.value })} />
         </label>
       </div>
       <div className="row">

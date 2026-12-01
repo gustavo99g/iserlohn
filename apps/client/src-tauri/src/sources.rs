@@ -127,11 +127,12 @@ pub fn norm(name: &str) -> String {
 }
 
 /// Artes de um jogo do RetroAchievements: capa, tela de título e print.
+/// As artes do jogo no RetroAchievements e o nome dele lá (sem as etiquetas `~Hack~`).
 async fn ra_medias(
     client: &reqwest::Client,
     key: &str,
     id: &str,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<(Option<String>, Vec<(String, String)>), String> {
     let url = format!("{RA_API}/API_GetGame.php?y={}&i={}", enc(key), enc(id));
     let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
@@ -157,10 +158,29 @@ async fn ra_medias(
             out.push((kind.to_string(), format!("{RA_MEDIA}{p}")));
         }
     }
-    Ok(out)
+    Ok((
+        json["Title"]
+            .as_str()
+            .map(ra_title)
+            .filter(|t| !t.is_empty()),
+        out,
+    ))
 }
 
-/// Artes do RetroAchievements para a ROM: pelo resultado escolhido, pelo hash ou pelo nome exato.
+/// "~Hack~ Super Mario World: The Lost Levels" -> "Super Mario World: The Lost Levels"
+pub fn ra_title(t: &str) -> String {
+    let mut t = t.trim();
+    while let Some(rest) = t
+        .strip_prefix('~')
+        .and_then(|r| r.split_once('~'))
+        .map(|(_, r)| r.trim())
+    {
+        t = rest;
+    }
+    t.to_string()
+}
+
+/// Artes do RetroAchievements para a ROM e o nome do jogo lá: pelo resultado escolhido, pelo hash ou pelo nome exato.
 pub async fn retroachievements(
     client: &reqwest::Client,
     key: &str,
@@ -169,13 +189,13 @@ pub async fn retroachievements(
     name: &str,
     pick: Option<&str>,
     cache: &Path,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<(Option<String>, Vec<(String, String)>), String> {
     if let Some(id) = pick {
         return ra_medias(client, key, id).await;
     }
     match ra_find(client, key, system, rom, name, cache).await? {
         Some(g) => ra_medias(client, key, &g.id.to_string()).await,
-        None => Ok(Vec::new()),
+        None => Ok((None, Vec::new())),
     }
 }
 
@@ -708,6 +728,16 @@ mod tests {
             Some("Chrono Cross")
         );
         assert!(c[1].meta.as_ref().is_some_and(|m| m.desc.is_none()));
+    }
+
+    #[test]
+    fn nome_no_retroachievements_sem_etiquetas() {
+        assert_eq!(
+            ra_title("~Hack~ Super Mario World: The Lost Levels"),
+            "Super Mario World: The Lost Levels"
+        );
+        assert_eq!(ra_title("~Prototype~ ~Unlicensed~ Jogo"), "Jogo");
+        assert_eq!(ra_title("Chrono Trigger"), "Chrono Trigger");
     }
 
     #[test]

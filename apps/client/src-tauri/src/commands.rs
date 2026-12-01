@@ -329,7 +329,7 @@ fn own_media_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
         .join("media"))
 }
 
-/// Baixa as artes que faltam de um jogo (ScreenScraper, libretro e SteamGridDB).
+/// Baixa as artes que faltam de um jogo (RetroAchievements, libretro, IGDB e SteamGridDB).
 #[tauri::command]
 pub async fn scrape_game(
     app: tauri::AppHandle,
@@ -357,12 +357,13 @@ pub async fn set_cover(
     system: String,
     stem: String,
     url: String,
+    name: Option<String>,
 ) -> CmdResult<String> {
     let dir = own_media_dir(&app)?;
-    crate::scraper::set_cover(&dir, &system, &stem, &url).await
+    crate::scraper::set_cover(&dir, &system, &stem, &url, name.as_deref()).await
 }
 
-/// Busca o jogo por nome no ScreenScraper / SteamGridDB e devolve os resultados para escolher.
+/// Busca o jogo por nome (RetroAchievements, IGDB, SteamGridDB) e devolve os resultados para escolher.
 #[tauri::command]
 pub async fn scrape_search(
     app: tauri::AppHandle,

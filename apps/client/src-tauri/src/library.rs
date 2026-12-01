@@ -35,7 +35,7 @@ pub struct Extra {
 }
 
 /// Dados do jogo: os que o ES-DE guardou no `gamelist.xml` ao raspar e, no que faltar,
-/// os que o scraper próprio baixou (ScreenScraper e IGDB, em `<artes do app>/<sistema>/meta`).
+/// os que o scraper próprio baixou (RetroAchievements e IGDB, em `<artes do app>/<sistema>/meta`).
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(default)]

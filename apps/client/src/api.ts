@@ -99,16 +99,14 @@ export const fileChanged = (path: string) => {
 };
 export const fileUrl = (path?: string) => (path ? convertFileSrc(path) + (changed[path] ? `?v=${changed[path]}` : "") : undefined);
 
-export type ScreenScraperLogin = { devId: string; devPassword: string; user: string; password: string };
 export type ScrapeRequest = {
   system: string;
   stem: string;
   romPath: string;
   title: string;
-  /** `meta` pede também descrição, ano e gênero (ScreenScraper e IGDB). */
+  /** `meta` pede também o nome oficial (RetroAchievements e IGDB), descrição, ano e gênero (IGDB). */
   want: ("cover" | "screenshot" | "titlescreen" | "fanart" | "marquee" | "meta")[];
   steamgriddbKey?: string;
-  screenscraper?: ScreenScraperLogin | null;
   /** Fonte escolhida na busca de um jogo; vazio tenta todas, na ordem. */
   source?: ScrapeSource;
   /** Nome digitado na busca; vazio usa o nome do arquivo. */
@@ -118,22 +116,23 @@ export type ScrapeRequest = {
   /** Resultado escolhido na lista da busca. */
   pick?: Candidate | null;
 };
-export type Candidate = { source: "screenscraper" | "retroachievements" | "igdb" | "steamgriddb"; id: string; name: string; year?: string | null; platform?: string | null; thumb?: string | null; medias: [string, string][]; meta?: Meta | null };
+export type Candidate = { source: "retroachievements" | "igdb" | "steamgriddb"; id: string; name: string; year?: string | null; platform?: string | null; thumb?: string | null; medias: [string, string][]; meta?: Meta | null };
 export type SearchResult = { candidates: Candidate[]; errors: string[] };
 /** Busca o jogo por nome e devolve os resultados para a pessoa escolher. */
 export const scrapeSearch = (req: ScrapeRequest) => invoke<SearchResult>("scrape_search", { req });
-export type ScrapeSource = "" | "screenscraper" | "retroachievements" | "libretro" | "igdb" | "steamgriddb";
+export type ScrapeSource = "" | "retroachievements" | "libretro" | "igdb" | "steamgriddb";
 /** `unsure`: buscas por nome que trouxeram um jogo com outro nome ("IGDB: Chrono Cross"). */
 export type ScrapeResult = { got: string[]; missed: string[]; errors: string[]; unsure: string[] };
-/** Baixa as artes que faltam de um jogo para a memória do app (ScreenScraper, libretro e SteamGridDB). */
+/** Baixa as artes que faltam de um jogo para a memória do app (RetroAchievements, libretro, IGDB e SteamGridDB). */
 export const scrapeGame = (req: ScrapeRequest) => invoke<ScrapeResult>("scrape_game", { req });
 /** Uma capa que alguma fonte tem para o jogo (tela Capas). */
-export type CoverOption = { source: string; label: string; url: string; thumb?: string | null };
+/** `name`: o nome do jogo nessa fonte; ao escolher a capa, vira o nome do jogo no app. */
+export type CoverOption = { source: string; label: string; name?: string | null; url: string; thumb?: string | null };
 export type CoverOptions = { options: CoverOption[]; errors: string[] };
 export const coverOptions = (req: ScrapeRequest) => invoke<CoverOptions>("cover_options", { req });
 /** Baixa a capa escolhida e troca a do jogo; devolve o caminho do arquivo. */
-export const setCover = (system: string, stem: string, url: string) =>
-  invoke<string>("set_cover", { system, stem, url }).then((path) => {
+export const setCover = (system: string, stem: string, url: string, name?: string | null) =>
+  invoke<string>("set_cover", { system, stem, url, name: name ?? null }).then((path) => {
     fileChanged(path);
     return path;
   });

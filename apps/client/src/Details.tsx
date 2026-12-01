@@ -66,8 +66,8 @@ export function Details({
   onFind: (source: api.ScrapeSource, query: string) => Promise<api.SearchResult>;
   /** As capas que as fontes têm para o jogo (tela Capas). */
   onCoverOptions: () => Promise<api.CoverOptions>;
-  /** Baixa a capa escolhida e troca a do jogo. */
-  onSetCover: (url: string) => Promise<boolean>;
+  /** Baixa a capa escolhida e troca a do jogo (e o nome, pelo dessa fonte). */
+  onSetCover: (c: api.CoverOption) => Promise<boolean>;
   /** Quais fontes com conta/chave estão configuradas. */
   scrapeKeys: ScrapeKeys;
   /** Chave e usuário do RetroAchievements, para as conquistas. */
@@ -96,7 +96,7 @@ export function Details({
   const pickCover = async (c: api.CoverOption) => {
     if (covers?.saving) return;
     setCovers((x) => x && { ...x, saving: c.url });
-    const ok = await onSetCover(c.url);
+    const ok = await onSetCover(c);
     setCovers((x) => (ok ? null : x && { ...x, saving: "" }));
   };
   // O que a pessoa escolheu na janela, para voltar a ela com B na lista de resultados.
@@ -107,7 +107,7 @@ export function Details({
     const query = st.name === null ? "" : st.name.trim();
     setAsk(st);
     setAsking(false);
-    // libretro só aceita o nome exato; sem nome digitado, o automático, o ScreenScraper e o RetroAchievements procuram pelo arquivo da ROM.
+    // libretro só aceita o nome exato; sem nome digitado, o automático e o RetroAchievements procuram pelo arquivo da ROM.
     if (source === "libretro" || (st.name === null && source !== "steamgriddb" && source !== "igdb")) return onScrape(source, query);
     setFound({ source, query, result: null });
     onFind(source, query)
@@ -377,11 +377,10 @@ export function Details({
 }
 
 export type AskState = { src: number; name: string | null };
-export type ScrapeKeys = { ss: boolean; sgdb: boolean; ra: boolean; igdb: boolean };
+export type ScrapeKeys = { sgdb: boolean; ra: boolean; igdb: boolean };
 
 export const SOURCES: { id: api.ScrapeSource; label: string; note: string }[] = [
-  { id: "", label: "Automático", note: "Tenta ScreenScraper, RetroAchievements, libretro, IGDB e SteamGridDB, nessa ordem, até achar cada arte." },
-  { id: "screenscraper", label: "ScreenScraper", note: "Capa, print, tela de título, fanart e logo. Busca pelo nome, ou pelo arquivo da ROM se você não mudar o nome." },
+  { id: "", label: "Automático", note: "Tenta RetroAchievements, libretro, IGDB e SteamGridDB, nessa ordem, até achar cada arte." },
   { id: "retroachievements", label: "RetroAchievements", note: "Capa, tela de título e print. Sem mudar o nome, acha o jogo exato pelo arquivo da ROM (cartuchos) ou pelo nome." },
   { id: "libretro", label: "libretro", note: "Capa, print e tela de título. O nome precisa estar no padrão No-Intro/Redump, com a região." },
   { id: "igdb", label: "IGDB", note: "Capa, print e arte para o fundo. Busca pelo nome; bom para os jogos que as outras não têm." },
@@ -406,7 +405,7 @@ export function ScrapeDialog({
   onCancel: () => void;
   sound: (s: Sound) => void;
 }) {
-  const ok = (id: api.ScrapeSource) => (id === "screenscraper" ? keys.ss : id === "steamgriddb" ? keys.sgdb : id === "retroachievements" ? keys.ra : id === "igdb" ? keys.igdb : true);
+  const ok = (id: api.ScrapeSource) => (id === "steamgriddb" ? keys.sgdb : id === "retroachievements" ? keys.ra : id === "igdb" ? keys.igdb : true);
   const [src, setSrc] = useState(initial.src);
   const [name, setName] = useState<string | null>(initial.name); // null: a pessoa não mexeu no nome
   const [row, setRow] = useState(0); // 0 fonte, 1 nome, 2 botões
@@ -454,7 +453,7 @@ export function ScrapeDialog({
     } else if (a === "b") cancel();
   });
 
-  const missing = [!keys.ss && "ScreenScraper", !keys.ra && "RetroAchievements", !keys.igdb && "IGDB", !keys.sgdb && "SteamGridDB"].filter(Boolean) as string[];
+  const missing = [!keys.ra && "RetroAchievements", !keys.igdb && "IGDB", !keys.sgdb && "SteamGridDB"].filter(Boolean) as string[];
 
   return (
     <>
@@ -524,7 +523,7 @@ export function ScrapeDialog({
   );
 }
 
-const SOURCE_NAME: Record<string, string> = { screenscraper: "ScreenScraper", retroachievements: "RetroAchievements", igdb: "IGDB", steamgriddb: "SteamGridDB" };
+const SOURCE_NAME: Record<string, string> = { retroachievements: "RetroAchievements", igdb: "IGDB", steamgriddb: "SteamGridDB" };
 
 /** Resultados da busca por nome: a pessoa escolhe o jogo certo antes de baixar. Sem artboard no app; protótipo 3d. */
 export function ScrapeResults({

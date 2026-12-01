@@ -10,7 +10,6 @@ import type { Sound } from "./sound";
 
 const COLS = 5;
 const SOURCE: Record<string, string> = {
-  screenscraper: "ScreenScraper",
   retroachievements: "RetroAchievements",
   libretro: "libretro",
   igdb: "IGDB",
@@ -102,12 +101,12 @@ export function Covers({
             <span className="cheevos-label">Capa atual</span>
             {current ? <img src={api.fileUrl(current)} alt={`Capa atual de ${title}`} style={{ aspectRatio: `${def.coverRatio ?? 0.7}` }} /> : <span className="covers-none">Sem capa</span>}
           </div>
-          <div className="cheevos-note">A capa escolhida é baixada e troca a atual, só neste aparelho. As fontes usadas são as das Configurações, Artes.</div>
+          <div className="cheevos-note">A capa escolhida é baixada e troca a atual, só neste aparelho. O jogo passa a ter o nome que está embaixo dela (o do libretro é o nome do arquivo e não muda nada).</div>
         </aside>
 
         <section className="covers-main" aria-label="Capas para escolher">
           {data === undefined && !error ? (
-            <div className="cheevos-empty">Buscando as capas no ScreenScraper, RetroAchievements, libretro, IGDB e SteamGridDB…</div>
+            <div className="cheevos-empty">Buscando as capas no RetroAchievements, libretro, IGDB e SteamGridDB…</div>
           ) : shown.length === 0 ? (
             <div className="cheevos-empty">{why ? `Não deu para buscar: ${why}` : "Nenhuma fonte tem capa deste jogo. Tente o Baixar artes com outro nome."}</div>
           ) : (

@@ -403,9 +403,9 @@ export default function App() {
     if (!library || scrape?.running) return;
     if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
     const sig = store.scraperSignature(keys);
-    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys) || store.hasIgdb(keys);
-    // Descrição, ano e gênero: só ScreenScraper e IGDB trazem.
-    const metaOn = store.hasScreenScraper(keys) || store.hasIgdb(keys);
+    const extra = !!keys.steamgriddb || store.hasIgdb(keys);
+    // Descrição, ano e gênero: só o IGDB traz (o RetroAchievements traz só o nome oficial).
+    const metaOn = store.hasIgdb(keys);
     const missed = retry ? {} : store.loadScrapeMissed();
     const jobs = library.flatMap((sg) =>
       sg.games
@@ -468,7 +468,7 @@ export default function App() {
   /** "Baixar artes" nos detalhes: procura todas as artes deste jogo, mesmo as que já existem. */
   const [scrapingOne, setScrapingOne] = useState("");
   const scrapeReq = (g: Entry, source: api.ScrapeSource, query: string, pick?: api.Candidate): api.ScrapeRequest => {
-    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
+    const extra = !!keys.steamgriddb || store.hasIgdb(keys);
     return {
       system: g.system,
       stem: g.stem,
@@ -484,10 +484,10 @@ export default function App() {
   /** Tela Capas: o que as fontes têm, e a troca da capa pela escolhida. */
   const coversOf = (g: Entry) =>
     api.isAndroid ? api.coverOptions(scrapeReq(g, "", "")) : Promise.reject("O scraper só roda no aparelho por enquanto.");
-  const setCoverOf = async (g: Entry, url: string) => {
+  const setCoverOf = async (g: Entry, c: api.CoverOption) => {
     try {
-      await api.setCover(g.system, g.stem, url);
-      flash(`${titleOf(g)}: capa trocada`);
+      await api.setCover(g.system, g.stem, c.url, c.name);
+      flash(c.name && c.name !== titleOf(g) ? `Capa trocada · agora se chama ${c.name}` : `${titleOf(g)}: capa trocada`);
       scan();
       return true;
     } catch (e) {
@@ -504,7 +504,7 @@ export default function App() {
       flash("O scraper só roda no aparelho por enquanto.");
       return false;
     }
-    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
+    const extra = !!keys.steamgriddb || store.hasIgdb(keys);
     setScrapingOne(g.path);
     sound("ok");
     try {
@@ -858,7 +858,7 @@ export default function App() {
         <Review
           items={list}
           titleOf={titleOf}
-          keys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+          keys={{ sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
           scraping={scrapingOne}
           onFind={(g, src, q) => findOne(g, src, q)}
           onScrape={(g, src, q, pick) => scrapeOne(g, src, q, pick)}
@@ -1029,8 +1029,8 @@ export default function App() {
               onScrape={(src, q, pick) => scrapeOne(collGame, src, q, pick)}
               onFind={(src, q) => findOne(collGame, src, q)}
               onCoverOptions={() => coversOf(collGame)}
-              onSetCover={(url) => setCoverOf(collGame, url)}
-              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+              onSetCover={(c) => setCoverOf(collGame, c)}
+              scrapeKeys={{ sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
               ra={{ key: keys.ra, user: keys.raUser }}
               scraping={scrapingOne === collGame.path}
               onFav={() => toggleFav(collGame)}
@@ -1166,8 +1166,8 @@ export default function App() {
             onScrape={(src, q, pick) => scrapeOne(game, src, q, pick)}
               onFind={(src, q) => findOne(game, src, q)}
               onCoverOptions={() => coversOf(game)}
-              onSetCover={(url) => setCoverOf(game, url)}
-              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+              onSetCover={(c) => setCoverOf(game, c)}
+              scrapeKeys={{ sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
               ra={{ key: keys.ra, user: keys.raUser }}
             scraping={scrapingOne === game.path}
             onFav={() => toggleFav(game)}
