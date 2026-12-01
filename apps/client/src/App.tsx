@@ -8,6 +8,7 @@ import { Review, ReviewEntry } from "./Review";
 import { Thumb, warmThumb } from "./Thumb";
 import { ALL, CollectionView, CollectionsHome, GamePicker, NameEditor, RECENT, StartMenu, collectionGames } from "./Collections";
 import { Ended, Launching, Opening, SessionEnd } from "./Play";
+import { Backdrop } from "./Backdrop";
 import { Details } from "./Details";
 import { EmptyLibrary, EmptySystem, Splash } from "./States";
 import { Setup } from "./Setup";
@@ -1321,38 +1322,6 @@ function medianRatio(system: string) {
 }
 
 
-/**
- * Fundo em tela cheia. Usa a miniatura de 960 px (a WebView do Odin tem 960x540, então não perde nada)
- * em vez da imagem original, e só troca depois que o foco para um instante: decodificar um fanart
- * grande a cada passo do direcional pesava, ainda mais transmitindo a tela.
- * Imagem pequena (print de 256 px, fanart fraco) vira uma miniatura minúscula esticada, que já fica
- * suave sem o desfoque em tela cheia (caro para a GPU).
- */
-function Backdrop({ path }: { path?: string }) {
-  const [shown, setShown] = useState<{ src: string; soft: boolean } | null>(null);
-  useEffect(() => {
-    if (!path) return setShown(null);
-    let dead = false;
-    const t = window.setTimeout(async () => {
-      try {
-        const big = await api.thumbnail(path, BACKDROP_W);
-        const soft = big.width > 0 && big.width < 1100;
-        const pick = soft ? await api.thumbnail(path, 96) : big;
-        if (!dead) setShown({ src: api.fileUrl(pick.path)!, soft });
-      } catch {
-        if (!dead) setShown({ src: api.fileUrl(path)!, soft: false });
-      }
-    }, BACKDROP_DELAY);
-    return () => {
-      dead = true;
-      window.clearTimeout(t);
-    };
-  }, [path]);
-  if (!shown) return null;
-  return <img className={`bg${shown.soft ? " soft" : ""}`} src={shown.src} alt="" aria-hidden="true" />;
-}
-const BACKDROP_W = 960;
-const BACKDROP_DELAY = 220;
 
 /** Fundo do sistema: o fanart do último jogado, ou o primeiro jogo que tiver fanart. */
 function backdropOf(games: Entry[], plays: Record<string, store.PlayRecord>) {

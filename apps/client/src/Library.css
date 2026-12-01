@@ -405,7 +405,9 @@ html, body, #root { height: 100%; }
 
 /* ---------- Detalhes do jogo (3) ---------- */
 .details { background: #0f1620; }
-.details > .details-bg { position: absolute; top: 0; right: 0; width: 60%; height: 100%; object-fit: cover; object-position: 50% 40%; display: block; image-rendering: pixelated; }
+.details > .details-bg { position: absolute; top: 0; right: 0; width: 60%; height: 100%; object-fit: cover; object-position: 50% 40%; display: block; }
+/* Fundo pequeno esticado: suave, como o .bg.soft. */
+.details > .details-bg.soft { image-rendering: auto; }
 .details > .details-shade {
   position: absolute; inset: 0;
   background: linear-gradient(90deg, #0f1620 0%, #0f1620 40%, rgba(15,22,32,0.86) 58%, rgba(15,22,32,0.6) 100%), linear-gradient(180deg, rgba(15,22,32,0) 60%, #0f1620 100%);

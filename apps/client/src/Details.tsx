@@ -2,6 +2,7 @@
 // tempo e sessões, ações e as abas de saves. O que lá depende do servidor (sync, histórico)
 // vira o equivalente local. O botão Conquistas abre a tela 3b (RetroAchievements).
 // Controle: ◀▶ escolhe a ação, A confirma, L1/R1 troca a aba, X favorita, B volta.
+import { Backdrop } from "./Backdrop";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import * as store from "./store";
@@ -229,7 +230,7 @@ export function Details({
 
   return (
     <div className="screen details">
-      {bg && <img className="details-bg" src={api.fileUrl(bg)} alt="" aria-hidden="true" />}
+      <Backdrop path={bg} className="details-bg" sharp={700} />
       <div className="details-shade" aria-hidden="true" />
 
       <header className="details-top">
