@@ -277,6 +277,26 @@ export default function App() {
     return list;
   }, [library, plays, favs, hidden, filters, prefs.sort, prefs.showHidden, prefs.showEmpty]);
 
+  // Depois do scrape ou da troca de capa, o nome pode mudar e o jogo mudar de lugar na ordem:
+  // segue o jogo pelo caminho para os Detalhes continuarem nele, já com o nome e as artes novas.
+  const follow = useRef<{ path: string; before: api.SystemGames[] | null } | null>(null);
+  useEffect(() => {
+    // Só depois que a varredura nova chegar (a biblioteca mudou).
+    if (!follow.current || !library || library === follow.current.before) return;
+    const path = follow.current.path;
+    follow.current = null;
+    const i = shelves.find((s) => s.id === nav.system)?.games.findIndex((g) => g.path === path) ?? -1;
+    if (i >= 0 && i !== nav.game) setNav((n) => ({ ...n, game: i }));
+    const fresh = library.flatMap((sg) => sg.games.map((g) => ({ ...g, system: sg.id }))).find((g) => g.path === path);
+    if (fresh) setCollGame((c) => (c && c.path === path ? { ...c, ...fresh } : c));
+  }, [library, shelves, nav.system, nav.game]);
+  /** Imagens trocadas no mesmo caminho: muda a URL para a tela não mostrar a antiga do cache. */
+  const refreshGame = (g: Entry) => {
+    for (const p of [g.media.cover, g.media.fanart, g.media.screenshot, g.media.marquee, g.media.titlescreen]) if (p) api.fileChanged(p);
+    follow.current = { path: g.path, before: library };
+    scan();
+  };
+
   const shelfIndex = Math.max(0, shelves.findIndex((s) => s.id === nav.system));
   const shelf = shelves[shelfIndex];
   const gameIndex = shelf ? Math.max(0, Math.min(nav.game, shelf.games.length - 1)) : 0;
@@ -499,7 +519,7 @@ export default function App() {
     try {
       await api.setCover(g.system, g.stem, c.url, c.name);
       flash(c.name && c.name !== titleOf(g) ? `Capa trocada · agora se chama ${c.name}` : `${titleOf(g)}: capa trocada`);
-      scan();
+      refreshGame(g);
       return true;
     } catch (e) {
       flash(`Não trocou a capa: ${e}`);
@@ -531,7 +551,7 @@ export default function App() {
           store.saveScrapeReview(review);
           setReviewCount(Object.keys(review).length);
         }
-        scan();
+        refreshGame(g);
         return true;
       }
       flash(r.errors[0] ? `Não baixou: ${r.errors[0]}` : `Nenhuma fonte tem artes de ${titleOf(g)}${extra ? "" : ". Com a chave do SteamGridDB, dá para buscar fanart e logo"}`);

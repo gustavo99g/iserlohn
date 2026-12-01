@@ -323,10 +323,16 @@ pub fn find_ppsspp(
 
 /// Cartões de memória do PCSX2 e derivados (ARMSX2, NetherSX2): `memcards/Mcd001.ps2`. São um só
 /// para todos os jogos, então entram todos os achados.
+/// A mesma pasta pode chegar por dois caminhos (link, maiúsculas): cada arquivo entra uma vez só.
+/// Com o `inis/*.ini` do emulador ao lado, entram só os cartões ligados (`Slot1_Enable`).
 pub fn find_ps2_cards(dirs: &[PathBuf]) -> Vec<FoundSave> {
     let mut found = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for dir in dirs {
         let Ok(rd) = fs::read_dir(dir) else { continue };
+        let enabled = dir
+            .parent()
+            .and_then(|p| ps2_enabled_cards(&p.join("inis")));
         for e in rd.flatten() {
             let path = e.path();
             let is_card = path
@@ -334,6 +340,14 @@ pub fn find_ps2_cards(dirs: &[PathBuf]) -> Vec<FoundSave> {
                 .and_then(|x| x.to_str())
                 .is_some_and(|x| x.eq_ignore_ascii_case("ps2"));
             if !is_card {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if enabled.as_ref().is_some_and(|on| !on.contains(&name)) {
+                continue;
+            }
+            let key = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+            if !seen.insert(key) {
                 continue;
             }
             let Ok(meta) = e.metadata() else { continue };
@@ -525,6 +539,36 @@ pub fn duckstation_serials(names: &[String], dirs: &[PathBuf]) -> Vec<String> {
     out
 }
 
+/// Cartões ligados nas configurações do PCSX2 (`[MemoryCards]`, `SlotN_Enable` e `SlotN_Filename`),
+/// em minúsculas. `None` quando não há ini legível.
+fn ps2_enabled_cards(inis: &Path) -> Option<Vec<String>> {
+    let rd = fs::read_dir(inis).ok()?;
+    for e in rd.flatten() {
+        let Ok(text) = fs::read_to_string(e.path()) else {
+            continue;
+        };
+        if !text.contains("Slot1_Filename") {
+            continue;
+        }
+        let get = |key: &str| {
+            text.lines().find_map(|l| {
+                let (k, v) = l.split_once('=')?;
+                (k.trim() == key).then(|| v.trim().to_string())
+            })
+        };
+        let mut on = Vec::new();
+        for slot in 1..=2 {
+            let enabled =
+                get(&format!("Slot{slot}_Enable")).is_none_or(|v| v.eq_ignore_ascii_case("true"));
+            if let (true, Some(f)) = (enabled, get(&format!("Slot{slot}_Filename"))) {
+                on.push(f.to_lowercase());
+            }
+        }
+        return Some(on);
+    }
+    None
+}
+
 fn to_ms(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -679,8 +723,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("Mcd001.ps2"), b"c").unwrap();
         fs::write(dir.path().join("leia.txt"), b"x").unwrap();
-        let found = find_ps2_cards(&[dir.path().to_path_buf()]);
+        let found = find_ps2_cards(&[dir.path().to_path_buf(), dir.path().to_path_buf()]);
+        assert_eq!(found.len(), 1, "a mesma pasta duas vezes não duplica");
+
+        // Com o ini, só o cartão ligado.
+        let data = tempfile::tempdir().unwrap();
+        let cards = data.path().join("memcards");
+        fs::create_dir_all(&cards).unwrap();
+        fs::create_dir_all(data.path().join("inis")).unwrap();
+        fs::write(cards.join("Mcd001.ps2"), b"1").unwrap();
+        fs::write(cards.join("Mcd002.ps2"), b"2").unwrap();
+        fs::write(
+            data.path().join("inis/PCSX2.ini"),
+            "[MemoryCards]\nSlot1_Enable = true\nSlot1_Filename = Mcd001.ps2\nSlot2_Enable = false\nSlot2_Filename = Mcd002.ps2\n",
+        )
+        .unwrap();
+        let found = find_ps2_cards(&[cards]);
         assert_eq!(found.len(), 1);
+        assert!(found[0].path.ends_with("Mcd001.ps2"));
     }
 
     #[test]
