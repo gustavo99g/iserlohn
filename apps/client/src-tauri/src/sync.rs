@@ -348,6 +348,7 @@ async fn upload(
     slot: &str,
     path: &Path,
     base: Option<&str>,
+    reason: &str,
 ) -> Result<Sent, NetErr> {
     let bytes = std::fs::read(path).map_err(|e| NetErr::Other(format!("não li {}: {e}", path.display())))?;
     let url = format!("{}/games/{key}/saves", base_url(cfg));
@@ -359,6 +360,7 @@ async fn upload(
         ("file_name", file_name_of(path)),
         ("title", title.into()),
         ("system", game.system.clone()),
+        ("reason", reason.into()),
     ];
     if let Some(b) = base {
         q.push(("base_hash", b.into()));
@@ -445,7 +447,7 @@ async fn sync_one(
         }
         SyncAction::Upload => {
             let local = t.local.as_ref().expect("upload só com save local");
-            match upload(cfg, game, &t.key, &t.title, "save", "", &local.path, remote.as_ref().map(|r| r.hash.as_str())).await? {
+            match upload(cfg, game, &t.key, &t.title, "save", "", &local.path, remote.as_ref().map(|r| r.hash.as_str()), if allow_download { "offline" } else { "session" }).await? {
                 Sent::Ok(v) => {
                     set_base(app, &t.key, &v.hash).map_err(NetErr::Other)?;
                     report.remote = Some(v);
@@ -552,7 +554,7 @@ pub async fn sync_after(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef, si
         changed.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
         for s in changed.into_iter().take(MAX_STATES) {
             let slot = state_slot(&game, &s.path);
-            match upload(&cfg, &game, &key, &game.title, "state", &slot, &s.path, None).await? {
+            match upload(&cfg, &game, &key, &game.title, "state", &slot, &s.path, None, "session").await? {
                 Sent::Ok(_) | Sent::Conflict(_) => report.states_up.push(file_name_of(&s.path)),
             }
         }
@@ -580,7 +582,7 @@ pub async fn sync_resolve(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef, 
                 continue;
             }
             // O que for descartado entra no histórico: o local sobe, e o do servidor já está lá.
-            match upload(&cfg, &game, &t.key, &t.title, "save", "", &local.path, Some(&remote.hash)).await? {
+            match upload(&cfg, &game, &t.key, &t.title, "save", "", &local.path, Some(&remote.hash), if keep == "local" { "session" } else { "conflict" }).await? {
                 Sent::Ok(v) => {
                     if keep == "local" {
                         set_base(&app, &t.key, &v.hash).map_err(NetErr::Other)?;
@@ -660,7 +662,7 @@ pub async fn restore_version(app: tauri::AppHandle, cfg: ServerCfg, game: GameRe
             && local.sha1 != r.hash
             && local.sha1 != hash
         {
-            let _ = upload(&cfg, &game, &t.key, &t.title, "save", "", &local.path, Some(&r.hash)).await?;
+            let _ = upload(&cfg, &game, &t.key, &t.title, "save", "", &local.path, Some(&r.hash), "session").await?;
         }
         let url = format!("{}/games/{}/saves/{hash}/restore", base_url(&cfg), t.key);
         let resp = authed(client().post(&url), &cfg.token)

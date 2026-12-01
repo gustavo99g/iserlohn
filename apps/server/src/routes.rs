@@ -105,6 +105,15 @@ fn clean_file_name(name: &str) -> String {
     name.rsplit(['/', '\\']).next().unwrap_or("").chars().take(200).collect()
 }
 
+/// Motivo da versão, só entre os conhecidos.
+fn clean_reason(reason: Option<&str>) -> &'static str {
+    match reason {
+        Some("offline") => "offline",
+        Some("conflict") => "conflict",
+        _ => "session",
+    }
+}
+
 /// Linha da tabela `saves`, do jeito que o sqlx devolve.
 #[derive(sqlx::FromRow)]
 struct SaveRow {
@@ -119,6 +128,7 @@ struct SaveRow {
     slot: String,
     file_name: String,
     play_ms: Option<i64>,
+    reason: String,
     title: Option<String>,
 }
 
@@ -136,13 +146,14 @@ impl From<SaveRow> for SaveVersion {
             slot: r.slot,
             file_name: r.file_name,
             play_ms: r.play_ms,
+            reason: r.reason,
             title: r.title.unwrap_or_default(),
         }
     }
 }
 
 const SELECT_SAVE: &str = "SELECT s.game_id, s.hash, s.parent_hash, s.size, s.device, s.emulator,
-    s.created_at, s.kind, s.slot, s.file_name, s.play_ms, g.title
+    s.created_at, s.kind, s.slot, s.file_name, s.play_ms, s.reason, g.title
     FROM saves s LEFT JOIN games g ON g.game_id = s.game_id";
 
 async fn find_latest<'e, E>(
@@ -243,6 +254,8 @@ struct UploadParams {
     #[serde(default)]
     file_name: String,
     play_ms: Option<i64>,
+    #[serde(default)]
+    reason: Option<String>,
     /// Nome e sistema do jogo, para o histórico e o painel.
     title: Option<String>,
     system: Option<String>,
@@ -318,6 +331,7 @@ async fn upload_save(
             slot: &params.slot,
             file_name: &clean_file_name(&params.file_name),
             play_ms: params.play_ms,
+            reason: clean_reason(params.reason.as_deref()),
         },
     )
     .await?;
@@ -364,6 +378,7 @@ struct NewVersion<'a> {
     slot: &'a str,
     file_name: &'a str,
     play_ms: Option<i64>,
+    reason: &'a str,
 }
 
 async fn insert_version(
@@ -371,8 +386,8 @@ async fn insert_version(
     v: NewVersion<'_>,
 ) -> Result<SaveVersion, sqlx::Error> {
     sqlx::query(
-        "INSERT INTO saves (game_id, hash, parent_hash, size, device, emulator, kind, slot, file_name, play_ms)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        "INSERT INTO saves (game_id, hash, parent_hash, size, device, emulator, kind, slot, file_name, play_ms, reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(v.game_id)
     .bind(v.hash)
@@ -384,6 +399,7 @@ async fn insert_version(
     .bind(v.slot)
     .bind(v.file_name)
     .bind(v.play_ms)
+    .bind(v.reason)
     .execute(&mut **tx)
     .await?;
     Ok(find_latest(&mut **tx, v.game_id, v.kind, v.slot)
@@ -482,6 +498,7 @@ async fn restore_save(
             slot: "",
             file_name: &old.file_name,
             play_ms: old.play_ms,
+            reason: "restore",
         },
     )
     .await?;

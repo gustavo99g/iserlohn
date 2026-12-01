@@ -6,7 +6,10 @@ ALTER TABLE saves
     ADD COLUMN kind      TEXT   NOT NULL DEFAULT 'save',
     ADD COLUMN slot      TEXT   NOT NULL DEFAULT '',
     ADD COLUMN file_name TEXT   NOT NULL DEFAULT '',
-    ADD COLUMN play_ms   BIGINT;
+    ADD COLUMN play_ms   BIGINT,
+    -- Por que a versão entrou: session (fim de sessão), offline (jogado sem rede), conflict
+    -- (descartada no conflito), restore (restaurada do histórico).
+    ADD COLUMN reason    TEXT   NOT NULL DEFAULT 'session';
 
 DROP INDEX saves_game_created;
 CREATE INDEX saves_game_kind_created ON saves (game_id, kind, slot, created_at DESC);

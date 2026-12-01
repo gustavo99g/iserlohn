@@ -23,6 +23,9 @@ pub struct SaveVersion {
     /// Tempo total no jogo de quem enviou, quando ele sabe.
     #[serde(default)]
     pub play_ms: Option<i64>,
+    /// Por que a versão entrou: `session`, `offline`, `conflict` ou `restore`.
+    #[serde(default)]
+    pub reason: String,
     /// Nome do jogo, quando o servidor conhece.
     #[serde(default)]
     pub title: String,
