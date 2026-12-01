@@ -4,13 +4,16 @@ import { Debug } from "./Debug";
 import { Extras, Viewer } from "./Extras";
 import { Menu, MenuRow, cycle } from "./Menu";
 import { ScrapeStatus, Settings } from "./Settings";
+import { Review, ReviewEntry } from "./Review";
 import { Thumb, warmThumb } from "./Thumb";
 import { ALL, CollectionView, CollectionsHome, GamePicker, NameEditor, RECENT, StartMenu, collectionGames } from "./Collections";
-import { Ended, Launching, Opening, SessionEnd, coreName } from "./Play";
+import { Ended, Launching, Opening, SessionEnd } from "./Play";
+import { Backdrop } from "./Backdrop";
 import { Details } from "./Details";
 import { EmptyLibrary, EmptySystem, Splash } from "./States";
 import { Setup } from "./Setup";
-import { CORE_OPTIONS, SYSTEMS, SystemDef, displayTitle, launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
+import { EmuPrefs, allBiosDirs, Launcher, Manifest, SYSTEMS, SystemDef, chosenOption, displayTitle, installedPackage, launcherFor, launcherLabel, launcherOf, optionsFor, systemById, tagsOf } from "./systems";
+import { EmuMissing, EmuPicker, EmulatorsScreen } from "./Emulators";
 import { Sound, playSound } from "./sound";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
@@ -24,8 +27,6 @@ type Shelf = { id: string; name: string; subtitle: string; def?: SystemDef; game
 type Filter = { genre?: string; decade?: string };
 
 const FAVS = "favorites";
-const RETROARCH = "com.retroarch.aarch64";
-const DUCKSTATION = "com.github.stenzek.duckstation";
 const COLS = 5;
 /** Largura das miniaturas: a grade e o painel da capa. */
 const TILE_W = 320;
@@ -33,6 +34,12 @@ const PANEL_W = 640;
 
 /** Nome do jogo: o do gamelist do ES-DE, se houver; senão, o nome do arquivo limpo. */
 const titleOf = (g: api.Game) => g.meta?.name ?? displayTitle(g.stem);
+/** O emulador que abre o jogo e os nomes que o Rust usa para achar os saves dele. */
+const emuOf = (g: api.Game, l: Launcher) => ({
+  id: l.kind === "app" ? l.app.id : "retroarch",
+  name: l.kind === "app" ? l.app.name : "RetroArch",
+  names: [titleOf(g), g.stem, ...(g.discs ?? []).map((d) => d.split("/").pop() ?? d)],
+});
 
 /** Gênero principal ("Role Playing Game / Action" -> "Role Playing Game"). */
 const genreOf = (g: api.Game) => g.meta?.genre?.split(/[/,]/)[0].trim() || undefined;
@@ -101,10 +108,21 @@ export default function App() {
   const [naming, setNaming] = useState<null | { mode: "new" } | { mode: "rename"; id: string }>(null);
   const [collMenu, setCollMenu] = useState<null | { focused?: Entry; confirm?: boolean }>(null);
   const [scrape, setScrape] = useState<ScrapeStatus | null>(null);
+  // Lista "Jogos para revisar" (Configurações, Artes).
+  const [reviewCount, setReviewCount] = useState(() => Object.keys(store.loadScrapeReview()).length);
+  const [reviewing, setReviewing] = useState(false);
   const stopScrape = useRef(false);
   // Primeiro uso: quem já tinha a pasta das ROMs da 0.2 não passa por ele.
   const [setup, setSetup] = useState<null | { step: number }>(() => (store.loadSetupDone() || store.loadFolders().romsDir ? null : { step: 0 }));
-  const [opening, setOpening] = useState<{ game: Entry; rom: string; op: Opening } | null>(null);
+  const [opening, setOpening] = useState<{ game: Entry; rom: string; op: Opening; l: Launcher; pkg: string } | null>(null);
+  // Emuladores: apps instalados (null enquanto não sabe; fora do Android, tudo conta como instalado),
+  // tela 9 (pelas Configurações), 9b (escolher ao jogar ou trocar) e 9c (emulador não encontrado).
+  const [installed, setInstalled] = useState<Set<string> | null>(null);
+  const [emuScreen, setEmuScreen] = useState<null | { at: number }>(null);
+  const [bios, setBios] = useState<{ scan: api.BiosDir[]; shared: string[] } | null>(null);
+  const [storageOk, setStorageOk] = useState<boolean | null>(null);
+  const [emuPick, setEmuPick] = useState<null | { game: Entry; mode: "play" | "change" }>(null);
+  const [emuMissing, setEmuMissing] = useState<null | { game: Entry; app: Manifest; perGame: boolean }>(null);
   const [ended, setEnded] = useState<(Ended & { game: string; system: string }) | null>(null);
   const libraryRef = useRef(library);
   libraryRef.current = library;
@@ -182,6 +200,17 @@ export default function App() {
   useEffect(() => {
     if (!active) setSaver(false);
   }, [active]);
+  // Apps instalados: ao abrir e sempre que o Iserlohn volta para a frente (a pessoa pode ter instalado um emulador).
+  const refreshInstalled = useCallback(() => {
+    if (!api.isAndroid) return;
+    api
+      .listInstalledApps()
+      .then((list) => setInstalled(new Set(list.map((e) => e.packageName))))
+      .catch(() => setInstalled(null));
+  }, []);
+  useEffect(() => {
+    if (active) refreshInstalled();
+  }, [active, refreshInstalled]);
 
   // 4) Volta do emulador: registra a sessão do jogo que estava rodando e mostra o fim da sessão.
   useEffect(() => {
@@ -212,6 +241,10 @@ export default function App() {
         sessions: plays[game].sessions,
         week: { ms: week.reduce((t, s) => t + (s.endedAt - s.startedAt), 0), games: new Set(week.map((s) => s.game)).size },
         cover: find(game)?.media.cover ?? undefined,
+        emuId: running.emuId,
+        emuName: running.emuName,
+        names: running.names,
+        serials: store.serialsOf(game),
       });
     });
     return () => {
@@ -244,6 +277,26 @@ export default function App() {
     if (favorites.length) list.unshift(make(FAVS, "Favoritos", "Os jogos que você marcou", favorites));
     return list;
   }, [library, plays, favs, hidden, filters, prefs.sort, prefs.showHidden, prefs.showEmpty]);
+
+  // Depois do scrape ou da troca de capa, o nome pode mudar e o jogo mudar de lugar na ordem:
+  // segue o jogo pelo caminho para os Detalhes continuarem nele, já com o nome e as artes novas.
+  const follow = useRef<{ path: string; before: api.SystemGames[] | null } | null>(null);
+  useEffect(() => {
+    // Só depois que a varredura nova chegar (a biblioteca mudou).
+    if (!follow.current || !library || library === follow.current.before) return;
+    const path = follow.current.path;
+    follow.current = null;
+    const i = shelves.find((s) => s.id === nav.system)?.games.findIndex((g) => g.path === path) ?? -1;
+    if (i >= 0 && i !== nav.game) setNav((n) => ({ ...n, game: i }));
+    const fresh = library.flatMap((sg) => sg.games.map((g) => ({ ...g, system: sg.id }))).find((g) => g.path === path);
+    if (fresh) setCollGame((c) => (c && c.path === path ? { ...c, ...fresh } : c));
+  }, [library, shelves, nav.system, nav.game]);
+  /** Imagens trocadas no mesmo caminho: muda a URL para a tela não mostrar a antiga do cache. */
+  const refreshGame = (g: Entry) => {
+    for (const p of [g.media.cover, g.media.fanart, g.media.screenshot, g.media.marquee, g.media.titlescreen]) if (p) api.fileChanged(p);
+    follow.current = { path: g.path, before: library };
+    scan();
+  };
 
   const shelfIndex = Math.max(0, shelves.findIndex((s) => s.id === nav.system));
   const shelf = shelves[shelfIndex];
@@ -310,38 +363,68 @@ export default function App() {
   const play = (g: Entry) => {
     const def = systemById(g.system);
     if (!def) return;
-    const l = launcherFor(def, prefs.cores);
-    if (l.kind === "soon") return flash(`${def.name} abre pelo ${l.emulator} a partir da 0.4. Por enquanto, use o ES-DE.`);
+    const ch = chosenOption(def, prefs, g.path);
+    const l = launcherOf(def, ch.id);
+    if (l.kind === "soon") return flash(`${def.name} abre pelo ${l.emulator}, que ainda não abre pelo Iserlohn. Por enquanto, use o próprio emulador.`);
+    // Primeira vez do sistema com mais de um app instalado que abre o jogo: pergunta (9b).
+    const apps = new Set(optionsFor(def).filter((o) => installedPackage(o.app, installed)).map((o) => o.app.id));
+    if (!ch.explicit && installed && apps.size >= 2) {
+      sound("ok");
+      return setEmuPick({ game: g, mode: "play" });
+    }
+    start(g, l, ch.perGame);
+  };
+  /** Abre a tela "Abrindo" com o emulador resolvido, ou a 9c se ele não estiver instalado. */
+  const start = (g: Entry, l: Launcher, perGame = false) => {
+    if (l.kind === "soon") return;
+    const pkg = installedPackage(l.app, installed);
+    if (!pkg) {
+      sound("back");
+      return setEmuMissing({ game: g, app: l.app, perGame });
+    }
     sound("ok");
-    setOpening({
-      game: g,
-      rom: g.path,
-      op: l.kind === "retroarch" ? { emulator: "RetroArch", packageName: RETROARCH, core: l.core } : { emulator: "DuckStation", packageName: DUCKSTATION },
-    });
+    const emu = emuOf(g, l);
+    setOpening({ game: g, rom: g.path, l, pkg, op: { emulator: l.app.name, packageName: pkg, core: l.kind === "retroarch" ? l.core : undefined, emuId: emu.id, names: emu.names, serials: store.serialsOf(g.path), discs: g.discs ?? undefined } });
   };
   /** Chamado pela tela "Abrindo" depois de conferir o save e o emulador. Erro aparece na própria tela. */
-  const launch = async (g: Entry, rom: string) => {
-    const def = systemById(g.system);
-    if (!def) return;
-    const l = launcherFor(def, prefs.cores);
+  const launch = async (g: Entry, rom: string, l: Launcher, pkg: string) => {
     if (!api.isAndroid) throw "abrir jogos por aqui só funciona no Android por enquanto";
     try {
-      if (l.kind === "retroarch") {
-        store.setRunning(rom, g.system, g.path);
-        await api.launchRetroArch(RETROARCH, rom, l.core);
-      } else if (l.kind === "duckstation") {
-        store.setRunning(rom, g.system, g.path);
-        await api.launchIntent({
-          packageName: DUCKSTATION,
-          activity: ".EmulationActivity",
-          extras: { bootPath: rom },
-          romPath: rom,
-        });
+      if (l.kind !== "soon") store.setRunning(rom, g.system, g.path, emuOf(g, l));
+      if (l.kind === "retroarch") await api.launchRetroArch(pkg, rom, l.core, prefs.closeEmulator);
+      else if (l.kind === "app") {
+        const x = l.app.launch;
+        await api.launchIntent({ packageName: pkg, activity: x.activity, action: x.action, category: x.category, data: x.data, extras: x.extras, romPath: rom, closeOnExit: prefs.closeEmulator });
       }
     } catch (e) {
       store.takeRunning();
       throw e;
     }
+  };
+  /** Guarda a escolha de emulador: para o sistema todo ou só para o jogo (exceção). */
+  const chooseEmulator = (system: string, option: string, rom?: string) => {
+    setPrefs((p) => {
+      if (rom) return { ...p, gameEmulators: { ...p.gameEmulators, [rom]: option } };
+      const cores = { ...p.cores };
+      delete cores[system];
+      return { ...p, cores, emulators: { ...p.emulators, [system]: option } };
+    });
+  };
+  const installEmulator = (m: Manifest) => {
+    if (!m.install) return flash(`Instale o ${m.name} pela loja de apps.`);
+    if (!api.isAndroid) return flash(`Baixe o ${m.name} em ${m.install}`);
+    api.openUrl(m.install).catch((e) => flash(`Não abriu a página do ${m.name}: ${e}`));
+  };
+  /** Tela 9: lê de novo os apps, a BIOS e a permissão. */
+  const openEmulators = () => {
+    refreshInstalled();
+    setEmuScreen({ at: Date.now() });
+    // A pasta comum (games/BIOS, como no ES-DE) e as pastas de cada emulador (manifestos).
+    const shared = store.romsDirsOf(folders).map((d) => `${d}/BIOS`);
+    if (api.isAndroid) {
+      api.findBios(allBiosDirs(shared)).then((scan) => setBios({ scan, shared })).catch(() => setBios({ scan: [], shared }));
+      api.storageAccess(false).then(setStorageOk).catch(() => setStorageOk(null));
+    } else setBios({ scan: [], shared });
   };
 
   /**
@@ -352,7 +435,9 @@ export default function App() {
     if (!library || scrape?.running) return;
     if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
     const sig = store.scraperSignature(keys);
-    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys) || store.hasIgdb(keys);
+    const extra = !!keys.steamgriddb || store.hasIgdb(keys);
+    // Descrição, ano e gênero: só o IGDB traz (o RetroAchievements traz só o nome oficial).
+    const metaOn = store.hasIgdb(keys);
     const missed = retry ? {} : store.loadScrapeMissed();
     const jobs = library.flatMap((sg) =>
       sg.games
@@ -362,6 +447,7 @@ export default function App() {
           if (!g.media.screenshot) want.push("screenshot");
           if (extra && !g.media.fanart) want.push("fanart");
           if (extra && !g.media.marquee) want.push("marquee");
+          if (metaOn && !g.meta?.desc) want.push("meta");
           return { g, system: sg.id, want };
         })
         .filter((j) => j.want.length && missed[j.g.path] !== sig),
@@ -371,6 +457,7 @@ export default function App() {
     let got = 0;
     let error: string | undefined;
     const nextMissed = { ...store.loadScrapeMissed() };
+    const review = store.loadScrapeReview();
     for (let i = 0; i < jobs.length; i++) {
       if (stopScrape.current) break;
       const { g, system, want } = jobs[i];
@@ -387,6 +474,11 @@ export default function App() {
         got += r.got.length;
         if (r.missed.length) nextMissed[g.path] = sig;
         else delete nextMissed[g.path];
+        // Sem capa, ou com arte de uma busca que trouxe outro nome: vai para a lista de revisar.
+        const hasCover = !!g.media.cover || r.got.some((x) => x.startsWith("cover:"));
+        if (!hasCover && !r.errors.length) review[g.path] = { why: "missed", note: "Nenhuma fonte achou a capa", at: Date.now() };
+        else if (r.unsure.length) review[g.path] = { why: "unsure", note: `Veio de uma busca pelo nome: ${r.unsure.join(" · ")}`, at: Date.now() };
+        else if (hasCover && review[g.path]?.why === "missed") delete review[g.path];
         // Erro de credencial ou de cota: para logo, senão repete em todos os jogos.
         const fatal = r.errors.find((e) => /recusou|cota|limite/.test(e));
         if (fatal) {
@@ -399,60 +491,77 @@ export default function App() {
       }
     }
     store.saveScrapeMissed(nextMissed);
-    setScrape({ running: false, done: jobs.length, total: jobs.length, current: "", got, error });
+    store.saveScrapeReview(review);
+    setReviewCount(Object.keys(review).length);
+    setScrape({ running: false, done: jobs.length, total: jobs.length, current: "", got, error, review: Object.keys(review).length });
     if (got) scan();
   };
 
   /** "Baixar artes" nos detalhes: procura todas as artes deste jogo, mesmo as que já existem. */
   const [scrapingOne, setScrapingOne] = useState("");
   const scrapeReq = (g: Entry, source: api.ScrapeSource, query: string, pick?: api.Candidate): api.ScrapeRequest => {
-    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
+    const extra = !!keys.steamgriddb || store.hasIgdb(keys);
     return {
       system: g.system,
       stem: g.stem,
       romPath: g.path,
       title: titleOf(g),
-      want: source || pick ? ["cover", "screenshot", "titlescreen", "fanart", "marquee"] : extra ? ["cover", "screenshot", "fanart", "marquee"] : ["cover", "screenshot"],
+      want: source || pick ? ["cover", "screenshot", "titlescreen", "fanart", "marquee", "meta"] : extra ? ["cover", "screenshot", "fanart", "marquee", "meta"] : ["cover", "screenshot", "meta"],
       ...store.scraperAuth(keys),
       source,
       query,
       pick: pick ?? null,
     };
   };
+  /** Tela Capas: o que as fontes têm, e a troca da capa pela escolhida. */
+  const coversOf = (g: Entry) =>
+    api.isAndroid ? api.coverOptions(scrapeReq(g, "", "")) : Promise.reject("O scraper só roda no aparelho por enquanto.");
+  const setCoverOf = async (g: Entry, c: api.CoverOption) => {
+    try {
+      await api.setCover(g.system, g.stem, c.url, c.name);
+      flash(c.name && c.name !== titleOf(g) ? `Capa trocada · agora se chama ${c.name}` : `${titleOf(g)}: capa trocada`);
+      refreshGame(g);
+      return true;
+    } catch (e) {
+      flash(`Não trocou a capa: ${e}`);
+      return false;
+    }
+  };
   /** Busca por nome para a lista de resultados dos Detalhes. */
   const findOne = (g: Entry, source: api.ScrapeSource, query: string) =>
     api.isAndroid ? api.scrapeSearch(scrapeReq(g, source, query)) : Promise.reject("O scraper só roda no aparelho por enquanto.");
-  const scrapeOne = async (g: Entry, source: api.ScrapeSource, query: string, pick?: api.Candidate) => {
-    if (scrapingOne) return;
-    if (!api.isAndroid) return flash("O scraper só roda no aparelho por enquanto.");
-    const extra = !!keys.steamgriddb || store.hasScreenScraper(keys);
+  const scrapeOne = async (g: Entry, source: api.ScrapeSource, query: string, pick?: api.Candidate): Promise<boolean> => {
+    if (scrapingOne) return false;
+    if (!api.isAndroid) {
+      flash("O scraper só roda no aparelho por enquanto.");
+      return false;
+    }
+    const extra = !!keys.steamgriddb || store.hasIgdb(keys);
     setScrapingOne(g.path);
     sound("ok");
     try {
       const r = await api.scrapeGame(scrapeReq(g, source, query, pick));
-      const names: Record<string, string> = { cover: "capa", screenshot: "print", fanart: "fanart", marquee: "logo", titlescreen: "tela de título" };
+      const names: Record<string, string> = { cover: "capa", screenshot: "print", fanart: "fanart", marquee: "logo", titlescreen: "tela de título", meta: "descrição" };
       const got = r.got.map((x) => names[x.split(":")[0]] ?? x);
       if (got.length) {
         flash(`${titleOf(g)}: ${got.join(", ")} baixad${got.length > 1 ? "os" : "o"}`);
-        scan();
-      } else flash(r.errors[0] ? `Não baixou: ${r.errors[0]}` : `Nenhuma fonte tem artes de ${titleOf(g)}${extra ? "" : ". Com a chave do SteamGridDB, dá para buscar fanart e logo"}`);
+        // Baixou por escolha da pessoa: sai da lista de revisar.
+        const review = store.loadScrapeReview();
+        if (review[g.path]) {
+          delete review[g.path];
+          store.saveScrapeReview(review);
+          setReviewCount(Object.keys(review).length);
+        }
+        refreshGame(g);
+        return true;
+      }
+      flash(r.errors[0] ? `Não baixou: ${r.errors[0]}` : `Nenhuma fonte tem artes de ${titleOf(g)}${extra ? "" : ". Com a chave do SteamGridDB, dá para buscar fanart e logo"}`);
     } catch (e) {
       flash(`Não baixou: ${e}`);
     } finally {
       setScrapingOne("");
     }
-  };
-
-  /** "Trocar emulador" nos detalhes: passa para o próximo core do sistema (vale para o sistema todo até a 0.4). */
-  const cycleCore = (system: string) => {
-    const opts = CORE_OPTIONS[system];
-    const def = systemById(system);
-    if (!opts || opts.length < 2 || !def) return;
-    const cur = prefs.cores[system] ?? opts[0];
-    const next = opts[(opts.indexOf(cur) + 1) % opts.length];
-    sound("ok");
-    setPrefs({ ...prefs, cores: { ...prefs.cores, [system]: next } });
-    flash(`${def.name} agora abre no RetroArch com o núcleo ${coreName(next)}`);
+    return false;
   };
 
   const toggleHidden = (g: Entry) => {
@@ -600,7 +709,7 @@ export default function App() {
   useInput((a: Action) => {
     lastInput.current = Date.now();
     if (saver) return setSaver(false);
-    if (debug || settings || menu || opening || ended || setup) return;
+    if (debug || settings || menu || opening || ended || setup || emuPick || emuMissing) return;
     if (viewer && vGame) {
       const n = vGame.media.extras.length;
       const page = (d: number) => {
@@ -666,6 +775,139 @@ export default function App() {
     setFolders(f);
   };
 
+  // 9b: escolher o emulador (ao jogar pela primeira vez no sistema, ou pelo "Trocar emulador").
+  const pickDef = emuPick ? systemById(emuPick.game.system) : undefined;
+  const emuPickerEl = emuPick && pickDef && (
+    <EmuPicker
+      key={emuPick.game.path}
+      def={pickDef}
+      title={titleOf(emuPick.game)}
+      cover={emuPick.game.media.cover}
+      prefs={prefs}
+      rom={emuPick.game.path}
+      installed={installed}
+      mode={emuPick.mode}
+      sound={sound}
+      onInstall={installEmulator}
+      onCancel={() => setEmuPick(null)}
+      onConfirm={(option, scope) => {
+        const { game: g, mode } = emuPick;
+        setEmuPick(null);
+        if (scope === "game") chooseEmulator(g.system, option, g.path);
+        else {
+          // Para o sistema todo: a exceção antiga deste jogo deixa de valer.
+          chooseEmulator(g.system, option);
+          setPrefs((p) => {
+            if (!p.gameEmulators[g.path]) return p;
+            const ge = { ...p.gameEmulators };
+            delete ge[g.path];
+            return { ...p, gameEmulators: ge };
+          });
+        }
+        const l = launcherOf(pickDef, option);
+        if (mode === "play") start(g, l, scope === "game");
+        else flash(`${scope === "game" ? titleOf(g) : `Os jogos de ${pickDef.name}`} agora ${scope === "game" ? "abre" : "abrem"} no ${launcherLabel(l)}`);
+      }}
+    />
+  );
+
+  if (emuMissing) {
+    const g = emuMissing.game;
+    const def = systemById(g.system);
+    if (def)
+      return (
+        <Stage>
+          <EmuMissing
+            def={def}
+            title={titleOf(g)}
+            cover={g.media.cover}
+            app={emuMissing.app}
+            perGame={emuMissing.perGame}
+            installed={installed}
+            sound={sound}
+            onInstall={() => installEmulator(emuMissing.app)}
+            onBack={() => setEmuMissing(null)}
+            onUse={(option) => {
+              setEmuMissing(null);
+              chooseEmulator(g.system, option);
+              start(g, launcherOf(def, option));
+            }}
+          />
+          {toast && <div className="toast">{toast}</div>}
+        </Stage>
+      );
+  }
+
+  if (settings && emuScreen) {
+    const byPath = new Map((library ?? []).flatMap((sg) => sg.games.map((g) => [g.path, { ...g, system: sg.id }] as const)));
+    const exceptions: Record<string, { title: string; option: string }[]> = {};
+    for (const [path, option] of Object.entries(prefs.gameEmulators)) {
+      const g = byPath.get(path);
+      const def = g && systemById(g.system);
+      if (!g || !def) continue;
+      (exceptions[g.system] ??= []).push({ title: titleOf(g), option: launcherLabel(launcherOf(def, option)) });
+    }
+    const withGames = new Set((library ?? []).filter((sg) => sg.games.length).map((sg) => sg.id));
+    const systems = SYSTEMS.filter((d) => withGames.has(d.id) || prefs.showEmpty || !library);
+    return (
+      <Stage>
+        <EmulatorsScreen
+          systems={systems.length ? systems : SYSTEMS}
+          prefs={prefs}
+          installed={installed}
+          bios={bios}
+          storageOk={storageOk}
+          deviceName={prefs.deviceName}
+          checkedAt={emuScreen.at}
+          exceptions={exceptions}
+          onChoose={(system, option) => {
+            const def = systemById(system);
+            chooseEmulator(system, option);
+            if (def) flash(`Os jogos de ${def.name} agora abrem no ${launcherLabel(launcherOf(def, option))}`);
+          }}
+          onClearExceptions={(system) =>
+            setPrefs((p) => ({ ...p, gameEmulators: Object.fromEntries(Object.entries(p.gameEmulators).filter(([path]) => byPath.get(path)?.system !== system)) }))
+          }
+          onInstall={installEmulator}
+          onAccess={() => api.storageAccess(true).catch(() => {})}
+          onClose={() => setEmuScreen(null)}
+          sound={sound}
+        />
+        {toast && <div className="toast">{toast}</div>}
+      </Stage>
+    );
+  }
+
+  if (settings && reviewing) {
+    const items = store.loadScrapeReview();
+    const byPath = new Map((library ?? []).flatMap((sg) => sg.games.map((g) => [g.path, { ...g, system: sg.id }] as const)));
+    const list = Object.entries(items)
+      .map(([path, it]) => ({ g: byPath.get(path), ...it }))
+      .filter((x): x is ReviewEntry<Entry> => !!x.g)
+      .sort((a, b) => titleOf(a.g).localeCompare(titleOf(b.g), "pt-BR"));
+    return (
+      <Stage>
+        <Review
+          items={list}
+          titleOf={titleOf}
+          keys={{ sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+          scraping={scrapingOne}
+          onFind={(g, src, q) => findOne(g, src, q)}
+          onScrape={(g, src, q, pick) => scrapeOne(g, src, q, pick)}
+          onIgnore={(g) => {
+            const r = store.loadScrapeReview();
+            delete r[g.path];
+            store.saveScrapeReview(r);
+            setReviewCount(Object.keys(r).length);
+          }}
+          onClose={() => setReviewing(false)}
+          sound={sound}
+        />
+        {toast && <div className="toast">{toast}</div>}
+      </Stage>
+    );
+  }
+
   if (settings) {
     return (
       <Stage>
@@ -694,11 +936,16 @@ export default function App() {
               .clearScraped()
               .then(() => {
                 store.saveScrapeMissed({});
+                store.saveScrapeReview({});
+                setReviewCount(0);
                 flash("As artes baixadas foram apagadas.");
                 scan();
               })
               .catch((e) => flash(`Não apagou: ${e}`))
           }
+          review={reviewCount}
+          onReview={() => setReviewing(true)}
+          onEmulators={openEmulators}
           onSetup={() => {
             setSettings(false);
             setSetup({ step: 0 });
@@ -757,7 +1004,7 @@ export default function App() {
           ratio={systemById(g.system)?.coverRatio ?? 1}
           rom={opening.rom}
           opening={opening.op}
-          onLaunch={() => launch(g, opening.rom)}
+          onLaunch={() => launch(g, opening.rom, opening.l, opening.pkg)}
           onCancel={() => setOpening(null)}
           sound={sound}
         />
@@ -778,7 +1025,7 @@ export default function App() {
             entries={entries}
             plays={plays}
             collections={collections}
-            paused={!!naming}
+            paused={!!naming || !!emuPick}
             sound={sound}
             onOpen={(id) => setColl({ id })}
             onNew={() => setNaming({ mode: "new" })}
@@ -790,7 +1037,7 @@ export default function App() {
             editable={!!mine}
             games={games}
             plays={plays}
-            paused={!!(picker || naming || collMenu || collGame)}
+            paused={!!(picker || naming || collMenu || collGame || emuPick)}
             sound={sound}
             onGame={(g) => setCollGame(g)}
             onAdd={() => setPicker(true)}
@@ -805,15 +1052,19 @@ export default function App() {
               title={titleOf(collGame)}
               def={def}
               play={plays[collGame.path]}
-              cores={prefs.cores}
+              emu={prefs}
               fav={favs.has(collGame.path)}
-              paused={!!viewer}
+              paused={!!viewer || !!emuPick}
+              videoSound={prefs.videoSound}
               onPlay={() => play(collGame)}
-              onCore={() => cycleCore(collGame.system)}
+              onCore={() => setEmuPick({ game: collGame, mode: "change" })}
               onExtras={openExtras}
               onScrape={(src, q, pick) => scrapeOne(collGame, src, q, pick)}
               onFind={(src, q) => findOne(collGame, src, q)}
-              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+              onCoverOptions={() => coversOf(collGame)}
+              onSetCover={(c) => setCoverOf(collGame, c)}
+              scrapeKeys={{ sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+              ra={{ key: keys.ra, user: keys.raUser }}
               scraping={scrapingOne === collGame.path}
               onFav={() => toggleFav(collGame)}
               onBack={() => setCollGame(null)}
@@ -824,6 +1075,7 @@ export default function App() {
         {viewer && collGame && collGame.media.extras.length > 0 && (
           <Extras title={titleOf(collGame)} extras={collGame.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
         )}
+        {emuPickerEl}
         {picker && mine && (
           <div className="overlay-screen">
             <GamePicker
@@ -906,7 +1158,7 @@ export default function App() {
           shelves={shelves}
           index={shelfIndex}
           plays={plays}
-          cores={prefs.cores}
+          emu={prefs}
           onPick={(i) => (i === shelfIndex ? setNav({ screen: "games", system: shelves[i].id, game: 0 }) : setNav({ ...nav, system: shelves[i].id, game: 0 }))}
           onMove={moveShelf}
         />
@@ -921,7 +1173,7 @@ export default function App() {
           hidden={hidden}
           filter={filters[shelf.id]}
           prefs={prefs}
-          paused={!!viewer || !active}
+          paused={!!viewer || !active || !!emuPick || details}
           onPick={(i) => (i === gameIndex && game ? play(game) : setNav({ ...nav, game: i }))}
           onPlay={() => game && play(game)}
           onDetails={() => setDetails(true)}
@@ -938,15 +1190,19 @@ export default function App() {
             title={titleOf(game)}
             def={systemById(game.system)!}
             play={plays[game.path]}
-            cores={prefs.cores}
+            emu={prefs}
             fav={favs.has(game.path)}
-            paused={!!viewer}
+            paused={!!viewer || !!emuPick}
+            videoSound={prefs.videoSound}
             onPlay={() => play(game)}
-            onCore={() => cycleCore(game.system)}
+            onCore={() => setEmuPick({ game, mode: "change" })}
             onExtras={openExtras}
             onScrape={(src, q, pick) => scrapeOne(game, src, q, pick)}
               onFind={(src, q) => findOne(game, src, q)}
-              scrapeKeys={{ ss: store.hasScreenScraper(keys), sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+              onCoverOptions={() => coversOf(game)}
+              onSetCover={(c) => setCoverOf(game, c)}
+              scrapeKeys={{ sgdb: !!keys.steamgriddb, ra: !!keys.ra, igdb: store.hasIgdb(keys) }}
+              ra={{ key: keys.ra, user: keys.raUser }}
             scraping={scrapingOne === game.path}
             onFav={() => toggleFav(game)}
             onBack={() => setDetails(false)}
@@ -957,6 +1213,7 @@ export default function App() {
       {viewer && game && game.media.extras.length > 0 && (
         <Extras title={titleOf(game)} extras={game.media.extras} viewer={viewer} onPages={(pages) => setViewer((v) => (v ? { ...v, pages } : v))} />
       )}
+      {emuPickerEl}
       {startMenu && (
         <StartMenu
           sound={sound}
@@ -1067,38 +1324,6 @@ function medianRatio(system: string) {
 }
 
 
-/**
- * Fundo em tela cheia. Usa a miniatura de 960 px (a WebView do Odin tem 960x540, então não perde nada)
- * em vez da imagem original, e só troca depois que o foco para um instante: decodificar um fanart
- * grande a cada passo do direcional pesava, ainda mais transmitindo a tela.
- * Imagem pequena (print de 256 px, fanart fraco) vira uma miniatura minúscula esticada, que já fica
- * suave sem o desfoque em tela cheia (caro para a GPU).
- */
-function Backdrop({ path }: { path?: string }) {
-  const [shown, setShown] = useState<{ src: string; soft: boolean } | null>(null);
-  useEffect(() => {
-    if (!path) return setShown(null);
-    let dead = false;
-    const t = window.setTimeout(async () => {
-      try {
-        const big = await api.thumbnail(path, BACKDROP_W);
-        const soft = big.width > 0 && big.width < 1100;
-        const pick = soft ? await api.thumbnail(path, 96) : big;
-        if (!dead) setShown({ src: api.fileUrl(pick.path)!, soft });
-      } catch {
-        if (!dead) setShown({ src: api.fileUrl(path)!, soft: false });
-      }
-    }, BACKDROP_DELAY);
-    return () => {
-      dead = true;
-      window.clearTimeout(t);
-    };
-  }, [path]);
-  if (!shown) return null;
-  return <img className={`bg${shown.soft ? " soft" : ""}`} src={shown.src} alt="" aria-hidden="true" />;
-}
-const BACKDROP_W = 960;
-const BACKDROP_DELAY = 220;
 
 /** Fundo do sistema: o fanart do último jogado, ou o primeiro jogo que tiver fanart. */
 function backdropOf(games: Entry[], plays: Record<string, store.PlayRecord>) {
@@ -1112,7 +1337,7 @@ function ConsoleArt({ shelf, size }: { shelf: Shelf; size: "big" | "small" }) {
   if (shelf.id === FAVS) {
     return (
       <span className={`console-art ${size} fav-art`}>
-        <Star size={size === "big" ? 120 : 64} />
+        <Star size={size === "big" ? 80 : 40} />
       </span>
     );
   }
@@ -1123,7 +1348,7 @@ function Systems({
   shelves,
   index,
   plays,
-  cores,
+  emu,
   onPick,
   onMove,
   menuOpen,
@@ -1132,7 +1357,7 @@ function Systems({
   shelves: Shelf[];
   index: number;
   plays: Record<string, store.PlayRecord>;
-  cores: Record<string, string>;
+  emu: EmuPrefs;
   onPick: (i: number) => void;
   onMove: (d: number) => void;
   menuOpen: boolean;
@@ -1206,7 +1431,6 @@ function Systems({
                 <span className="center-body">
                   <span className="maker">{c.subtitle}</span>
                   <span className="center-name">{c.name}</span>
-                  <span className="desc">{c.def?.desc ?? "Os jogos que você marcou com Y, de todos os sistemas."}</span>
                   <span className="counts">
                     <span>
                       <b>{c.games.length}</b> jogos
@@ -1229,7 +1453,7 @@ function Systems({
                     {c.def && (
                       <>
                         <span className="k">Emulador</span>
-                        <span className={`v${c.def.launcher.kind === "soon" ? " warn" : ""}`}>{launcherLabel(launcherFor(c.def, cores))}</span>
+                        <span className={`v${c.def.launcher.kind === "soon" ? " warn" : ""}`}>{launcherLabel(launcherFor(c.def, emu))}</span>
                       </>
                     )}
                   </span>
@@ -1400,7 +1624,7 @@ function Games({
             </span>
             <span>
               <span className="k">Emulador</span>
-              <span className={`v${soon ? " warn" : ""}`}>{def ? launcherLabel(launcherFor(def, prefs.cores)) : "?"}</span>
+              <span className={`v${soon ? " warn" : ""}`}>{def ? launcherLabel(launcherFor(def, prefs, g.path)) : "?"}</span>
             </span>
             <span>
               <span className="k">Tempo jogado</span>

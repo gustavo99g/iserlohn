@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
 
-export const VERSION = "0.3";
+export const VERSION = "0.4";
 
 const Logo = ({ size }: { size: number }) => <img src="/logo-simples.svg" width={size} height={size} alt="" aria-hidden="true" />;
 const Key = ({ b, primary }: { b: string; primary?: boolean }) => <span className={`key round${primary ? " primary" : ""}`}>{b}</span>;

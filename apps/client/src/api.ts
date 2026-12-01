@@ -23,9 +23,17 @@ export const pingServer = (server: string, token: string) =>
   invoke<string>("ping_server", { server, token });
 export const findSaves = (romPath: string, extraDirs: string[] = []) =>
   invoke<FoundSave[]>("find_saves", { romPath, extraDirs });
-export type GameSaves = { saves: FoundSave[]; states: FoundSave[] };
-/** Saves (`.srm`) e save states do jogo nas pastas do RetroArch, do mais novo para o mais antigo. */
-export const gameSaves = (romPath: string) => invoke<GameSaves>("game_saves", { romPath });
+/** `labels`: nome para mostrar de alguns itens (save do PPSSPP, slot do state), por caminho. */
+export type GameSaves = { saves: FoundSave[]; states: FoundSave[]; labels?: Record<string, string>; serials?: string[] };
+/**
+ * Saves e save states do jogo, do mais novo para o mais antigo, nas pastas do emulador que abre ele
+ * (`emulator`, id do manifesto: `retroarch`, `duckstation`, `ppsspp`...). `names` acha os cartões e
+ * saves pelo título. Os states do DuckStation e do PCSX2 usam o código do disco: entram os de
+ * `serials`, os do código lido dos discos (`discs`, além da ROM) e os que mudaram desde `sinceMs`;
+ * os códigos achados pelo horário voltam em `serials`.
+ */
+export const gameSaves = (romPath: string, emulator?: string, names?: string[], serials?: string[], sinceMs?: number, discs?: string[]) =>
+  invoke<GameSaves>("game_saves", { romPath, emulator, names, serials, sinceMs: sinceMs === undefined ? undefined : Math.max(0, Math.floor(sinceMs)), discs });
 export const uploadSave = (args: {
   server: string;
   token: string;
@@ -43,9 +51,9 @@ export const launchDesktop = (retroarch: string, corePath: string, romPath: stri
   });
 
 // Comandos do plugin (plugins/android). O prefixo é "plugin:<nome>|".
-export const launchRetroArch = (packageName: string, romPath: string, core: string) =>
+export const launchRetroArch = (packageName: string, romPath: string, core: string, closeOnExit = false) =>
   invoke<{ startedAt: number }>("plugin:iserlohn|launch_retroarch", {
-    payload: { packageName, romPath, core },
+    payload: { packageName, romPath, core, closeOnExit },
   });
 export type Volume = {
   uuid: string;
@@ -86,20 +94,25 @@ export const scanLibrary = (romsDir: string, mediaDir: string, systems: { id: st
 
 /** Miniatura em cache de uma imagem do aparelho, com o tamanho da original. */
 export type Thumb = { path: string; width: number; height: number };
-export const thumbnail = (path: string, width: number) => invoke<Thumb>("thumbnail", { path, width });
+/** `blur`: miniatura já desfocada, para fundo de imagem pequena. */
+export const thumbnail = (path: string, width: number, blur = false) => invoke<Thumb>("thumbnail", { path, width, blur });
 
 /** Caminho no aparelho -> URL que a WebView consegue mostrar (protocolo asset do Tauri). */
-export const fileUrl = (path?: string) => (path ? convertFileSrc(path) : undefined);
+// Arquivo trocado no mesmo caminho (capa nova com o mesmo nome): a WebView mostraria a antiga do cache.
+const changed: Record<string, number> = {};
+export const fileChanged = (path: string) => {
+  changed[path] = Date.now();
+};
+export const fileUrl = (path?: string) => (path ? convertFileSrc(path) + (changed[path] ? `?v=${changed[path]}` : "") : undefined);
 
-export type ScreenScraperLogin = { devId: string; devPassword: string; user: string; password: string };
 export type ScrapeRequest = {
   system: string;
   stem: string;
   romPath: string;
   title: string;
-  want: ("cover" | "screenshot" | "titlescreen" | "fanart" | "marquee")[];
+  /** `meta` pede também o nome oficial (RetroAchievements e IGDB), descrição, ano e gênero (IGDB). */
+  want: ("cover" | "screenshot" | "titlescreen" | "fanart" | "marquee" | "meta")[];
   steamgriddbKey?: string;
-  screenscraper?: ScreenScraperLogin | null;
   /** Fonte escolhida na busca de um jogo; vazio tenta todas, na ordem. */
   source?: ScrapeSource;
   /** Nome digitado na busca; vazio usa o nome do arquivo. */
@@ -109,17 +122,53 @@ export type ScrapeRequest = {
   /** Resultado escolhido na lista da busca. */
   pick?: Candidate | null;
 };
-export type Candidate = { source: "screenscraper" | "retroachievements" | "igdb" | "steamgriddb"; id: string; name: string; year?: string | null; platform?: string | null; thumb?: string | null; medias: [string, string][] };
+export type Candidate = { source: "retroachievements" | "igdb" | "steamgriddb"; id: string; name: string; year?: string | null; platform?: string | null; thumb?: string | null; medias: [string, string][]; meta?: Meta | null };
 export type SearchResult = { candidates: Candidate[]; errors: string[] };
 /** Busca o jogo por nome e devolve os resultados para a pessoa escolher. */
 export const scrapeSearch = (req: ScrapeRequest) => invoke<SearchResult>("scrape_search", { req });
-export type ScrapeSource = "" | "screenscraper" | "retroachievements" | "libretro" | "igdb" | "steamgriddb";
-export type ScrapeResult = { got: string[]; missed: string[]; errors: string[] };
-/** Baixa as artes que faltam de um jogo para a memória do app (ScreenScraper, libretro e SteamGridDB). */
+export type ScrapeSource = "" | "retroachievements" | "libretro" | "igdb" | "steamgriddb";
+/** `unsure`: buscas por nome que trouxeram um jogo com outro nome ("IGDB: Chrono Cross"). */
+export type ScrapeResult = { got: string[]; missed: string[]; errors: string[]; unsure: string[] };
+/** Baixa as artes que faltam de um jogo para a memória do app (RetroAchievements, libretro, IGDB e SteamGridDB). */
 export const scrapeGame = (req: ScrapeRequest) => invoke<ScrapeResult>("scrape_game", { req });
+/** Uma capa que alguma fonte tem para o jogo (tela Capas). */
+/** `name`: o nome do jogo nessa fonte; ao escolher a capa, vira o nome do jogo no app. */
+export type CoverOption = { source: string; label: string; name?: string | null; url: string; thumb?: string | null };
+export type CoverOptions = { options: CoverOption[]; errors: string[] };
+export const coverOptions = (req: ScrapeRequest) => invoke<CoverOptions>("cover_options", { req });
+/** Baixa a capa escolhida e troca a do jogo; devolve o caminho do arquivo. */
+export const setCover = (system: string, stem: string, url: string, name?: string | null) =>
+  invoke<string>("set_cover", { system, stem, url, name: name ?? null }).then((path) => {
+    fileChanged(path);
+    return path;
+  });
 /** Apaga as artes baixadas pelo scraper (as do ES-DE ficam). */
 export const clearScraped = () => invoke<void>("clear_scraped");
 
+export type Cheevo = { id: number; title: string; description: string; points: number; badge: string; earnedAt?: string | null; hardcore: boolean; order: number };
+export type Cheevos = {
+  gameId: number;
+  title: string;
+  user: string;
+  total: number;
+  earned: number;
+  earnedHardcore: number;
+  points: number;
+  pointsEarned: number;
+  list: Cheevo[];
+  /** Última leitura guardada (sem rede). */
+  offline: boolean;
+};
+/** Conquistas do RetroAchievements do jogo, com o progresso do usuário; `null` se o jogo não está lá.
+ * `name` pode ter mais de um nome, um por linha (o do arquivo e o oficial). */
+export const raProgress = (key: string, user: string, system: string, romPath: string, name: string) =>
+  invoke<Cheevos | null>("ra_progress", { key, user, system, romPath, name });
+/** "2026-10-14 21:10:00" (UTC, como o RetroAchievements manda) -> ms. */
+export const raDate = (s: string) => Date.parse(s.replace(" ", "T") + "Z");
+
+/** Arquivos (nome e tamanho) nas pastas de BIOS e uma subpasta abaixo. */
+export type BiosDir = { dir: string; readable: boolean; files: { name: string; size: number }[] };
+export const findBios = (dirs: string[]) => invoke<BiosDir[]>("find_bios", { dirs });
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });
 export const scanRoms = (root: string) => invoke<SystemFolder[]>("scan_roms", { root });
 
@@ -131,8 +180,13 @@ export const launchIntent = (req: {
   action?: string;
   data?: string;
   extras?: Record<string, string>;
+  category?: string;
   romPath?: string;
+  /** Fecha o emulador quando o Iserlohn volta para a frente. */
+  closeOnExit?: boolean;
 }) => invoke<{ startedAt: number }>("plugin:iserlohn|launch_intent", { payload: req });
+/** Abre um endereço no navegador ou na loja (página para instalar um emulador). */
+export const openUrl = (url: string) => launchIntent({ packageName: "", data: url });
 
 export const listEmulators = () =>
   invoke<{ emulators: Emulator[] }>("plugin:iserlohn|list_emulators").then((r) => r.emulators);

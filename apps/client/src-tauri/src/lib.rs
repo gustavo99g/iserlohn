@@ -19,7 +19,11 @@ pub fn run() {
             commands::thumbnail,
             commands::scrape_game,
             commands::scrape_search,
+            commands::cover_options,
+            commands::set_cover,
             commands::clear_scraped,
+            commands::ra_progress,
+            commands::find_bios,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Iserlohn");

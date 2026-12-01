@@ -1,0 +1,11 @@
+{
+  "id": "azahar",
+  "name": "Azahar",
+  "packages": ["org.azahar_emu.azahar", "io.github.lime3ds.android"],
+  "systems": ["n3ds"],
+  "recommended": ["n3ds"],
+  "launch": { "activity": "org.citra.citra_emu.activities.EmulationActivity", "data": "{saf}" },
+  "install": "https://github.com/azahar-emu/azahar/releases",
+  "note": "O sucessor do Citra e do Lime3DS",
+  "status": "a conferir"
+}

@@ -53,6 +53,20 @@ jobs:
           # Ícone do app: os gerados por `tauri icon` (icons/android) por cima dos padrões do Tauri.
           cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
 
+      # Chave de depuração fixa: sem ela, cada servidor gera uma nova, o Android recusa instalar
+      # por cima e é preciso desinstalar (perdendo capas e nomes escolhidos). A chave fica no
+      # segredo DEBUG_KEYSTORE_B64 (o .keystore em base64), nunca no repositório, que é público.
+      - name: Chave de depuração fixa
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_B64" ]; then
+            echo "::warning::Sem o segredo DEBUG_KEYSTORE_B64: o APK sai com uma chave nova e não instala por cima do anterior."
+            exit 0
+          fi
+          mkdir -p ~/.android
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+
       # --debug: o APK sai assinado com a chave de depuração e instala direto no Odin.
       # O --debug usa o perfil "dev" do Cargo, que sai sem otimização e com símbolos de depuração
       # (o APK passava de 190 MB e o Rust rodava devagar). Aqui o perfil dev vira otimizado e sem

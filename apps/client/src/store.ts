@@ -59,9 +59,11 @@ export const weekStart = (at = Date.now()) => {
 
 /** O jogo que acabou de ser aberto, para saber de qual sistema era quando o emulador fechar. */
 /** `path` é o arquivo aberto (o disco); `game` é o caminho do jogo, onde o tempo fica guardado. */
-export const setRunning = (path: string, system: string, game = path) => write("lib:running", { path, system, game });
+export type Running = { path: string; system: string; game?: string; emuId?: string; emuName?: string; names?: string[] };
+export const setRunning = (path: string, system: string, game = path, emu?: { id: string; name: string; names: string[] }) =>
+  write("lib:running", { path, system, game, emuId: emu?.id, emuName: emu?.name, names: emu?.names });
 export const takeRunning = () => {
-  const r = read<{ path: string; system: string; game?: string } | null>("lib:running", null);
+  const r = read<Running | null>("lib:running", null);
   write("lib:running", null);
   return r;
 };
@@ -99,6 +101,15 @@ export const formatWhen = (at: number) => {
 export const loadFavs = () => new Set(read<string[]>("lib:favs", []));
 export const saveFavs = (favs: Set<string>) => write("lib:favs", [...favs]);
 
+/** Códigos de disco de cada jogo (pelo caminho), aprendidos pelos save states do fim da sessão. */
+export const serialsOf = (game: string) => read<Record<string, string[]>>("lib:serials", {})[game] ?? [];
+export const addSerials = (game: string, serials: string[]) => {
+  if (!serials.length) return;
+  const all = read<Record<string, string[]>>("lib:serials", {});
+  all[game] = [...new Set([...(all[game] ?? []), ...serials])];
+  write("lib:serials", all);
+};
+
 /** Jogos escondidos da lista (por caminho da ROM). Nada é apagado do cartão. */
 export const loadHidden = () => new Set(read<string[]>("lib:hidden", []));
 export const saveHidden = (h: Set<string>) => write("lib:hidden", [...h]);
@@ -111,8 +122,12 @@ export type Prefs = {
   haptics: boolean;
   videoSound: boolean;
   sort: Sort;
-  /** Core do RetroArch escolhido por sistema, quando difere do padrão. */
+  /** Core do RetroArch escolhido por sistema, quando difere do padrão (até a 0.3; a 0.4 usa `emulators`). */
   cores: Record<string, string>;
+  /** Emulador escolhido por sistema (`ra:<núcleo>` ou `app:<manifesto>`), na tela Emuladores. */
+  emulators: Record<string, string>;
+  /** Exceções por jogo (caminho da ROM -> emulador). */
+  gameEmulators: Record<string, string>;
   /** Minutos parado até a proteção de tela (0 desliga). */
   screensaver: number;
   showHidden: boolean;
@@ -120,8 +135,13 @@ export type Prefs = {
   showEmpty: boolean;
   /** Nome deste aparelho, escolhido no primeiro uso. */
   deviceName: string;
+  /**
+   * Fecha o emulador quando você volta para o Iserlohn depois do jogo. Desligado e fora das
+   * Configurações: no Odin (01/12) o killBackgroundProcesses não fechou nenhum emulador.
+   */
+  closeEmulator: boolean;
 };
-const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "" };
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, emulators: {}, gameEmulators: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "", closeEmulator: false };
 export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
 export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 
@@ -133,7 +153,6 @@ export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write("lib:cache", c
 /** Credenciais do scraper. Ficam só neste aparelho, nunca no código. */
 export type ScraperKeys = {
   steamgriddb: string;
-  ss: { devId: string; devPassword: string; user: string; password: string };
   /** Chave da API web do RetroAchievements. */
   ra: string;
   /** Usuário do RetroAchievements (para o progresso nas conquistas). */
@@ -141,7 +160,6 @@ export type ScraperKeys = {
   /** Client ID e Client Secret da Twitch, para o IGDB. */
   igdb: { clientId: string; clientSecret: string };
 };
-const NO_KEYS: ScraperKeys = { steamgriddb: "", ss: { devId: "", devPassword: "", user: "", password: "" }, ra: "", raUser: "", igdb: { clientId: "", clientSecret: "" } };
 /** Chave do SteamGridDB que o build do APK embute (segredo STEAMGRIDDB_KEY no GitHub); vale enquanto a pessoa não puser outra. */
 export const BUILT_IN_SGDB: string = import.meta.env.VITE_STEAMGRIDDB_KEY ?? "";
 /** Idem para o RetroAchievements (segredo RA_API_KEY) e o IGDB (IGDB_CLIENT_ID e IGDB_CLIENT_SECRET). */
@@ -149,26 +167,30 @@ export const BUILT_IN_RA: string = import.meta.env.VITE_RA_API_KEY ?? "";
 export const BUILT_IN_RA_USER: string = import.meta.env.VITE_RA_USER ?? "";
 export const BUILT_IN_IGDB = { clientId: import.meta.env.VITE_IGDB_CLIENT_ID ?? "", clientSecret: import.meta.env.VITE_IGDB_CLIENT_SECRET ?? "" };
 export const loadScraperKeys = (): ScraperKeys => {
+  // Chaves antigas do ScreenScraper (até a 0.4) podem estar guardadas aqui: são ignoradas.
   const k = read<Partial<ScraperKeys>>("lib:scraper-keys", {});
   const igdb = k.igdb?.clientId && k.igdb.clientSecret ? k.igdb : BUILT_IN_IGDB;
-  return { steamgriddb: k.steamgriddb || BUILT_IN_SGDB, ss: { ...NO_KEYS.ss, ...k.ss }, ra: k.ra || BUILT_IN_RA, raUser: k.raUser || BUILT_IN_RA_USER, igdb: { ...igdb } };
+  return { steamgriddb: k.steamgriddb || BUILT_IN_SGDB, ra: k.ra || BUILT_IN_RA, raUser: k.raUser || BUILT_IN_RA_USER, igdb: { ...igdb } };
 };
 export const hasIgdb = (k: ScraperKeys) => !!(k.igdb.clientId && k.igdb.clientSecret);
 /** Os campos de chave que vão em cada pedido ao scraper. */
 export const scraperAuth = (k: ScraperKeys) => ({
   steamgriddbKey: k.steamgriddb,
-  screenscraper: hasScreenScraper(k) ? k.ss : null,
   raKey: k.ra,
   igdb: hasIgdb(k) ? k.igdb : null,
 });
 export const saveScraperKeys = (k: ScraperKeys) => write("lib:scraper-keys", k);
-export const hasScreenScraper = (k: ScraperKeys) => !!(k.ss.devId && k.ss.devPassword && k.ss.user && k.ss.password);
 /** Quais fontes estavam ligadas: jogo que nada achou só é tentado de novo quando isso muda. */
-export const scraperSignature = (k: ScraperKeys) => ["libretro", k.steamgriddb && "sgdb", hasScreenScraper(k) && "ss", k.ra && "ra", hasIgdb(k) && "igdb"].filter(Boolean).join("+");
+export const scraperSignature = (k: ScraperKeys) => ["libretro", k.steamgriddb && "sgdb", k.ra && "ra", hasIgdb(k) && "igdb"].filter(Boolean).join("+");
 
 /** Jogos (caminho da ROM) em que o scraper não achou tudo, com as fontes usadas na tentativa. */
 export const loadScrapeMissed = () => read<Record<string, string>>("lib:scrape-missed", {});
 export const saveScrapeMissed = (m: Record<string, string>) => write("lib:scrape-missed", m);
+
+/** Jogos para conferir depois do "Baixar as artes que faltam": sem capa, ou com arte de uma busca que trouxe outro nome. */
+export type ReviewItem = { why: "missed" | "unsure"; note: string; at: number };
+export const loadScrapeReview = () => read<Record<string, ReviewItem>>("lib:scrape-review", {});
+export const saveScrapeReview = (r: Record<string, ReviewItem>) => write("lib:scrape-review", r);
 
 /** Coleções criadas por você (caminhos das ROMs). Ficam neste aparelho até o sync da 0.5. */
 export type Collection = { id: string; name: string; games: string[]; createdAt: number };

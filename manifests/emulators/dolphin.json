@@ -1,0 +1,11 @@
+{
+  "id": "dolphin",
+  "name": "Dolphin",
+  "packages": ["org.dolphinemu.dolphinemu"],
+  "systems": ["gc", "wii"],
+  "recommended": ["gc", "wii"],
+  "launch": { "activity": ".ui.main.TvMainActivity", "action": "android.intent.action.MAIN", "category": "android.intent.category.LEANBACK_LAUNCHER", "data": "{provider}", "extras": { "AutoStartFile": "{path}" } },
+  "install": "https://play.google.com/store/apps/details?id=org.dolphinemu.dolphinemu",
+  "note": "Recebe o jogo pelo Iserlohn (com permissão de leitura); não precisa liberar pasta",
+  "status": "a conferir"
+}

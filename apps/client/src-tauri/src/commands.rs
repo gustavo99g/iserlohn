@@ -60,6 +60,10 @@ pub fn find_saves(rom_path: String, extra_dirs: Vec<String>) -> Vec<FoundSave> {
 pub struct GameSaves {
     saves: Vec<FoundSave>,
     states: Vec<FoundSave>,
+    /// Nome para mostrar de alguns itens (save do PPSSPP, slot do state), por caminho.
+    labels: std::collections::HashMap<String, String>,
+    /// Códigos de disco achados pelos states que mudaram desde `since_ms`, para o app guardar.
+    serials: Vec<String>,
 }
 
 /// Pastas onde o RetroArch costuma gravar os save states.
@@ -76,13 +80,197 @@ fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// Saves e save states da ROM nas pastas padrão do RetroArch.
+/// Pastas de cartões de memória do DuckStation. No Android, a pasta de dados padrão fica em
+/// `Android/data` (que o Android 11+ pode esconder dos outros apps); quem muda a pasta de dados
+/// nas configurações dele costuma usar uma pasta "DuckStation" na raiz da memória interna.
+fn duckstation_card_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if cfg!(target_os = "android") {
+        let root = PathBuf::from("/storage/emulated/0");
+        dirs.push(root.join("Android/data/com.github.stenzek.duckstation/files/memcards"));
+        if let Ok(rd) = std::fs::read_dir(&root) {
+            for e in rd.flatten() {
+                if e.file_name()
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .contains("duck")
+                {
+                    dirs.push(e.path().join("memcards"));
+                }
+            }
+        }
+    } else if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        dirs.push(home.join(".local/share/duckstation/memcards"));
+        dirs.push(home.join("Documents/DuckStation/memcards"));
+    }
+    dirs
+}
+
+/// Pastas da memória interna cujo nome contém algum destes pedaços, com `sub` no fim
+/// (por exemplo `ARMSX2/memcards`, para quem mudou a pasta de dados do emulador).
+fn root_dirs_with(parts: &[&str], sub: &str) -> Vec<PathBuf> {
+    let root = PathBuf::from("/storage/emulated/0");
+    let Ok(rd) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    rd.flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            parts.iter().any(|p| n.contains(p))
+        })
+        .map(|e| e.path().join(sub))
+        .collect()
+}
+
+/// Pastas `PSP` do PPSSPP: a da raiz (padrão) e a dos dados do app (versões novas).
+fn ppsspp_dirs() -> Vec<PathBuf> {
+    let root = PathBuf::from("/storage/emulated/0");
+    vec![
+        root.join("PSP"),
+        root.join("Android/data/org.ppsspp.ppsspp/files/PSP"),
+        root.join("Android/data/org.ppsspp.ppssppgold/files/PSP"),
+    ]
+}
+
+/// Pastas de cartões de memória do ARMSX2 e do NetherSX2 (PCSX2).
+fn pcsx2_card_dirs() -> Vec<PathBuf> {
+    let root = PathBuf::from("/storage/emulated/0/Android/data");
+    let mut dirs: Vec<PathBuf> = [
+        "com.armsx2",
+        "come.nanodata.armsx2",
+        "com.armsx2.nightly",
+        "xyz.aethersx2.tturnip",
+        "xyz.aethersx2.cturnip",
+        "xyz.aethersx2.android",
+    ]
+    .iter()
+    .map(|p| root.join(p).join("files/memcards"))
+    .collect();
+    dirs.extend(root_dirs_with(
+        &["armsx2", "nethersx2", "aethersx2"],
+        "memcards",
+    ));
+    dirs
+}
+
+/// A pasta `sub` ao lado de cada pasta de cartões (`memcards` vira `savestates`, por exemplo).
+fn sibling_dirs(card_dirs: &[PathBuf], sub: &str) -> Vec<PathBuf> {
+    card_dirs
+        .iter()
+        .filter_map(|d| d.parent().map(|p| p.join(sub)))
+        .collect()
+}
+
+fn to_labels(labels: Vec<(PathBuf, String)>) -> std::collections::HashMap<String, String> {
+    labels
+        .into_iter()
+        .map(|(p, l)| (p.to_string_lossy().into_owned(), l))
+        .collect()
+}
+
+/// Saves e save states do jogo, conforme o emulador que abre ele (`emulator`, id do manifesto):
+/// RetroArch (padrão) nas pastas dele; DuckStation pelos cartões de memória (achados pelo título,
+/// `names`); PPSSPP pelo título no `PARAM.SFO`; ARMSX2 e NetherSX2 pelos cartões, que são de todos
+/// os jogos. Os states do DuckStation e do PCSX2 usam o código do disco: entram os de `serials` e
+/// os que mudaram desde `since_ms`. Os outros emuladores ainda não têm onde procurar.
 #[tauri::command]
-pub async fn game_saves(rom_path: String) -> GameSaves {
+pub async fn game_saves(
+    rom_path: String,
+    emulator: Option<String>,
+    names: Option<Vec<String>>,
+    serials: Option<Vec<String>>,
+    since_ms: Option<u64>,
+    discs: Option<Vec<String>>,
+) -> GameSaves {
     let rom = PathBuf::from(&rom_path);
-    GameSaves {
-        saves: iserlohn_core::saves::find_saves(&rom, &default_save_dirs(&rom)),
-        states: iserlohn_core::saves::find_states(&rom, &default_state_dirs(&rom)),
+    let mut names = names.unwrap_or_default();
+    if let Some(stem) = rom.file_stem() {
+        names.push(stem.to_string_lossy().into_owned());
+    }
+    // Códigos do disco: os que o app já guardou e, nos emuladores que usam o código, os lidos do
+    // SYSTEM.CNF de cada disco.
+    let emu = emulator.as_deref().unwrap_or("retroarch");
+    let by_code = matches!(emu, "duckstation" | "armsx2" | "nethersx2");
+    let mut serials = serials.unwrap_or_default();
+    let discs = if by_code {
+        discs.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    for disc in std::iter::once(&rom_path)
+        .chain(discs.iter())
+        .filter(|_| by_code)
+    {
+        if let Some(s) = iserlohn_core::saves::disc_serial(Path::new(disc)) {
+            if !serials.contains(&s) {
+                serials.push(s);
+            }
+        }
+    }
+    // DuckStation: o cabeçalho dos states tem o título, então acha os códigos mesmo sem imagem legível.
+    if emu == "duckstation" {
+        let dirs = sibling_dirs(&duckstation_card_dirs(), "savestates");
+        for s in iserlohn_core::saves::duckstation_serials(&names, &dirs) {
+            if !serials.contains(&s) {
+                serials.push(s);
+            }
+        }
+    }
+    let serials = serials;
+    let by_serial = |dirs: Vec<PathBuf>| {
+        let (states, labels, learned) =
+            iserlohn_core::saves::find_serial_states(&dirs, &serials, since_ms);
+        (states, to_labels(labels), learned)
+    };
+    let empty = || GameSaves {
+        saves: Vec::new(),
+        states: Vec::new(),
+        labels: Default::default(),
+        serials: Vec::new(),
+    };
+    match emu {
+        "retroarch" => GameSaves {
+            saves: iserlohn_core::saves::find_saves(&rom, &default_save_dirs(&rom)),
+            states: iserlohn_core::saves::find_states(&rom, &default_state_dirs(&rom)),
+            ..empty()
+        },
+        "duckstation" => {
+            let (states, labels, serials) =
+                by_serial(sibling_dirs(&duckstation_card_dirs(), "savestates"));
+            GameSaves {
+                saves: iserlohn_core::saves::find_memcards(
+                    &names
+                        .iter()
+                        .chain(serials.iter())
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                    &duckstation_card_dirs(),
+                ),
+                states,
+                labels,
+                serials,
+            }
+        }
+        "ppsspp" => {
+            let (saves, states, labels) = iserlohn_core::saves::find_ppsspp(&names, &ppsspp_dirs());
+            GameSaves {
+                saves,
+                states,
+                labels: to_labels(labels),
+                serials: Vec::new(),
+            }
+        }
+        "armsx2" | "nethersx2" => {
+            let (states, labels, serials) = by_serial(sibling_dirs(&pcsx2_card_dirs(), "sstates"));
+            GameSaves {
+                saves: iserlohn_core::saves::find_ps2_cards(&pcsx2_card_dirs()),
+                states,
+                labels,
+                serials,
+            }
+        }
+        _ => empty(),
     }
 }
 
@@ -287,7 +475,7 @@ fn own_media_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
         .join("media"))
 }
 
-/// Baixa as artes que faltam de um jogo (ScreenScraper, libretro e SteamGridDB).
+/// Baixa as artes que faltam de um jogo (RetroAchievements, libretro, IGDB e SteamGridDB).
 #[tauri::command]
 pub async fn scrape_game(
     app: tauri::AppHandle,
@@ -298,7 +486,30 @@ pub async fn scrape_game(
     Ok(crate::scraper::scrape(&dir, req).await)
 }
 
-/// Busca o jogo por nome no ScreenScraper / SteamGridDB e devolve os resultados para escolher.
+/// As capas que as fontes têm para o jogo (tela "Capas").
+#[tauri::command]
+pub async fn cover_options(
+    app: tauri::AppHandle,
+    mut req: crate::scraper::ScrapeRequest,
+) -> CmdResult<crate::scraper::CoverOptions> {
+    req.cache = cache_dir(&app)?;
+    Ok(crate::scraper::cover_options(req).await)
+}
+
+/// Baixa a capa escolhida e troca a do jogo. Devolve o caminho do arquivo novo.
+#[tauri::command]
+pub async fn set_cover(
+    app: tauri::AppHandle,
+    system: String,
+    stem: String,
+    url: String,
+    name: Option<String>,
+) -> CmdResult<String> {
+    let dir = own_media_dir(&app)?;
+    crate::scraper::set_cover(&dir, &system, &stem, &url, name.as_deref()).await
+}
+
+/// Busca o jogo por nome (RetroAchievements, IGDB, SteamGridDB) e devolve os resultados para escolher.
 #[tauri::command]
 pub async fn scrape_search(
     app: tauri::AppHandle,
@@ -306,6 +517,87 @@ pub async fn scrape_search(
 ) -> CmdResult<crate::scraper::SearchResult> {
     req.cache = cache_dir(&app)?;
     Ok(crate::scraper::search(req).await)
+}
+
+/// Conquistas do RetroAchievements do jogo, com o progresso do usuário. `None`: o jogo não está lá.
+#[tauri::command]
+pub async fn ra_progress(
+    app: tauri::AppHandle,
+    key: String,
+    user: String,
+    system: String,
+    rom_path: String,
+    name: String,
+) -> CmdResult<Option<crate::sources::Cheevos>> {
+    if key.is_empty() {
+        return Ok(None);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("Iserlohn")
+        .build()
+        .map_err(|e| e.to_string())?;
+    crate::sources::ra_progress(
+        &client,
+        &key,
+        user.trim(),
+        &system,
+        Path::new(&rom_path),
+        &name,
+        &cache_dir(&app)?,
+    )
+    .await
+}
+
+/// Um arquivo achado nas pastas de BIOS.
+#[derive(Serialize)]
+pub struct BiosFile {
+    name: String,
+    size: u64,
+}
+
+/// Uma pasta de BIOS: se deu para ler (o Android esconde `Android/data` dos outros apps) e os arquivos.
+#[derive(Serialize)]
+pub struct BiosDir {
+    dir: String,
+    readable: bool,
+    files: Vec<BiosFile>,
+}
+
+/// Arquivos nas pastas de BIOS (e uma subpasta abaixo, como `system/dc`), para a tela Emuladores
+/// dizer se a BIOS de cada sistema está na pasta que cada emulador lê.
+#[tauri::command]
+pub async fn find_bios(dirs: Vec<String>) -> Vec<BiosDir> {
+    fn walk(dir: &Path, depth: u32, out: &mut Vec<BiosFile>) -> bool {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for e in rd.flatten() {
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.is_dir() {
+                if depth > 0 {
+                    walk(&e.path(), depth - 1, out);
+                }
+            } else {
+                out.push(BiosFile {
+                    name: e.file_name().to_string_lossy().into_owned(),
+                    size: meta.len(),
+                });
+            }
+        }
+        true
+    }
+    dirs.into_iter()
+        .map(|dir| {
+            let mut files = Vec::new();
+            let readable = walk(Path::new(&dir), 1, &mut files);
+            BiosDir {
+                dir,
+                readable,
+                files,
+            }
+        })
+        .collect()
 }
 
 fn cache_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
@@ -326,7 +618,14 @@ pub fn clear_scraped(app: tauri::AppHandle) -> CmdResult<()> {
 /// Gera (ou reaproveita) uma miniatura JPEG da imagem em `path`, com `width` px de largura.
 /// Fica no cache do app, com nome tirado do caminho, da data e da largura: trocar a capa gera outra.
 #[tauri::command]
-pub async fn thumbnail(app: tauri::AppHandle, path: String, width: u32) -> CmdResult<Thumb> {
+/// `blur`: para fundo de imagem pequena. Sai com `width` px já desfocada, então esticar na tela
+/// fica suave (uma miniatura minúscula esticada pela WebView mostrava blocos).
+pub async fn thumbnail(
+    app: tauri::AppHandle,
+    path: String,
+    width: u32,
+    blur: Option<bool>,
+) -> CmdResult<Thumb> {
     use tauri::Manager;
     let dir = app
         .path()
@@ -334,12 +633,13 @@ pub async fn thumbnail(app: tauri::AppHandle, path: String, width: u32) -> CmdRe
         .map_err(|e| e.to_string())?
         .join("thumbs");
     let _slot = THUMB_SLOTS.acquire().await.map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || make_thumb(&path, width, &dir))
+    let blur = blur.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || make_thumb(&path, width, blur, &dir))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
+fn make_thumb(path: &str, width: u32, blur: bool, dir: &Path) -> CmdResult<Thumb> {
     use std::hash::{Hash, Hasher};
     let modified = std::fs::metadata(path)
         .and_then(|m| m.modified())
@@ -348,7 +648,8 @@ fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (path, modified, width).hash(&mut h);
+    // "v2": o desfoque ficou mais leve, as miniaturas desfocadas antigas não servem mais.
+    (path, modified, width, blur, if blur { "v2" } else { "" }).hash(&mut h);
     let key = format!("{:016x}", h.finish());
     let out = dir.join(format!("{key}.jpg"));
     let size_file = dir.join(format!("{key}.size"));
@@ -372,7 +673,15 @@ fn make_thumb(path: &str, width: u32, dir: &Path) -> CmdResult<Thumb> {
         .decode()
         .map_err(|e| e.to_string())?;
     let (w, hh) = (img.width(), img.height());
-    let small = if w > width {
+    let small = if blur {
+        // Do tamanho pedido (aumenta a pequena, com filtro suave) e desfocada.
+        let hh2 = ((hh as u64 * width as u64) / w.max(1) as u64).max(1) as u32;
+        let sized = img.resize_exact(width, hh2, image::imageops::FilterType::Triangle);
+        image::DynamicImage::ImageRgba8(image::imageops::blur(
+            &sized.to_rgba8(),
+            width as f32 / 320.0,
+        ))
+    } else if w > width {
         img.thumbnail(width, u32::MAX)
     } else {
         img
@@ -419,11 +728,11 @@ mod tests {
             .save(&src)
             .unwrap();
         let cache = tmp.join("thumbs");
-        let a = make_thumb(src.to_str().unwrap(), 240, &cache).unwrap();
+        let a = make_thumb(src.to_str().unwrap(), 240, false, &cache).unwrap();
         assert_eq!((a.width, a.height), (600, 840));
         let img = image::open(&a.path).unwrap();
         assert_eq!((img.width(), img.height()), (240, 336));
-        let b = make_thumb(src.to_str().unwrap(), 240, &cache).unwrap();
+        let b = make_thumb(src.to_str().unwrap(), 240, false, &cache).unwrap();
         assert_eq!(a.path, b.path);
         let _ = std::fs::remove_dir_all(&tmp);
     }

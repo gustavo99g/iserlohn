@@ -2,7 +2,7 @@
 // Controle: na coluna, ▲▼ escolhe a seção e ▶ ou A entra; nos cartões, ▲▼ escolhe, A altera,
 // ◀▶ troca o valor das opções de lista, B volta para a coluna (e da coluna, fecha).
 import { useEffect, useRef, useState } from "react";
-import { CORE_OPTIONS, SYSTEMS } from "./systems";
+import { SYSTEMS, launcherFor, launcherLabel } from "./systems";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
@@ -35,6 +35,9 @@ export function Settings({
   onScrape,
   onStopScrape,
   onClearScraped,
+  review,
+  onReview,
+  onEmulators,
   onClose,
   sound,
 }: {
@@ -54,6 +57,11 @@ export function Settings({
   onScrape: (retry: boolean) => void;
   onStopScrape: () => void;
   onClearScraped: () => void;
+  /** Quantos jogos estão na lista para revisar. */
+  review: number;
+  onReview: () => void;
+  /** Abre a tela 9 (Emuladores por sistema). */
+  onEmulators: () => void;
   onClose: () => void;
   sound: (s: Sound) => void;
 }) {
@@ -99,20 +107,20 @@ export function Settings({
           desc: scrape
             ? scrape.running
               ? `${scrape.done} de ${scrape.total} · ${scrape.current}`
-              : `Pronto: ${scrape.got} artes novas em ${scrape.total} jogos${scrape.error ? ` · ${scrape.error}` : ""}`
-            : "Capas e prints; com as chaves abaixo, também fanart e logo",
+              : `Pronto: ${scrape.got} artes e dados novos em ${scrape.total} jogos${scrape.review ? ` · ${scrape.review} para revisar` : ""}${scrape.error ? ` · ${scrape.error}` : ""}`
+            : "Capas e prints; com as chaves abaixo, também fanart, logo, descrição, ano e gênero",
           button: scrape?.running ? "Parar" : "Baixar",
           act: () => (scrape?.running ? onStopScrape() : onScrape(false)),
         },
-        { kind: "action", label: "Tentar de novo os que faltaram", desc: "Por padrão, jogo sem arte só é procurado de novo quando você muda as fontes", button: "Tentar", act: () => !scrape?.running && onScrape(true) },
-        { kind: "action", label: "Chave do SteamGridDB", desc: keys.steamgriddb && keys.steamgriddb === store.BUILT_IN_SGDB ? "A do app · fanart, logo e capa" : keys.steamgriddb ? "Definida · fanart, logo e capa" : "Não definida · gere em steamgriddb.com, Preferências, API", button: "Editar", act: () => setEditing("keys") },
         {
           kind: "action",
-          label: "Conta do ScreenScraper",
-          desc: store.hasScreenScraper(keys) ? `Definida · ${keys.ss.user}` : "Não definida · precisa do devid e devpassword, além do seu usuário",
-          button: "Editar",
-          act: () => setEditing("keys"),
+          label: "Jogos para revisar",
+          desc: review ? `${review} ${review > 1 ? "jogos ficaram" : "jogo ficou"} sem capa ou com dúvida no jogo achado · escolha o certo na lista de resultados` : "Nenhum: os jogos sem capa ou com dúvida aparecem aqui depois de baixar",
+          button: "Revisar",
+          act: () => review > 0 && !scrape?.running && onReview(),
         },
+        { kind: "action", label: "Tentar de novo os que faltaram", desc: "Por padrão, jogo sem arte só é procurado de novo quando você muda as fontes", button: "Tentar", act: () => !scrape?.running && onScrape(true) },
+        { kind: "action", label: "Chave do SteamGridDB", desc: keys.steamgriddb && keys.steamgriddb === store.BUILT_IN_SGDB ? "A do app · fanart, logo e capa" : keys.steamgriddb ? "Definida · fanart, logo e capa" : "Não definida · gere em steamgriddb.com, Preferências, API", button: "Editar", act: () => setEditing("keys") },
         {
           kind: "action",
           label: "Chave do RetroAchievements",
@@ -123,7 +131,7 @@ export function Settings({
         {
           kind: "action",
           label: "IGDB (Twitch)",
-          desc: store.hasIgdb(keys) ? (keys.igdb.clientId === store.BUILT_IN_IGDB.clientId ? "A do app · capa, print e fanart" : "Definida · capa, print e fanart") : "Não definida · crie um app em dev.twitch.tv e use o Client ID e o Client Secret",
+          desc: store.hasIgdb(keys) ? (keys.igdb.clientId === store.BUILT_IN_IGDB.clientId ? "A do app · capa, print, fanart, descrição, ano e gênero" : "Definida · capa, print, fanart, descrição, ano e gênero") : "Não definida · crie um app em dev.twitch.tv e use o Client ID e o Client Secret",
           button: "Editar",
           act: () => setEditing("keys"),
         },
@@ -134,23 +142,21 @@ export function Settings({
     {
       id: "emulators",
       label: "Emuladores",
-      rows: SYSTEMS.filter((s) => s.launcher.kind === "retroarch" && (CORE_OPTIONS[s.id]?.length ?? 0) > 1).map((s): Row => {
-        const options = CORE_OPTIONS[s.id];
-        const cur = prefs.cores[s.id] ?? options[0];
-        return {
-          kind: "choice",
-          label: s.name,
-          desc: cur === options[0] ? "RetroArch · core padrão" : "RetroArch · o core precisa estar instalado",
-          value: cur,
-          change: (d) => {
-            const next = cycle(options, cur, d);
-            const cores = { ...prefs.cores };
-            if (next === options[0]) delete cores[s.id];
-            else cores[s.id] = next;
-            set({ cores });
-          },
-        };
-      }),
+      rows: [
+        {
+          kind: "action",
+          label: "Emuladores por sistema",
+          desc: "Qual emulador abre cada sistema, o que falta instalar e a BIOS",
+          button: "Abrir",
+          act: onEmulators,
+        },
+        ...SYSTEMS.filter((s) => s.launcher.kind !== "soon").map((s): Row => ({ kind: "info", label: s.name, desc: launcherLabel(launcherFor(s, prefs)) })),
+        {
+          kind: "info",
+          label: "Exceções por jogo",
+          desc: Object.keys(prefs.gameEmulators).length ? `${Object.keys(prefs.gameEmulators).length} jogos abrem num emulador próprio (Trocar emulador, nos detalhes)` : "Nenhuma · use Trocar emulador nos detalhes do jogo",
+        },
+      ],
     },
     {
       id: "screen",
@@ -172,7 +178,7 @@ export function Settings({
       id: "about",
       label: "Sobre o Iserlohn",
       rows: [
-        { kind: "info", label: "Versão 0.3", desc: "Launcher local com artes próprias. Saves na nuvem chegam na 0.5." },
+        { kind: "info", label: "Versão 0.4", desc: "Conquistas, dados dos jogos e saves do PS1. Saves na nuvem chegam na 0.5." },
         { kind: "info", label: "Fotos dos consoles", desc: "Evan Amos, Wikimedia Commons (domínio público, CC0 e CC BY-SA 3.0)" },
         { kind: "action", label: "Ferramentas de teste", desc: "Testes do controle, do cartão SD e do servidor", button: "Abrir", act: onDebug },
       ],
@@ -365,11 +371,10 @@ function FolderEditor({ folders, onSave, onCancel }: { folders: store.Folders; o
   );
 }
 
-export type ScrapeStatus = { running: boolean; done: number; total: number; current: string; got: number; error?: string };
+export type ScrapeStatus = { running: boolean; done: number; total: number; current: string; got: number; error?: string; review?: number };
 
 function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSave: (k: store.ScraperKeys) => void; onCancel: () => void }) {
   const [k, setK] = useState(keys);
-  const ss = (patch: Partial<store.ScraperKeys["ss"]>) => setK({ ...k, ss: { ...k.ss, ...patch } });
   const igdb = (patch: Partial<store.ScraperKeys["igdb"]>) => setK({ ...k, igdb: { ...k.igdb, ...patch } });
   return (
     <div className="folder-editor">
@@ -395,26 +400,6 @@ function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSav
         <label>
           Client Secret
           <input type="password" value={k.igdb.clientSecret} onChange={(e) => igdb({ clientSecret: e.target.value.trim() })} />
-        </label>
-      </div>
-      <div className="row">
-        <label>
-          ScreenScraper: devid
-          <input value={k.ss.devId} onChange={(e) => ss({ devId: e.target.value.trim() })} />
-        </label>
-        <label>
-          devpassword
-          <input type="password" value={k.ss.devPassword} onChange={(e) => ss({ devPassword: e.target.value })} />
-        </label>
-      </div>
-      <div className="row">
-        <label>
-          Seu usuário
-          <input value={k.ss.user} onChange={(e) => ss({ user: e.target.value.trim() })} />
-        </label>
-        <label>
-          Sua senha
-          <input type="password" value={k.ss.password} onChange={(e) => ss({ password: e.target.value })} />
         </label>
       </div>
       <div className="row">

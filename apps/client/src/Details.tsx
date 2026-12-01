@@ -1,14 +1,17 @@
 // "3. Detalhes do jogo" no visual do protótipo (artboard Jogo): fanart à direita, capa e print,
 // tempo e sessões, ações e as abas de saves. O que lá depende do servidor (sync, histórico)
-// vira o equivalente local; Conquistas (RetroAchievements) fica para depois e o lugar vai para os Extras.
+// vira o equivalente local. O botão Conquistas abre a tela 3b (RetroAchievements).
 // Controle: ◀▶ escolhe a ação, A confirma, L1/R1 troca a aba, X favorita, B volta.
+import { Backdrop } from "./Backdrop";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import * as store from "./store";
-import { CORE_OPTIONS, SystemDef, launcherFor } from "./systems";
+import { EmuPrefs, SystemDef, launcherFor, optionsFor } from "./systems";
 import { SaveItem, coreName } from "./Play";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
+import { Covers } from "./Covers";
+import { Cheevos, RA_SYSTEMS } from "./Cheevos";
 
 type Tab = "saves" | "states";
 
@@ -30,15 +33,19 @@ export function Details({
   title,
   def,
   play,
-  cores,
+  emu,
   fav,
   paused,
+  videoSound = false,
   onPlay,
   onCore,
   onExtras,
   onScrape,
   onFind,
+  onCoverOptions,
+  onSetCover,
   scrapeKeys,
+  ra,
   scraping,
   onFav,
   onBack,
@@ -48,9 +55,12 @@ export function Details({
   title: string;
   def: SystemDef;
   play?: store.PlayRecord;
-  cores: Record<string, string>;
+  /** Escolhas de emulador (por sistema e por jogo). */
+  emu: EmuPrefs;
   fav: boolean;
   paused: boolean;
+  /** Vídeo de prévia com som (Configurações). */
+  videoSound?: boolean;
   onPlay: () => void;
   onCore: () => void;
   onExtras: () => void;
@@ -58,8 +68,14 @@ export function Details({
   onScrape: (source: api.ScrapeSource, query: string, pick?: api.Candidate) => void;
   /** Busca por nome, para a lista de resultados. */
   onFind: (source: api.ScrapeSource, query: string) => Promise<api.SearchResult>;
+  /** As capas que as fontes têm para o jogo (tela Capas). */
+  onCoverOptions: () => Promise<api.CoverOptions>;
+  /** Baixa a capa escolhida e troca a do jogo (e o nome, pelo dessa fonte). */
+  onSetCover: (c: api.CoverOption) => Promise<boolean>;
   /** Quais fontes com conta/chave estão configuradas. */
   scrapeKeys: ScrapeKeys;
+  /** Chave e usuário do RetroAchievements, para as conquistas. */
+  ra: { key: string; user: string };
   scraping: boolean;
   onFav: () => void;
   onBack: () => void;
@@ -69,6 +85,24 @@ export function Details({
   const [files, setFiles] = useState<api.GameSaves | null>(null);
   const [focus, setFocus] = useState(0);
   const [asking, setAsking] = useState(false);
+  // Conquistas: undefined enquanto carrega, null quando o jogo não está no RetroAchievements.
+  const raOn = !!ra.key && RA_SYSTEMS.has(def.id);
+  const [cheevos, setCheevos] = useState<api.Cheevos | null | undefined>(undefined);
+  const [cheevoErr, setCheevoErr] = useState("");
+  const [showCheevos, setShowCheevos] = useState(false);
+  const [covers, setCovers] = useState<{ data?: api.CoverOptions; error?: string; saving: string } | null>(null);
+  const openCovers = () => {
+    setCovers({ saving: "" });
+    onCoverOptions()
+      .then((data) => setCovers((c) => c && { ...c, data }))
+      .catch((e) => setCovers((c) => c && { ...c, error: String(e) }));
+  };
+  const pickCover = async (c: api.CoverOption) => {
+    if (covers?.saving) return;
+    setCovers((x) => x && { ...x, saving: c.url });
+    const ok = await onSetCover(c);
+    setCovers((x) => (ok ? null : x && { ...x, saving: "" }));
+  };
   // O que a pessoa escolheu na janela, para voltar a ela com B na lista de resultados.
   const [ask, setAsk] = useState<AskState>({ src: 0, name: null });
   const [found, setFound] = useState<null | { source: api.ScrapeSource; query: string; result: api.SearchResult | null; error?: string }>(null);
@@ -77,7 +111,7 @@ export function Details({
     const query = st.name === null ? "" : st.name.trim();
     setAsk(st);
     setAsking(false);
-    // libretro só aceita o nome exato; sem nome digitado, o automático, o ScreenScraper e o RetroAchievements procuram pelo arquivo da ROM.
+    // libretro só aceita o nome exato; sem nome digitado, o automático e o RetroAchievements procuram pelo arquivo da ROM.
     if (source === "libretro" || (st.name === null && source !== "steamgriddb" && source !== "igdb")) return onScrape(source, query);
     setFound({ source, query, result: null });
     onFind(source, query)
@@ -90,22 +124,57 @@ export function Details({
       .catch((e) => setFound({ source, query, result: { candidates: [], errors: [] }, error: String(e) }));
   };
 
+  // Cada emulador guarda os saves de um jeito: o Rust procura conforme o que abre o jogo.
+  const emuId = (() => {
+    const x = launcherFor(def, emu, game.path);
+    return x.kind === "app" ? x.app.id : "retroarch";
+  })();
   useEffect(() => {
     setFiles(null);
-    api.gameSaves(game.path).then(setFiles).catch(() => setFiles({ saves: [], states: [] }));
-  }, [game.path]);
+    api
+      .gameSaves(game.path, emuId, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)], store.serialsOf(game.path), undefined, game.discs ?? undefined)
+      .then(setFiles)
+      .catch(() => setFiles({ saves: [], states: [] }));
+  }, [game.path, game.stem, game.discs, emuId, title]);
 
-  const l = launcherFor(def, cores);
+  useEffect(() => {
+    if (!raOn) return;
+    let dead = false;
+    setCheevos(undefined);
+    setCheevoErr("");
+    api
+      .raProgress(ra.key, ra.user, def.id, game.path, `${game.stem}\n${title}`)
+      .then((c) => !dead && setCheevos(c && c.total > 0 ? c : null))
+      .catch((e) => {
+        if (dead) return;
+        setCheevos(undefined);
+        setCheevoErr(String(e));
+      });
+    return () => {
+      dead = true;
+    };
+    // `game` muda depois de um scrape: escolher o jogo do RetroAchievements na busca refaz as conquistas.
+  }, [game, game.path, game.stem, def.id, raOn, ra.key, ra.user]);
+
+  const l = launcherFor(def, emu, game.path);
   const soon = l.kind === "soon";
-  const canSwap = (CORE_OPTIONS[def.id]?.length ?? 0) > 1;
+  const canSwap = optionsFor(def).length > 1;
   const extras = game.media.extras.length;
-  const actions: { label: string; act: () => void }[] = [{ label: soon ? "Em breve" : "Jogar", act: onPlay }];
-  if (canSwap) actions.push({ label: "Trocar emulador", act: onCore });
-  if (extras) actions.push({ label: `Extras`, act: onExtras });
-  actions.push({ label: scraping ? "Baixando…" : "Baixar artes", act: () => !scraping && setAsking(true) });
+  const actions: { label: string; act: () => void; hint: string; count?: string | number }[] = [{ label: soon ? "Em breve" : "Jogar", act: onPlay, hint: "Jogar" }];
+  if (canSwap) actions.push({ label: "Trocar emulador", act: onCore, hint: "Trocar" });
+  if (raOn && cheevos !== null)
+    actions.push({
+      label: "Conquistas",
+      act: () => setShowCheevos(true),
+      hint: "Abrir",
+      count: cheevos ? `${cheevos.earned}/${cheevos.total}` : cheevoErr ? "—" : "…",
+    });
+  if (extras) actions.push({ label: `Extras`, act: onExtras, hint: "Abrir", count: extras });
+  actions.push({ label: "Capas", act: openCovers, hint: "Ver capas" });
+  actions.push({ label: scraping ? "Baixando…" : "Baixar artes", act: () => !scraping && setAsking(true), hint: "Baixar" });
 
   useInput((a: Action) => {
-    if (paused || asking || found) return;
+    if (paused || asking || found || showCheevos || covers) return;
     if (a === "left" || a === "right") {
       const next = Math.max(0, Math.min(actions.length - 1, focus + (a === "left" ? -1 : 1)));
       if (next !== focus) sound("move");
@@ -125,24 +194,47 @@ export function Details({
   const meta = game.meta ?? undefined;
   const bg = game.media.fanart ?? game.media.screenshot ?? game.media.titlescreen;
   const shot = game.media.screenshot ?? game.media.titlescreen;
-  const emulator = l.kind === "retroarch" ? `no RetroArch com o núcleo ${coreName(l.core)}` : l.kind === "duckstation" ? "no DuckStation" : `pelo ${l.emulator} (a partir da 0.4)`;
+  const emulator = l.kind === "retroarch" ? `no RetroArch com o núcleo ${coreName(l.core)}` : l.kind === "app" ? `no ${l.app.name}` : `pelo ${l.emulator} (ainda não abre pelo Iserlohn)`;
   const romShown = game.path.replace(/^\/storage\/[^/]+\//, "/");
 
   const list = files ? (tab === "saves" ? files.saves : files.states) : null;
+  const emuName = l.kind === "app" ? l.app.name : "RetroArch";
+  const fileName = (p: string) => p.split("/").pop() ?? p;
+  const cardName = (p: string) => {
+    const f = fileName(p);
+    const duck = f.match(/^(.*)_(\d+)\.mcd$/i);
+    if (duck) return duck[1].toLowerCase() === "shared_card" ? `Cartão compartilhado ${duck[2]}` : `Cartão de memória ${duck[2]}`;
+    const ps2 = f.match(/^Mcd0*(\d+)\.ps2$/i);
+    return ps2 ? `Cartão de memória ${ps2[1]} (de todos os jogos)` : f;
+  };
+  // O que dizer quando não acha nada, por emulador.
+  const EMPTY: Record<string, { saves: [string, string]; states: [string, string]; where: string }> = {
+    retroarch: { saves: ["Nenhum save ainda", "O save aparece aqui depois que você salvar no jogo"], states: ["Nenhum save state ainda", "Os states do RetroArch aparecem aqui (menu do RetroArch, Salvar state)"], where: "RetroArch/saves e RetroArch/states" },
+    duckstation: { saves: ["Nenhum cartão de memória achado", "O DuckStation guarda os cartões em Android/data, que o Android esconde dos outros apps"], states: ["Nenhum save state achado", "O DuckStation guarda os states em Android/data, que o Android esconde dos outros apps"], where: "Cartões de memória do DuckStation" },
+    ppsspp: { saves: ["Nenhum save do PPSSPP ainda", "Aparece aqui depois que você salvar no jogo (PSP/SAVEDATA)"], states: ["Nenhum save state ainda", "Os states do PPSSPP aparecem depois do primeiro save do jogo: ele usa o código do jogo, que vem do save"], where: "PSP/SAVEDATA e PSP/PPSSPP_STATE" },
+    armsx2: { saves: ["Nenhum cartão de memória achado", "O cartão do ARMSX2 é um só para todos os jogos, em memcards. Se a pasta dele está em Android/data, o Android esconde"], states: ["Nenhum save state achado", "Os states do ARMSX2 usam o código do disco: aparecem aqui depois da primeira sessão em que você salvar um"], where: "Cartões de memória do ARMSX2" },
+    nethersx2: { saves: ["Nenhum cartão de memória achado", "O cartão do NetherSX2 é um só para todos os jogos, em memcards. Se a pasta dele está em Android/data, o Android esconde"], states: ["Nenhum save state achado", "Os states do NetherSX2 usam o código do disco: aparecem aqui depois da primeira sessão em que você salvar um"], where: "Cartões de memória do NetherSX2" },
+  };
+  const empty = EMPTY[emuId] ?? {
+    saves: [`Saves do ${emuName}`, `Ainda não aparecem aqui: ficam na pasta do ${emuName}, que costuma estar em Android/data, escondida dos outros apps`],
+    states: [`Save states do ${emuName}`, `Ainda não aparecem aqui: ficam na pasta do ${emuName}`],
+    where: `Pasta do ${emuName}`,
+  };
+  const labelOf = (p: string) => files?.labels?.[p];
   const rows =
     list === null
-      ? [{ name: "Procurando…", meta: "RetroArch/saves e RetroArch/states" }]
+      ? [{ name: "Procurando…", meta: empty.where }]
       : list.length === 0
-        ? [{ name: tab === "saves" ? "Nenhum save ainda" : "Nenhum save state ainda", meta: tab === "saves" ? "O save aparece aqui depois que você salvar no jogo" : "Os states do RetroArch aparecem aqui (menu do RetroArch, Salvar state)" }]
+        ? [{ name: empty[tab === "saves" ? "saves" : "states"][0], meta: empty[tab === "saves" ? "saves" : "states"][1] }]
         : list.slice(0, 4).map((f) => ({
-            name: tab === "saves" ? f.path.split("/").pop() ?? f.path : slotOf(f.path),
+            name: labelOf(f.path) ?? (tab === "saves" ? cardName(f.path) : slotOf(f.path)),
             meta: `${tab === "saves" ? "Salvo " + when(f.modified_ms).toLowerCase() : when(f.modified_ms)} neste aparelho · ${kb(f.size)}`,
             badge: "Só neste aparelho",
           }));
 
   return (
     <div className="screen details">
-      {bg && <img className="details-bg" src={api.fileUrl(bg)} alt="" aria-hidden="true" />}
+      <Backdrop path={bg} className="details-bg" />
       <div className="details-shade" aria-hidden="true" />
 
       <header className="details-top">
@@ -167,7 +259,12 @@ export function Details({
               <span>{title}</span>
             </div>
           )}
-          {shot && <img className="details-shot" src={api.fileUrl(shot)} alt={`Tela de ${title}`} />}
+          {game.media.video && !paused ? (
+            // O vídeo de prévia continua aqui (a grade atrás para o dela), no lugar do print.
+            <video key={game.media.video} className="details-shot" src={api.fileUrl(game.media.video)} poster={shot ? api.fileUrl(shot) : undefined} autoPlay loop muted={!videoSound} playsInline aria-label={`Vídeo de ${title}`} />
+          ) : (
+            shot && <img className="details-shot" src={api.fileUrl(shot)} alt={`Tela de ${title}`} />
+          )}
           <div className="details-stats">
             <div className="stat-card small">
               <span className="k">Tempo total</span>
@@ -190,7 +287,7 @@ export function Details({
             Abre {emulator} · ROM em {romShown}
           </p>
 
-          <div className="details-actions">
+          <div className={`details-actions${actions.length >= 6 ? " tight" : ""}`}>
             {actions.map((x, i) => (
               <button
                 key={x.label}
@@ -205,7 +302,7 @@ export function Details({
                   </svg>
                 )}
                 {x.label}
-                {x.label === "Extras" && <span className="count">{extras}</span>}
+                {x.count !== undefined && <span className="count">{x.count}</span>}
               </button>
             ))}
           </div>
@@ -248,10 +345,40 @@ export function Details({
         />
       )}
 
+      {covers && (
+        <div className="overlay-screen">
+          <Covers
+            title={title}
+            def={def}
+            current={game.media.cover}
+            data={covers.data}
+            error={covers.error}
+            saving={covers.saving}
+            sound={sound}
+            onPick={pickCover}
+            onBack={() => setCovers(null)}
+          />
+        </div>
+      )}
+
+      {showCheevos && (
+        <div className="overlay-screen">
+          <Cheevos
+            title={title}
+            def={def}
+            emulator={l.kind === "soon" ? l.emulator : l.app.name}
+            data={cheevos}
+            error={cheevoErr}
+            sound={sound}
+            onBack={() => setShowCheevos(false)}
+          />
+        </div>
+      )}
+
       <footer className="hints details-hints">
         <span className="hint">
           <span className="key round primary">A</span>
-          {actions[Math.min(focus, actions.length - 1)].label === "Trocar emulador" ? "Trocar" : actions[Math.min(focus, actions.length - 1)].label === "Extras" ? "Abrir" : actions[Math.min(focus, actions.length - 1)].act === onPlay ? "Jogar" : "Baixar"}
+          {actions[Math.min(focus, actions.length - 1)].hint}
         </span>
         <span className="hint">
           <span className="key round">L1</span>
@@ -271,12 +398,11 @@ export function Details({
   );
 }
 
-type AskState = { src: number; name: string | null };
-type ScrapeKeys = { ss: boolean; sgdb: boolean; ra: boolean; igdb: boolean };
+export type AskState = { src: number; name: string | null };
+export type ScrapeKeys = { sgdb: boolean; ra: boolean; igdb: boolean };
 
-const SOURCES: { id: api.ScrapeSource; label: string; note: string }[] = [
-  { id: "", label: "Automático", note: "Tenta ScreenScraper, RetroAchievements, libretro, IGDB e SteamGridDB, nessa ordem, até achar cada arte." },
-  { id: "screenscraper", label: "ScreenScraper", note: "Capa, print, tela de título, fanart e logo. Busca pelo nome, ou pelo arquivo da ROM se você não mudar o nome." },
+export const SOURCES: { id: api.ScrapeSource; label: string; note: string }[] = [
+  { id: "", label: "Automático", note: "Tenta RetroAchievements, libretro, IGDB e SteamGridDB, nessa ordem, até achar cada arte." },
   { id: "retroachievements", label: "RetroAchievements", note: "Capa, tela de título e print. Sem mudar o nome, acha o jogo exato pelo arquivo da ROM (cartuchos) ou pelo nome." },
   { id: "libretro", label: "libretro", note: "Capa, print e tela de título. O nome precisa estar no padrão No-Intro/Redump, com a região." },
   { id: "igdb", label: "IGDB", note: "Capa, print e arte para o fundo. Busca pelo nome; bom para os jogos que as outras não têm." },
@@ -301,7 +427,7 @@ export function ScrapeDialog({
   onCancel: () => void;
   sound: (s: Sound) => void;
 }) {
-  const ok = (id: api.ScrapeSource) => (id === "screenscraper" ? keys.ss : id === "steamgriddb" ? keys.sgdb : id === "retroachievements" ? keys.ra : id === "igdb" ? keys.igdb : true);
+  const ok = (id: api.ScrapeSource) => (id === "steamgriddb" ? keys.sgdb : id === "retroachievements" ? keys.ra : id === "igdb" ? keys.igdb : true);
   const [src, setSrc] = useState(initial.src);
   const [name, setName] = useState<string | null>(initial.name); // null: a pessoa não mexeu no nome
   const [row, setRow] = useState(0); // 0 fonte, 1 nome, 2 botões
@@ -349,7 +475,7 @@ export function ScrapeDialog({
     } else if (a === "b") cancel();
   });
 
-  const missing = [!keys.ss && "ScreenScraper", !keys.ra && "RetroAchievements", !keys.igdb && "IGDB", !keys.sgdb && "SteamGridDB"].filter(Boolean) as string[];
+  const missing = [!keys.ra && "RetroAchievements", !keys.igdb && "IGDB", !keys.sgdb && "SteamGridDB"].filter(Boolean) as string[];
 
   return (
     <>
@@ -419,7 +545,7 @@ export function ScrapeDialog({
   );
 }
 
-const SOURCE_NAME: Record<string, string> = { screenscraper: "ScreenScraper", retroachievements: "RetroAchievements", igdb: "IGDB", steamgriddb: "SteamGridDB" };
+const SOURCE_NAME: Record<string, string> = { retroachievements: "RetroAchievements", igdb: "IGDB", steamgriddb: "SteamGridDB" };
 
 /** Resultados da busca por nome: a pessoa escolhe o jogo certo antes de baixar. Sem artboard no app; protótipo 3d. */
 export function ScrapeResults({
@@ -444,7 +570,9 @@ export function ScrapeResults({
   const [focus, setFocus] = useState(0);
   const list = result?.candidates ?? [];
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  useEffect(() => rowRefs.current[focus]?.scrollIntoView({ block: "nearest" }), [focus]);
+  useEffect(() => {
+    rowRefs.current[focus]?.scrollIntoView({ block: "nearest" });
+  }, [focus]);
 
   useInput((a: Action) => {
     if (a === "up" || a === "down") {

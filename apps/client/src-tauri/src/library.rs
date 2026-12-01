@@ -34,9 +34,11 @@ pub struct Extra {
     pub label: String,
 }
 
-/// Dados do jogo que o ES-DE guardou no `gamelist.xml` ao raspar.
-#[derive(Debug, Default, Clone, Serialize)]
+/// Dados do jogo: os que o ES-DE guardou no `gamelist.xml` ao raspar e, no que faltar,
+/// os que o scraper próprio baixou (RetroAchievements e IGDB, em `<artes do app>/<sistema>/meta`).
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct Meta {
     pub name: Option<String>,
     pub desc: Option<String>,
@@ -155,6 +157,36 @@ pub fn parse_gamelist(text: &str) -> HashMap<String, Meta> {
         out.insert(file.to_string_lossy().to_lowercase(), meta);
     }
     out
+}
+
+impl Meta {
+    /// Completa o que falta com os dados de `other`.
+    pub fn fill(&mut self, other: &Meta) {
+        fn take<T: Clone>(a: &mut Option<T>, b: &Option<T>) {
+            if a.is_none() {
+                a.clone_from(b);
+            }
+        }
+        take(&mut self.name, &other.name);
+        take(&mut self.desc, &other.desc);
+        take(&mut self.year, &other.year);
+        take(&mut self.genre, &other.genre);
+        take(&mut self.developer, &other.developer);
+        take(&mut self.publisher, &other.publisher);
+        take(&mut self.players, &other.players);
+        take(&mut self.rating, &other.rating);
+    }
+}
+
+/// Dados que o scraper próprio baixou: `<pasta>/<nome do jogo>.json` -> Meta.
+fn own_meta(dir: &Path) -> HashMap<String, Meta> {
+    index_with(dir, &["json"])
+        .into_iter()
+        .filter_map(|(stem, path)| {
+            let m = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+            Some((stem, m))
+        })
+        .collect()
 }
 
 /// Mapa "nome sem extensão" -> caminho, para uma pasta de mídia (por exemplo `snes/covers`).
@@ -332,6 +364,10 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
     let marquees = art("marquees");
     let titles = art("titlescreens");
     let videos = index_with(&mdir.join("videos"), VIDEO_EXT);
+    let scraped_meta = odir
+        .as_ref()
+        .map(|o| own_meta(&o.join("meta")))
+        .unwrap_or_default();
     let extra_dirs: Vec<(&str, HashMap<String, String>)> = EXTRA_DIRS
         .iter()
         .map(|(dir, label)| {
@@ -396,7 +432,22 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
                 .chain(custom_extras(&mdir.join("extras").join(&stem)))
                 .collect(),
         };
-        let meta = gamelist.get(&name.to_lowercase()).cloned();
+        let meta = match (
+            gamelist.get(&name.to_lowercase()),
+            pick_meta(&scraped_meta, &stem, &file_stem),
+        ) {
+            (Some(g), Some(o)) => {
+                let mut m = g.clone();
+                m.fill(o);
+                // O nome do scraper é o oficial ("Xenosaga Episode II: Jenseits von Gut und Böse");
+                // o do gamelist costuma ser o do arquivo.
+                if o.name.is_some() {
+                    m.name.clone_from(&o.name);
+                }
+                Some(m)
+            }
+            (g, o) => g.or(o).cloned(),
+        };
         if let Some((base, n)) = disc {
             groups.insert(
                 base.to_lowercase(),
@@ -424,6 +475,10 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
         id: spec.id.clone(),
         games,
     }
+}
+
+fn pick_meta<'a>(idx: &'a HashMap<String, Meta>, stem: &str, file_stem: &str) -> Option<&'a Meta> {
+    idx.get(stem).or_else(|| idx.get(file_stem))
 }
 
 /// Varre cada sistema pedido. Pastas que não existem voltam com a lista vazia.
@@ -594,6 +649,49 @@ mod tests {
         assert_eq!(g.year.as_deref(), Some("1994"));
         assert_eq!(g.developer.as_deref(), Some("Capcom"));
         assert_eq!(g.rating, Some(0.8));
+    }
+
+    #[test]
+    fn dados_do_scraper_completam_o_gamelist() {
+        let mut esde = Meta {
+            desc: Some("Do ES-DE".into()),
+            ..Default::default()
+        };
+        esde.fill(&Meta {
+            desc: Some("Do IGDB".into()),
+            year: Some("1995".into()),
+            genre: Some("RPG".into()),
+            ..Default::default()
+        });
+        assert_eq!(esde.desc.as_deref(), Some("Do ES-DE"));
+        assert_eq!(esde.year.as_deref(), Some("1995"));
+        assert_eq!(esde.genre.as_deref(), Some("RPG"));
+
+        let tmp = std::env::temp_dir().join(format!("iserlohn-meta-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("roms/snes")).unwrap();
+        fs::create_dir_all(tmp.join("own/snes/meta")).unwrap();
+        fs::write(tmp.join("roms/snes/Jogo (USA).sfc"), "").unwrap();
+        fs::write(
+            tmp.join("own/snes/meta/Jogo (USA).json"),
+            r#"{"desc":"Viagem no tempo.","year":"1995"}"#,
+        )
+        .unwrap();
+        let own = tmp.join("own");
+        let out = scan(
+            tmp.join("roms").to_str().unwrap(),
+            tmp.join("media").to_str().unwrap(),
+            Some(&own),
+            &[SystemSpec {
+                id: "snes".into(),
+                extensions: vec!["sfc".into()],
+            }],
+        )
+        .unwrap();
+        let m = out[0].games[0].meta.as_ref().unwrap();
+        assert_eq!(m.desc.as_deref(), Some("Viagem no tempo."));
+        assert_eq!(m.year.as_deref(), Some("1995"));
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

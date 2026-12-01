@@ -23,7 +23,7 @@ tauri-plugin-iserlohn = { path = "../../../plugins/android" }
 roxmltree = "0.20"
 # Miniaturas das capas, para a grade não decodificar imagens grandes.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 # Hash da ROM para achar o jogo no RetroAchievements.
 md-5 = "0.10"

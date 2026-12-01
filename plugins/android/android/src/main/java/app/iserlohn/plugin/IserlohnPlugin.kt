@@ -11,6 +11,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
+import android.provider.DocumentsContract
+import androidx.core.content.FileProvider
+import java.io.File
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -32,6 +35,7 @@ class LaunchArgs {
     var packageName: String = "com.retroarch.aarch64"
     lateinit var romPath: String
     lateinit var core: String
+    var closeOnExit: Boolean = false
 }
 
 // Abre qualquer emulador por intent. Os campos seguem o que o ES-DE usa em es_systems.xml.
@@ -41,12 +45,15 @@ class IntentArgs {
     /** Classe da activity; começando com "." vira "<pacote>.<classe>". Vazio: a activity principal. */
     var activity: String? = null
     var action: String? = null
+    var category: String? = null
     /** URI passada em setData (por exemplo um content:// da ROM). */
     var data: String? = null
     /** Extras de texto, como "bootPath" do DuckStation. */
     var extras: Map<String, String>? = null
     /** Só para lembrar qual jogo está rodando (evento gameExited). */
     var romPath: String = ""
+    /** Fecha o emulador quando o Iserlohn volta para a frente. */
+    var closeOnExit: Boolean = false
 }
 
 @InvokeArg
@@ -60,13 +67,35 @@ private val KNOWN_EMULATORS = linkedMapOf(
     "org.ppsspp.ppsspp" to "PPSSPP",
     "org.ppsspp.ppssppgold" to "PPSSPP Gold",
     "com.github.stenzek.duckstation" to "DuckStation",
+    "com.armsx2" to "ARMSX2",
+    "xyz.aethersx2.tturnip" to "NetherSX2",
     "xyz.aethersx2.android" to "NetherSX2",
     "org.dolphinemu.dolphinemu" to "Dolphin",
+    "org.azahar_emu.azahar" to "Azahar",
+    "dev.eden.eden_emulator" to "Eden",
+    "come.nanodata.armsx2" to "ARMSX2",
+    "com.armsx2.nightly" to "ARMSX2",
+    "dev.legacy.eden_emulator" to "Eden",
+    "xyz.aethersx2.cturnip" to "NetherSX2",
+    "io.github.lime3ds.android" to "Azahar",
+    "org.citron.citron_emu" to "Citron",
+    "com.epsxe.ePSXe" to "ePSXe",
+    "com.flycast.emulator" to "Flycast",
+    "it.dbtecno.pizzaboypro" to "Pizza Boy GB",
+    "it.dbtecno.pizzaboy" to "Pizza Boy GB",
+    "it.dbtecno.pizzaboygbapro" to "Pizza Boy GBA",
+    "it.dbtecno.pizzaboygba" to "Pizza Boy GBA",
+    "io.recompiled.redream" to "Redream",
+    "com.explusalpha.Snes9xPlus" to "Snes9x EX+",
+    "org.devmiyax.yabasanshioro2.pro" to "Yaba Sanshiro 2",
+    "org.devmiyax.yabasanshioro2" to "Yaba Sanshiro 2",
 )
 
 private const val PREFS = "iserlohn"
 private const val KEY_ROM = "running_rom"
 private const val KEY_STARTED = "running_started_at"
+/** Pacote do emulador a fechar quando o jogo acabar (só com a opção ligada). */
+private const val KEY_CLOSE = "running_close_pkg"
 
 @TauriPlugin
 class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
@@ -148,18 +177,96 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         val startedAt = System.currentTimeMillis()
-        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt).apply()
+        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt)
+            .putString(KEY_CLOSE, if (args.closeOnExit) args.packageName else null).apply()
 
         val ret = JSObject()
         ret.put("startedAt", startedAt)
         invoke.resolve(ret)
     }
 
+    /**
+     * Troca os modelos pela ROM, como o ES-DE faz no es_systems.xml:
+     * `{path}` caminho, `{file}` file://, `{saf}` URI do Storage Access Framework (%ROMSAF%, para
+     * emuladores que já têm acesso à pasta dos jogos) e `{provider}` URI do FileProvider do Iserlohn
+     * (%ROMPROVIDER%, com permissão de leitura dada ao emulador).
+     */
+    private fun expand(value: String, rom: String, pkg: String): String {
+        if (!value.contains('{') || rom.isBlank()) return value
+        var out = value.replace("{path}", rom).replace("{file}", Uri.fromFile(File(rom)).toString())
+        if (out.contains("{saf}")) out = out.replace("{saf}", safUri(rom, pkg))
+        if (out.contains("{provider}")) {
+            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.iserlohn.roms", File(rom))
+            out = out.replace("{provider}", uri.toString())
+        }
+        return out
+    }
+
+    /** `/storage/emulated/0/x/y` -> `primary:x/y`; `/storage/ABCD-1234/x` -> `ABCD-1234:x`. */
+    private fun docIdOf(path: String): String? {
+        val m = Regex("^/storage/([^/]+)/(.*)$").find(path)
+        return when {
+            path.startsWith("/storage/emulated/0/") -> "primary:" + path.removePrefix("/storage/emulated/0/")
+            m != null -> m.groupValues[1] + ":" + m.groupValues[2]
+            else -> null
+        }
+    }
+
+    /**
+     * URI do documento dentro de uma árvore (`.../tree/<pasta>/document/<arquivo>`). O emulador lê
+     * pela permissão que ele tem na pasta dos jogos, e essa permissão só vale para URIs com a árvore
+     * igual à pasta liberada; um URI de documento solto não é coberto e o emulador diz que o arquivo
+     * não existe. Então procura, da pasta da ROM para cima, a pasta que o emulador (`pkg`) liberou.
+     * Sem achar, usa a pasta da ROM.
+     */
+    private fun safUri(rom: String, pkg: String): String {
+        val auth = "com.android.externalstorage.documents"
+        val docId = docIdOf(rom) ?: return Uri.fromFile(File(rom)).toString()
+        val uid = try {
+            activity.packageManager.getApplicationInfo(pkg, 0).uid
+        } catch (e: Exception) {
+            -1
+        }
+        var dir = File(rom).parentFile
+        var fallback: Uri? = null
+        while (dir != null) {
+            val dirId = docIdOf(dir.path) ?: break
+            val uri = DocumentsContract.buildDocumentUriUsingTree(DocumentsContract.buildTreeDocumentUri(auth, dirId), docId)
+            if (fallback == null) fallback = uri
+            if (uid >= 0) {
+                val ok = try {
+                    activity.checkUriPermission(uri, -1, uid, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+                } catch (e: Exception) {
+                    false
+                }
+                if (ok) return uri.toString()
+            }
+            dir = dir.parentFile
+        }
+        return (fallback ?: DocumentsContract.buildDocumentUri(auth, docId)).toString()
+    }
+
     @Command
     fun launchIntent(invoke: Invoke) {
         val args = invoke.parseArgs(IntentArgs::class.java)
         val pkg = args.packageName
-        val intent: Intent = if (args.activity.isNullOrBlank()) {
+        // Sem pacote: só abre o endereço (página do emulador, loja de apps).
+        if (pkg.isBlank()) {
+            val url = args.data ?: return invoke.reject("nada para abrir")
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: ActivityNotFoundException) {
+                return invoke.reject("Nenhum app abre $url")
+            }
+            val ret = JSObject()
+            ret.put("startedAt", System.currentTimeMillis())
+            invoke.resolve(ret)
+            return
+        }
+        val intent: Intent = if (args.activity.isNullOrBlank() && !args.action.isNullOrBlank()) {
+            // Sem activity, mas com ação (VIEW): o Android escolhe a activity do pacote que abre o arquivo.
+            Intent(args.action).setPackage(pkg)
+        } else if (args.activity.isNullOrBlank()) {
             activity.packageManager.getLaunchIntentForPackage(pkg)
                 ?: return invoke.reject("$pkg não está instalado")
         } else {
@@ -167,11 +274,23 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
             Intent(args.action ?: Intent.ACTION_MAIN).setComponent(ComponentName(pkg, cls))
         }
         if (!args.action.isNullOrBlank()) intent.action = args.action
-        args.data?.takeIf { it.isNotBlank() }?.let {
-            intent.data = Uri.parse(it)
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (!args.category.isNullOrBlank()) intent.addCategory(args.category)
+        val rom = args.romPath
+        try {
+            args.data?.takeIf { it.isNotBlank() }?.let {
+                val uri = Uri.parse(expand(it, rom, pkg))
+                intent.data = uri
+                // Só dá para repassar permissão do que é nosso ({provider}). Num {saf}, o emulador
+                // usa o acesso que ele mesmo tem à pasta dos jogos; pedir a permissão aqui derruba a intent.
+                if (uri.authority == "${activity.packageName}.iserlohn.roms") {
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+            }
+            args.extras?.forEach { (k, v) -> intent.putExtra(k, expand(v, rom, pkg)) }
+        } catch (e: IllegalArgumentException) {
+            // FileProvider recusa caminhos fora das pastas configuradas.
+            return invoke.reject("Não deu para passar a ROM ao emulador: ${e.message}")
         }
-        args.extras?.forEach { (k, v) -> intent.putExtra(k, v) }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
         try {
@@ -185,7 +304,8 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         val startedAt = System.currentTimeMillis()
-        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt).apply()
+        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt)
+            .putString(KEY_CLOSE, if (args.closeOnExit) pkg else null).apply()
         val ret = JSObject()
         ret.put("startedAt", startedAt)
         invoke.resolve(ret)
@@ -228,7 +348,20 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         appState(true)
         val rom = prefs.getString(KEY_ROM, null) ?: return
         val startedAt = prefs.getLong(KEY_STARTED, 0L)
-        prefs.edit().remove(KEY_ROM).remove(KEY_STARTED).apply()
+        val close = prefs.getString(KEY_CLOSE, null)
+        prefs.edit().remove(KEY_ROM).remove(KEY_STARTED).remove(KEY_CLOSE).apply()
+        // O jogo acabou: fecha o emulador, que senão fica aberto em segundo plano. Espera uns
+        // segundos para ele terminar de gravar o que grava ao sair da frente (onStop).
+        if (!close.isNullOrBlank()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                try {
+                    val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                    am.killBackgroundProcesses(close)
+                } catch (e: Exception) {
+                    // Sem a permissão ou o emulador voltou para a frente: deixa aberto.
+                }
+            }, 3000)
+        }
 
         val endedAt = System.currentTimeMillis()
         val data = JSObject()

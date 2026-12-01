@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Toque curto ao navegar entre botões. Permissão normal: o Android concede na instalação. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Fechar o emulador quando o jogo acaba (opção nas Configurações). -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- Ver todos os apps instalados, para achar emuladores que ainda não estão na lista. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
@@ -15,14 +17,45 @@
         <package android:name="org.ppsspp.ppsspp" />
         <package android:name="org.ppsspp.ppssppgold" />
         <package android:name="com.github.stenzek.duckstation" />
+        <package android:name="com.armsx2" />
         <package android:name="xyz.aethersx2.android" />
+        <package android:name="xyz.aethersx2.tturnip" />
         <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="dev.eden.eden_emulator" />
+        <package android:name="io.github.lime3ds.android" />
+        <package android:name="org.citron.citron_emu" />
+        <package android:name="com.epsxe.ePSXe" />
+        <package android:name="com.flycast.emulator" />
+        <package android:name="it.dbtecno.pizzaboypro" />
+        <package android:name="it.dbtecno.pizzaboy" />
+        <package android:name="it.dbtecno.pizzaboygbapro" />
+        <package android:name="it.dbtecno.pizzaboygba" />
+        <package android:name="io.recompiled.redream" />
+        <package android:name="com.explusalpha.Snes9xPlus" />
+        <package android:name="org.devmiyax.yabasanshioro2.pro" />
+        <package android:name="org.devmiyax.yabasanshioro2" />
+        <package android:name="come.nanodata.armsx2" />
+        <package android:name="com.armsx2.nightly" />
+        <package android:name="dev.legacy.eden_emulator" />
+        <package android:name="xyz.aethersx2.cturnip" />
     </queries>
 
     <!-- Deixa o Iserlohn ser escolhido como tela inicial (Configurações > Apps padrão > App de início).
          O nome é o da activity que o Tauri gera para o app (identifier app.iserlohn.client);
          o Android junta este intent-filter ao da activity do app na hora do build. -->
     <application>
+        <!-- Entrega a ROM aos emuladores que pedem um content:// (PPSSPP, Azahar), como o %ROMPROVIDER%
+             do ES-DE. O emulador ganha permissão de leitura só para o arquivo do jogo aberto. -->
+        <provider
+            android:name="app.iserlohn.plugin.RomsProvider"
+            android:authorities="${applicationId}.iserlohn.roms"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/iserlohn_roms" />
+        </provider>
         <activity android:name="app.iserlohn.client.MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
