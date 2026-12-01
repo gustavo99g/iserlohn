@@ -1,28 +1,34 @@
 use crate::AppState;
 use crate::error::AppError;
 use axum::body::Bytes;
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use iserlohn_core::hash::sha1_bytes;
 use iserlohn_core::models::SaveVersion;
 use serde::Deserialize;
 
+/// Maior arquivo aceito: um state de PS2 passa de 10 MB, um cartão de memória de PS2 tem 8 MB.
+const MAX_UPLOAD: usize = 64 * 1024 * 1024;
+
 pub fn router(state: AppState) -> Router {
     // Tudo que mexe em saves passa pelo `require_token`; o /health fica aberto.
     let protected = Router::new()
         .route("/auth/check", get(health))
+        .route("/saves", get(all_latest))
         .route("/games/{game_id}/saves", get(list_saves).post(upload_save))
         .route("/games/{game_id}/saves/latest", get(latest_save))
         .route("/games/{game_id}/saves/{hash}/file", get(download_save))
+        .route("/games/{game_id}/saves/{hash}/restore", post(restore_save))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
 
     Router::new()
         .route("/health", get(health))
         .merge(protected)
+        .layer(DefaultBodyLimit::max(MAX_UPLOAD))
         .with_state(state)
 }
 
@@ -59,6 +65,7 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
 /// Isso impede que alguém use `../` para escrever fora da pasta de dados.
 fn check_game_id(game_id: &str) -> Result<(), AppError> {
     let ok = !game_id.is_empty()
+        && game_id.len() <= 200
         && game_id
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
@@ -67,6 +74,35 @@ fn check_game_id(game_id: &str) -> Result<(), AppError> {
     } else {
         Err(AppError::BadRequest("game_id inválido"))
     }
+}
+
+fn check_hash(hash: &str) -> Result<(), AppError> {
+    if !hash.is_empty() && hash.len() <= 64 && hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest("hash inválido"))
+    }
+}
+
+/// `save` ou `state`; o slot só com letras, números, ponto e hífen (`auto`, `1`, `slot-2`).
+fn check_kind(kind: &str, slot: &str) -> Result<(), AppError> {
+    if kind != "save" && kind != "state" {
+        return Err(AppError::BadRequest("kind deve ser save ou state"));
+    }
+    let slot_ok = slot.len() <= 40
+        && slot
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_');
+    if slot_ok {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest("slot inválido"))
+    }
+}
+
+/// Nome do arquivo sem pastas, para guardar e devolver como veio.
+fn clean_file_name(name: &str) -> String {
+    name.rsplit(['/', '\\']).next().unwrap_or("").chars().take(200).collect()
 }
 
 /// Linha da tabela `saves`, do jeito que o sqlx devolve.
@@ -79,6 +115,11 @@ struct SaveRow {
     device: String,
     emulator: String,
     created_at: DateTime<Utc>,
+    kind: String,
+    slot: String,
+    file_name: String,
+    play_ms: Option<i64>,
+    title: Option<String>,
 }
 
 impl From<SaveRow> for SaveVersion {
@@ -91,46 +132,99 @@ impl From<SaveRow> for SaveVersion {
             device: r.device,
             emulator: r.emulator,
             created_at: r.created_at,
+            kind: r.kind,
+            slot: r.slot,
+            file_name: r.file_name,
+            play_ms: r.play_ms,
+            title: r.title.unwrap_or_default(),
         }
     }
 }
 
-const SELECT_SAVE: &str =
-    "SELECT game_id, hash, parent_hash, size, device, emulator, created_at FROM saves";
+const SELECT_SAVE: &str = "SELECT s.game_id, s.hash, s.parent_hash, s.size, s.device, s.emulator,
+    s.created_at, s.kind, s.slot, s.file_name, s.play_ms, g.title
+    FROM saves s LEFT JOIN games g ON g.game_id = s.game_id";
 
-async fn find_latest<'e, E>(db: E, game_id: &str) -> Result<Option<SaveVersion>, sqlx::Error>
+async fn find_latest<'e, E>(
+    db: E,
+    game_id: &str,
+    kind: &str,
+    slot: &str,
+) -> Result<Option<SaveVersion>, sqlx::Error>
 where
     E: sqlx::PgExecutor<'e>,
 {
     let row: Option<SaveRow> = sqlx::query_as(&format!(
-        "{SELECT_SAVE} WHERE game_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1"
+        "{SELECT_SAVE} WHERE s.game_id = $1 AND s.kind = $2 AND s.slot = $3
+         ORDER BY s.created_at DESC, s.id DESC LIMIT 1"
     ))
     .bind(game_id)
+    .bind(kind)
+    .bind(slot)
     .fetch_optional(db)
     .await?;
     Ok(row.map(SaveVersion::from))
 }
 
+#[derive(Deserialize)]
+struct KindParams {
+    #[serde(default = "save_kind")]
+    kind: String,
+    #[serde(default)]
+    slot: String,
+}
+
+fn save_kind() -> String {
+    "save".into()
+}
+
 async fn latest_save(
     State(state): State<AppState>,
     Path(game_id): Path<String>,
+    Query(p): Query<KindParams>,
 ) -> Result<Json<SaveVersion>, AppError> {
     check_game_id(&game_id)?;
-    match find_latest(&state.db, &game_id).await? {
+    check_kind(&p.kind, &p.slot)?;
+    match find_latest(&state.db, &game_id, &p.kind, &p.slot).await? {
         Some(save) => Ok(Json(save)),
         None => Err(AppError::NotFound),
     }
 }
 
+/// O mais recente de cada jogo, tipo e slot: o app usa para saber o que mudou sem perguntar
+/// jogo por jogo, e o painel para listar tudo que está guardado.
+async fn all_latest(State(state): State<AppState>) -> Result<Json<Vec<SaveVersion>>, AppError> {
+    let rows: Vec<SaveRow> = sqlx::query_as(&format!(
+        "SELECT DISTINCT ON (s.game_id, s.kind, s.slot) {}
+         ORDER BY s.game_id, s.kind, s.slot, s.created_at DESC, s.id DESC",
+        SELECT_SAVE.trim_start_matches("SELECT ")
+    ))
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(rows.into_iter().map(SaveVersion::from).collect()))
+}
+
+#[derive(Deserialize)]
+struct ListParams {
+    kind: Option<String>,
+}
+
+/// Histórico do jogo, do mais novo para o mais antigo. Sem `kind`, vêm saves e states.
 async fn list_saves(
     State(state): State<AppState>,
     Path(game_id): Path<String>,
+    Query(p): Query<ListParams>,
 ) -> Result<Json<Vec<SaveVersion>>, AppError> {
     check_game_id(&game_id)?;
+    if let Some(kind) = &p.kind {
+        check_kind(kind, "")?;
+    }
     let rows: Vec<SaveRow> = sqlx::query_as(&format!(
-        "{SELECT_SAVE} WHERE game_id = $1 ORDER BY created_at DESC, id DESC"
+        "{SELECT_SAVE} WHERE s.game_id = $1 AND ($2::TEXT IS NULL OR s.kind = $2)
+         ORDER BY s.created_at DESC, s.id DESC"
     ))
     .bind(&game_id)
+    .bind(&p.kind)
     .fetch_all(&state.db)
     .await?;
     Ok(Json(rows.into_iter().map(SaveVersion::from).collect()))
@@ -142,10 +236,21 @@ struct UploadParams {
     base_hash: Option<String>,
     device: String,
     emulator: String,
+    #[serde(default = "save_kind")]
+    kind: String,
+    #[serde(default)]
+    slot: String,
+    #[serde(default)]
+    file_name: String,
+    play_ms: Option<i64>,
+    /// Nome e sistema do jogo, para o histórico e o painel.
+    title: Option<String>,
+    system: Option<String>,
 }
 
-/// Recebe o arquivo do save no corpo da requisição.
-/// Só aceita se `base_hash` for o save atual do servidor (controle otimista).
+/// Recebe o arquivo no corpo da requisição.
+/// Save: só aceita se `base_hash` for o save atual do servidor (controle otimista); o anterior
+/// fica no histórico. State: o novo substitui o do mesmo slot, sem conferir a base.
 async fn upload_save(
     State(state): State<AppState>,
     Path(game_id): Path<String>,
@@ -153,6 +258,14 @@ async fn upload_save(
     body: Bytes,
 ) -> Result<Json<SaveVersion>, AppError> {
     check_game_id(&game_id)?;
+    check_kind(&params.kind, &params.slot)?;
+    if params.kind == "save" && !params.slot.is_empty() {
+        return Err(AppError::BadRequest("save não tem slot"));
+    }
+    if body.is_empty() {
+        return Err(AppError::BadRequest("arquivo vazio"));
+    }
+    let base_hash = params.base_hash.filter(|h| !h.is_empty());
     let hash = sha1_bytes(&body);
 
     let mut tx = state.db.begin().await?;
@@ -162,19 +275,24 @@ async fn upload_save(
         .execute(&mut *tx)
         .await?;
 
-    let current = find_latest(&mut *tx, &game_id).await?;
+    upsert_game(&mut tx, &game_id, params.title.as_deref(), params.system.as_deref()).await?;
+
+    let current = find_latest(&mut *tx, &game_id, &params.kind, &params.slot).await?;
     if let Some(cur) = &current
         && cur.hash == hash
     {
+        tx.commit().await?;
         return Ok(Json(cur.clone())); // mesmo arquivo: nada a fazer
     }
-    let current_hash = current.as_ref().map(|s| s.hash.as_str());
-    if current_hash != params.base_hash.as_deref() {
-        // `current` só é None aqui se o cliente mandou um base_hash que não existe.
-        return Err(match current {
-            Some(cur) => AppError::Conflict(Box::new(cur)),
-            None => AppError::NotFound,
-        });
+    if params.kind == "save" {
+        let current_hash = current.as_ref().map(|s| s.hash.as_str());
+        if current_hash != base_hash.as_deref() {
+            // `current` só é None aqui se o cliente mandou um base_hash que não existe.
+            return Err(match current {
+                Some(cur) => AppError::Conflict(Box::new(cur)),
+                None => AppError::NotFound,
+            });
+        }
     }
 
     // Grava o arquivo em data/saves/<jogo>/<hash>.
@@ -182,23 +300,196 @@ async fn upload_save(
     tokio::fs::create_dir_all(&dir).await?;
     tokio::fs::write(dir.join(&hash), &body).await?;
 
-    let row: SaveRow = sqlx::query_as(
-        "INSERT INTO saves (game_id, hash, parent_hash, size, device, emulator)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING game_id, hash, parent_hash, size, device, emulator, created_at",
+    let parent = if params.kind == "save" {
+        base_hash
+    } else {
+        current.as_ref().map(|c| c.hash.clone())
+    };
+    let row = insert_version(
+        &mut tx,
+        NewVersion {
+            game_id: &game_id,
+            hash: &hash,
+            parent_hash: parent.as_deref(),
+            size: body.len() as i64,
+            device: &params.device,
+            emulator: &params.emulator,
+            kind: &params.kind,
+            slot: &params.slot,
+            file_name: &clean_file_name(&params.file_name),
+            play_ms: params.play_ms,
+        },
     )
+    .await?;
+    let removed = prune(&mut tx, &game_id, &params.kind, &params.slot, state.keep_saves).await?;
+    tx.commit().await?;
+    remove_orphans(&state, &game_id, removed).await;
+
+    tracing::info!(game_id, hash, kind = params.kind, device = params.device, "save recebido");
+    Ok(Json(row))
+}
+
+async fn upsert_game(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    game_id: &str,
+    title: Option<&str>,
+    system: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    if title.is_none() && system.is_none() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO games (game_id, title, system) VALUES ($1, COALESCE($2, ''), COALESCE($3, ''))
+         ON CONFLICT (game_id) DO UPDATE SET
+           title = COALESCE(NULLIF($2, ''), games.title),
+           system = COALESCE(NULLIF($3, ''), games.system),
+           updated_at = now()",
+    )
+    .bind(game_id)
+    .bind(title)
+    .bind(system)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+struct NewVersion<'a> {
+    game_id: &'a str,
+    hash: &'a str,
+    parent_hash: Option<&'a str>,
+    size: i64,
+    device: &'a str,
+    emulator: &'a str,
+    kind: &'a str,
+    slot: &'a str,
+    file_name: &'a str,
+    play_ms: Option<i64>,
+}
+
+async fn insert_version(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    v: NewVersion<'_>,
+) -> Result<SaveVersion, sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO saves (game_id, hash, parent_hash, size, device, emulator, kind, slot, file_name, play_ms)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+    )
+    .bind(v.game_id)
+    .bind(v.hash)
+    .bind(v.parent_hash)
+    .bind(v.size)
+    .bind(v.device)
+    .bind(v.emulator)
+    .bind(v.kind)
+    .bind(v.slot)
+    .bind(v.file_name)
+    .bind(v.play_ms)
+    .execute(&mut **tx)
+    .await?;
+    Ok(find_latest(&mut **tx, v.game_id, v.kind, v.slot)
+        .await?
+        .expect("a linha acabou de entrar"))
+}
+
+/// Saves: ficam as `keep` versões mais novas. States: só a mais nova de cada slot.
+/// Devolve os hashes das linhas apagadas, para tirar os arquivos que ninguém mais usa.
+async fn prune(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    game_id: &str,
+    kind: &str,
+    slot: &str,
+    keep: i64,
+) -> Result<Vec<String>, sqlx::Error> {
+    let keep = if kind == "state" { 1 } else { keep.max(1) };
+    let removed: Vec<(String,)> = sqlx::query_as(
+        "DELETE FROM saves WHERE id IN (
+           SELECT id FROM saves WHERE game_id = $1 AND kind = $2 AND slot = $3
+           ORDER BY created_at DESC, id DESC OFFSET $4)
+         RETURNING hash",
+    )
+    .bind(game_id)
+    .bind(kind)
+    .bind(slot)
+    .bind(keep)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(removed.into_iter().map(|(h,)| h).collect())
+}
+
+/// Apaga do disco os arquivos que nenhuma linha do jogo usa mais.
+async fn remove_orphans(state: &AppState, game_id: &str, hashes: Vec<String>) {
+    for hash in hashes {
+        let used: Result<(bool,), _> =
+            sqlx::query_as("SELECT EXISTS(SELECT 1 FROM saves WHERE game_id = $1 AND hash = $2)")
+                .bind(game_id)
+                .bind(&hash)
+                .fetch_one(&state.db)
+                .await;
+        if let Ok((false,)) = used {
+            let path = state.data_dir.join("saves").join(game_id).join(&hash);
+            if let Err(e) = tokio::fs::remove_file(&path).await {
+                tracing::warn!(?path, "não apaguei o save antigo: {e}");
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RestoreParams {
+    device: String,
+}
+
+/// Histórico: volta um save antigo. Ele entra de novo como o mais novo (filho do atual), então
+/// o que estava em uso continua no histórico e os outros aparelhos baixam a versão restaurada.
+async fn restore_save(
+    State(state): State<AppState>,
+    Path((game_id, hash)): Path<(String, String)>,
+    Query(p): Query<RestoreParams>,
+) -> Result<Json<SaveVersion>, AppError> {
+    check_game_id(&game_id)?;
+    check_hash(&hash)?;
+    let mut tx = state.db.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(&game_id)
+        .execute(&mut *tx)
+        .await?;
+    let old: Option<SaveRow> = sqlx::query_as(&format!(
+        "{SELECT_SAVE} WHERE s.game_id = $1 AND s.hash = $2 AND s.kind = 'save'
+         ORDER BY s.created_at DESC LIMIT 1"
+    ))
     .bind(&game_id)
     .bind(&hash)
-    .bind(&params.base_hash)
-    .bind(body.len() as i64)
-    .bind(&params.device)
-    .bind(&params.emulator)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(old) = old else {
+        return Err(AppError::NotFound);
+    };
+    let current = find_latest(&mut *tx, &game_id, "save", "").await?;
+    if current.as_ref().is_some_and(|c| c.hash == hash) {
+        tx.commit().await?;
+        return Ok(Json(current.expect("conferido acima")));
+    }
+    let row = insert_version(
+        &mut tx,
+        NewVersion {
+            game_id: &game_id,
+            hash: &hash,
+            parent_hash: current.as_ref().map(|c| c.hash.as_str()),
+            size: old.size,
+            device: &p.device,
+            emulator: &old.emulator,
+            kind: "save",
+            slot: "",
+            file_name: &old.file_name,
+            play_ms: old.play_ms,
+        },
+    )
+    .await?;
+    let removed = prune(&mut tx, &game_id, "save", "", state.keep_saves).await?;
     tx.commit().await?;
-
-    tracing::info!(game_id, hash, device = params.device, "save recebido");
-    Ok(Json(row.into()))
+    remove_orphans(&state, &game_id, removed).await;
+    tracing::info!(game_id, hash, "save restaurado do histórico");
+    Ok(Json(row))
 }
 
 async fn download_save(
@@ -207,9 +498,7 @@ async fn download_save(
 ) -> Result<Vec<u8>, AppError> {
     check_game_id(&game_id)?;
     // O hash também vira nome de arquivo, então só aceitamos hexadecimal.
-    if !hash.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(AppError::BadRequest("hash inválido"));
-    }
+    check_hash(&hash)?;
     let path = state.data_dir.join("saves").join(&game_id).join(&hash);
     match tokio::fs::read(path).await {
         Ok(bytes) => Ok(bytes),

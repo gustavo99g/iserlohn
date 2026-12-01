@@ -11,4 +11,68 @@ pub struct SaveVersion {
     pub device: String,
     pub emulator: String,
     pub created_at: DateTime<Utc>,
+    /// `save` (save do jogo) ou `state` (save state). Servidores da 0.4 não mandam: vale `save`.
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    /// Slot do state (`auto`, `1`...) ou vazio nos saves.
+    #[serde(default)]
+    pub slot: String,
+    /// Nome do arquivo no aparelho que enviou (`Chrono Trigger (USA).srm`).
+    #[serde(default)]
+    pub file_name: String,
+    /// Tempo total no jogo de quem enviou, quando ele sabe.
+    #[serde(default)]
+    pub play_ms: Option<i64>,
+    /// Nome do jogo, quando o servidor conhece.
+    #[serde(default)]
+    pub title: String,
+}
+
+fn default_kind() -> String {
+    "save".into()
+}
+
+/// Transforma um nome em parte de id: minúsculas sem acento, números e hífen.
+/// `Chrono Trigger (USA)` vira `chrono-trigger-usa`.
+pub fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        let c = match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' | 'ō' | 'Ō' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => 'u',
+            'ç' | 'Ç' => 'c',
+            'ñ' | 'Ñ' => 'n',
+            c => c,
+        };
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+/// Id do jogo no servidor: o sistema e o nome do arquivo, como `snes-chrono-trigger-usa`.
+/// O mesmo arquivo em dois aparelhos dá o mesmo id, onde quer que esteja guardado.
+pub fn game_id(system: &str, file_stem: &str) -> String {
+    format!("{}-{}", slug(system), slug(file_stem))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_de_jogo() {
+        assert_eq!(game_id("snes", "Chrono Trigger (USA)"), "snes-chrono-trigger-usa");
+        assert_eq!(game_id("psx", "Pokémon Stadium [!]"), "psx-pokemon-stadium");
+        assert_eq!(slug("Ōkami"), "okami");
+    }
 }

@@ -25,3 +25,4 @@ local.properties
 .cxx/
 .externalNativeBuild/
 captures/
+rclone/
