@@ -150,7 +150,8 @@ export function Details({
     return () => {
       dead = true;
     };
-  }, [game.path, game.stem, def.id, raOn, ra.key, ra.user]);
+    // `game` muda depois de um scrape: escolher o jogo do RetroAchievements na busca refaz as conquistas.
+  }, [game, game.path, game.stem, def.id, raOn, ra.key, ra.user]);
 
   const l = launcherFor(def, emu, game.path);
   const soon = l.kind === "soon";

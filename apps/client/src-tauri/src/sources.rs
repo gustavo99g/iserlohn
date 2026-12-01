@@ -208,6 +208,10 @@ pub async fn retroachievements(
     cache: &Path,
 ) -> Result<(Option<String>, Vec<(String, String)>), String> {
     if let Some(id) = pick {
+        // Escolha da pessoa na busca: as conquistas passam a usar esse jogo também.
+        if let Ok(n) = id.parse::<u64>() {
+            ra_remember(cache, rom, n);
+        }
         return ra_medias(client, key, id).await;
     }
     match ra_find(client, key, system, rom, name, cache).await? {
@@ -380,6 +384,20 @@ fn cheevo(a: &serde_json::Value) -> Option<Cheevo> {
     })
 }
 
+/// Guarda qual jogo do RetroAchievements é a ROM (`<cache>/ra/ids.json`), achado ou escolhido.
+fn ra_remember(cache: &Path, rom: &Path, id: u64) {
+    let ids = cache.join("ra").join("ids.json");
+    let mut known: std::collections::HashMap<String, u64> = std::fs::read(&ids)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    known.insert(rom.to_string_lossy().to_string(), id);
+    if let Some(dir) = ids.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&ids, serde_json::to_vec(&known).unwrap_or_default());
+}
+
 /// Conquistas do jogo da ROM, com o progresso do usuário. `None`: o jogo não está no RetroAchievements.
 /// Sem rede, devolve a última leitura guardada em `<cache>/ra/progress/<jogo>.json`.
 pub async fn ra_progress(
@@ -393,7 +411,7 @@ pub async fn ra_progress(
 ) -> Result<Option<Cheevos>, String> {
     let ids = cache.join("ra").join("ids.json");
     let rom_key = rom.to_string_lossy().to_string();
-    let mut known: std::collections::HashMap<String, u64> = std::fs::read(&ids)
+    let known: std::collections::HashMap<String, u64> = std::fs::read(&ids)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
@@ -401,11 +419,7 @@ pub async fn ra_progress(
         Some(id) => *id,
         None => match ra_find(client, key, system, rom, name, cache).await? {
             Some(g) => {
-                known.insert(rom_key, g.id);
-                if let Some(dir) = ids.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                let _ = std::fs::write(&ids, serde_json::to_vec(&known).unwrap_or_default());
+                ra_remember(cache, rom, g.id);
                 g.id
             }
             None => return Ok(None),
