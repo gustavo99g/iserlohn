@@ -29,10 +29,11 @@ export type GameSaves = { saves: FoundSave[]; states: FoundSave[]; labels?: Reco
  * Saves e save states do jogo, do mais novo para o mais antigo, nas pastas do emulador que abre ele
  * (`emulator`, id do manifesto: `retroarch`, `duckstation`, `ppsspp`...). `names` acha os cartões e
  * saves pelo título. Os states do DuckStation e do PCSX2 usam o código do disco: entram os de
- * `serials` e os que mudaram desde `sinceMs`; os códigos achados assim voltam em `serials`.
+ * `serials`, os do código lido dos discos (`discs`, além da ROM) e os que mudaram desde `sinceMs`;
+ * os códigos achados pelo horário voltam em `serials`.
  */
-export const gameSaves = (romPath: string, emulator?: string, names?: string[], serials?: string[], sinceMs?: number) =>
-  invoke<GameSaves>("game_saves", { romPath, emulator, names, serials, sinceMs: sinceMs === undefined ? undefined : Math.max(0, Math.floor(sinceMs)) });
+export const gameSaves = (romPath: string, emulator?: string, names?: string[], serials?: string[], sinceMs?: number, discs?: string[]) =>
+  invoke<GameSaves>("game_saves", { romPath, emulator, names, serials, sinceMs: sinceMs === undefined ? undefined : Math.max(0, Math.floor(sinceMs)), discs });
 export const uploadSave = (args: {
   server: string;
   token: string;

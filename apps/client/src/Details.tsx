@@ -128,7 +128,7 @@ export function Details({
   useEffect(() => {
     setFiles(null);
     api
-      .gameSaves(game.path, emuId, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)], store.serialsOf(game.path))
+      .gameSaves(game.path, emuId, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)], store.serialsOf(game.path), undefined, game.discs ?? undefined)
       .then(setFiles)
       .catch(() => setFiles({ saves: [], states: [] }));
   }, [game.path, game.stem, game.discs, emuId, title]);

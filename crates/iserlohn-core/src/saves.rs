@@ -419,6 +419,112 @@ pub fn find_serial_states(
     (found, labels, learned)
 }
 
+/// Código do disco de PS1 ou PS2 (`SLUS-01234`) lido do `SYSTEM.CNF` dentro da imagem
+/// (`BOOT = cdrom:\SLUS_012.34;1`). Funciona com `.iso`, `.bin` e `.img`; um `.cue` ou `.m3u`
+/// aponta para o primeiro arquivo dele. Imagem comprimida (`.chd`, `.pbp`) volta `None`.
+pub fn disc_serial(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let ext = path.extension()?.to_str()?.to_lowercase();
+    if ext == "cue" || ext == "m3u" {
+        let text = fs::read_to_string(path).ok()?;
+        let first = text.lines().find_map(|l| {
+            let l = l.trim();
+            if ext == "m3u" {
+                (!l.is_empty() && !l.starts_with('#')).then(|| l.to_string())
+            } else {
+                let rest = l
+                    .strip_prefix("FILE ")
+                    .or_else(|| l.strip_prefix("file "))?;
+                let name = rest.split('"').nth(1).map(str::to_string);
+                name.or_else(|| rest.split_whitespace().next().map(str::to_string))
+            }
+        })?;
+        return disc_serial(&path.parent()?.join(first));
+    }
+    if !matches!(ext.as_str(), "iso" | "bin" | "img") {
+        return None;
+    }
+    // O SYSTEM.CNF fica no começo do disco; 16 MB cobrem PS1 (setores de 2352) e PS2.
+    let mut buf = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(16 << 20)
+        .read_to_end(&mut buf)
+        .ok()?;
+    serial_in_cnf(&buf)
+}
+
+/// Acha `BOOT... = cdrom...:\XXXX_123.45;1` num pedaço do disco e devolve `XXXX-12345`.
+fn serial_in_cnf(buf: &[u8]) -> Option<String> {
+    let mut i = 0;
+    while let Some(at) = find(&buf[i..], b"BOOT").map(|p| p + i) {
+        i = at + 4;
+        let line = &buf[at..buf.len().min(at + 80)];
+        let Some(colon) = find(line, b"cdrom")
+            .and_then(|c| line[c..].iter().position(|&b| b == b':').map(|p| c + p))
+        else {
+            continue;
+        };
+        let rest: String = line[colon + 1..]
+            .iter()
+            .map(|&b| b as char)
+            .skip_while(|&c| c == '\\' || c == '/')
+            .take_while(|&c| c != ';' && c != '\r' && c != '\n')
+            .collect();
+        let name = rest.rsplit(['\\', '/']).next().unwrap_or(&rest);
+        let (pre, num) = name.split_once('_')?;
+        let digits: String = num.chars().filter(|c| c.is_ascii_digit()).collect();
+        if pre.len() == 4 && pre.chars().all(|c| c.is_ascii_alphabetic()) && digits.len() == 5 {
+            return Some(format!("{}-{digits}", pre.to_uppercase()));
+        }
+    }
+    None
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Códigos dos states do DuckStation cujo cabeçalho tem o título do jogo: o `.sav` começa com
+/// `DUCK`, a versão, o título (128 bytes) e o código (32 bytes). Assim os states antigos aparecem
+/// sem precisar de uma sessão pelo Iserlohn.
+pub fn duckstation_serials(names: &[String], dirs: &[PathBuf]) -> Vec<String> {
+    use std::io::Read;
+    let wanted: Vec<String> = names
+        .iter()
+        .map(|n| loose(n))
+        .filter(|n| !n.is_empty())
+        .collect();
+    let text =
+        |b: &[u8]| String::from_utf8_lossy(b.split(|&c| c == 0).next().unwrap_or(&[])).into_owned();
+    let mut out = Vec::new();
+    for dir in dirs {
+        let Ok(rd) = fs::read_dir(dir) else { continue };
+        for e in rd.flatten() {
+            let path = e.path();
+            if !path
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| x.eq_ignore_ascii_case("sav"))
+            {
+                continue;
+            }
+            let mut head = [0u8; 168];
+            let ok = fs::File::open(&path)
+                .and_then(|mut f| f.read_exact(&mut head))
+                .is_ok();
+            if !ok || &head[..4] != b"DUCK" {
+                continue;
+            }
+            let (title, serial) = (text(&head[8..136]), text(&head[136..168]));
+            if !serial.is_empty() && wanted.contains(&loose(&title)) && !out.contains(&serial) {
+                out.push(serial);
+            }
+        }
+    }
+    out
+}
+
 fn to_ms(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -496,6 +602,38 @@ mod tests {
         assert!(states[0].path.ends_with("ULUS10336_1.00_0.ppst"));
         assert!(labels.iter().any(|(_, l)| l == "Capítulo 3"));
         assert!(labels.iter().any(|(_, l)| l == "Slot 1"));
+    }
+
+    #[test]
+    fn codigo_do_disco_e_cabecalho_do_duckstation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut img = vec![0u8; 40_000];
+        img.extend_from_slice(b"BOOT2 = cdrom0:\\SLUS_209.46;1\r\nVER = 1.00\r\n");
+        fs::write(dir.path().join("Xenosaga II (Disc 1).iso"), &img).unwrap();
+        fs::write(
+            dir.path().join("jogo.cue"),
+            "FILE \"Xenosaga II (Disc 1).iso\" BINARY\n",
+        )
+        .unwrap();
+        assert_eq!(
+            disc_serial(&dir.path().join("jogo.cue")).as_deref(),
+            Some("SLUS-20946")
+        );
+        assert_eq!(
+            serial_in_cnf(b"BOOT = cdrom:SCES_000.01;1"),
+            Some("SCES-00001".into())
+        );
+
+        let mut sav = b"DUCK\x06\0\0\0".to_vec();
+        let mut title = b"Final Fantasy VII (Disc 1)".to_vec();
+        title.resize(128, 0);
+        let mut serial = b"SCUS-94163".to_vec();
+        serial.resize(32, 0);
+        sav.extend(title);
+        sav.extend(serial);
+        fs::write(dir.path().join("SCUS-94163_1.sav"), &sav).unwrap();
+        let got = duckstation_serials(&["Final Fantasy VII".into()], &[dir.path().to_path_buf()]);
+        assert_eq!(got, vec!["SCUS-94163".to_string()]);
     }
 
     #[test]

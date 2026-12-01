@@ -181,25 +181,55 @@ pub async fn game_saves(
     names: Option<Vec<String>>,
     serials: Option<Vec<String>>,
     since_ms: Option<u64>,
+    discs: Option<Vec<String>>,
 ) -> GameSaves {
-    let serials = serials.unwrap_or_default();
-    let by_serial = |dirs: Vec<PathBuf>| {
-        let (states, labels, learned) =
-            iserlohn_core::saves::find_serial_states(&dirs, &serials, since_ms);
-        (states, to_labels(labels), learned)
-    };
     let rom = PathBuf::from(&rom_path);
     let mut names = names.unwrap_or_default();
     if let Some(stem) = rom.file_stem() {
         names.push(stem.to_string_lossy().into_owned());
     }
+    // Códigos do disco: os que o app já guardou e, nos emuladores que usam o código, os lidos do
+    // SYSTEM.CNF de cada disco.
+    let emu = emulator.as_deref().unwrap_or("retroarch");
+    let by_code = matches!(emu, "duckstation" | "armsx2" | "nethersx2");
+    let mut serials = serials.unwrap_or_default();
+    let discs = if by_code {
+        discs.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    for disc in std::iter::once(&rom_path)
+        .chain(discs.iter())
+        .filter(|_| by_code)
+    {
+        if let Some(s) = iserlohn_core::saves::disc_serial(Path::new(disc)) {
+            if !serials.contains(&s) {
+                serials.push(s);
+            }
+        }
+    }
+    // DuckStation: o cabeçalho dos states tem o título, então acha os códigos mesmo sem imagem legível.
+    if emu == "duckstation" {
+        let dirs = sibling_dirs(&duckstation_card_dirs(), "savestates");
+        for s in iserlohn_core::saves::duckstation_serials(&names, &dirs) {
+            if !serials.contains(&s) {
+                serials.push(s);
+            }
+        }
+    }
+    let serials = serials;
+    let by_serial = |dirs: Vec<PathBuf>| {
+        let (states, labels, learned) =
+            iserlohn_core::saves::find_serial_states(&dirs, &serials, since_ms);
+        (states, to_labels(labels), learned)
+    };
     let empty = || GameSaves {
         saves: Vec::new(),
         states: Vec::new(),
         labels: Default::default(),
         serials: Vec::new(),
     };
-    match emulator.as_deref().unwrap_or("retroarch") {
+    match emu {
         "retroarch" => GameSaves {
             saves: iserlohn_core::saves::find_saves(&rom, &default_save_dirs(&rom)),
             states: iserlohn_core::saves::find_states(&rom, &default_state_dirs(&rom)),
@@ -209,7 +239,14 @@ pub async fn game_saves(
             let (states, labels, serials) =
                 by_serial(sibling_dirs(&duckstation_card_dirs(), "savestates"));
             GameSaves {
-                saves: iserlohn_core::saves::find_memcards(&names, &duckstation_card_dirs()),
+                saves: iserlohn_core::saves::find_memcards(
+                    &names
+                        .iter()
+                        .chain(serials.iter())
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                    &duckstation_card_dirs(),
+                ),
                 states,
                 labels,
                 serials,

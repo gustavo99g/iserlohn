@@ -14,7 +14,7 @@ type Step = { state: StepState; text: string };
 export { coreName };
 
 /** `emuId`: id do manifesto ou "retroarch", para procurar os saves onde esse emulador guarda. */
-export type Opening = { emulator: string; packageName: string; core?: string; emuId: string; names: string[]; serials?: string[] };
+export type Opening = { emulator: string; packageName: string; core?: string; emuId: string; names: string[]; serials?: string[]; discs?: string[] };
 
 const Check = () => (
   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -78,7 +78,7 @@ export function Launching({
     const set = (i: number, s: Step) => setSteps((all) => all.map((x, j) => (j === i ? s : x)));
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     (async () => {
-      const found = await api.gameSaves(rom, opening.emuId, opening.names, opening.serials).catch(() => null);
+      const found = await api.gameSaves(rom, opening.emuId, opening.names, opening.serials, undefined, opening.discs).catch(() => null);
       const last = found?.saves[0] ?? found?.states[0];
       if (cancelled.current) return;
       set(0, { state: "done", text: last ? `Save mais recente encontrado (${whenShort(last.modified_ms)})` : "Nenhum save ainda: o jogo começa do zero" });
