@@ -92,7 +92,12 @@ export type Thumb = { path: string; width: number; height: number };
 export const thumbnail = (path: string, width: number) => invoke<Thumb>("thumbnail", { path, width });
 
 /** Caminho no aparelho -> URL que a WebView consegue mostrar (protocolo asset do Tauri). */
-export const fileUrl = (path?: string) => (path ? convertFileSrc(path) : undefined);
+// Arquivo trocado no mesmo caminho (capa nova com o mesmo nome): a WebView mostraria a antiga do cache.
+const changed: Record<string, number> = {};
+export const fileChanged = (path: string) => {
+  changed[path] = Date.now();
+};
+export const fileUrl = (path?: string) => (path ? convertFileSrc(path) + (changed[path] ? `?v=${changed[path]}` : "") : undefined);
 
 export type ScreenScraperLogin = { devId: string; devPassword: string; user: string; password: string };
 export type ScrapeRequest = {
@@ -122,6 +127,16 @@ export type ScrapeSource = "" | "screenscraper" | "retroachievements" | "libretr
 export type ScrapeResult = { got: string[]; missed: string[]; errors: string[]; unsure: string[] };
 /** Baixa as artes que faltam de um jogo para a memória do app (ScreenScraper, libretro e SteamGridDB). */
 export const scrapeGame = (req: ScrapeRequest) => invoke<ScrapeResult>("scrape_game", { req });
+/** Uma capa que alguma fonte tem para o jogo (tela Capas). */
+export type CoverOption = { source: string; label: string; url: string; thumb?: string | null };
+export type CoverOptions = { options: CoverOption[]; errors: string[] };
+export const coverOptions = (req: ScrapeRequest) => invoke<CoverOptions>("cover_options", { req });
+/** Baixa a capa escolhida e troca a do jogo; devolve o caminho do arquivo. */
+export const setCover = (system: string, stem: string, url: string) =>
+  invoke<string>("set_cover", { system, stem, url }).then((path) => {
+    fileChanged(path);
+    return path;
+  });
 /** Apaga as artes baixadas pelo scraper (as do ES-DE ficam). */
 export const clearScraped = () => invoke<void>("clear_scraped");
 

@@ -53,6 +53,8 @@ A primeira parte fecha as pontas que a 0.3 deixou. A segunda tira o "Em breve" d
 2. [x] Descrição, ano, gênero, desenvolvedora e editora pelo scraper: ScreenScraper (sinopse em português quando há) e IGDB (descrição em inglês, gêneros traduzidos). Completam o gamelist do ES-DE no que faltar
 3. [x] Saves do PS1: os cartões de memória do DuckStation (`memcards/<título>_1.mcd`) aparecem na aba de saves
 4. [x] "Jogos para revisar" (Configurações, Artes): os jogos que o "Baixar as artes que faltam" deixou sem capa ou baixou de uma busca com outro nome, para escolher o certo na lista de resultados
+5. [x] Nome oficial do jogo pelo scraper (ScreenScraper ou IGDB), no lugar do nome do arquivo ou do gamelist
+6. [x] Tela "Capas" nos Detalhes: as capas que as fontes têm, numa grade, para escolher a que fica
 
 Para confirmar no Odin: as conquistas (chave e usuário do RA no build), a descrição pelo IGDB e onde o DuckStation guarda os cartões (a pasta padrão fica em `Android/data`, que o Android pode esconder dos outros apps; ver [docs/android.md](docs/android.md#saves-do-duckstation)).
 

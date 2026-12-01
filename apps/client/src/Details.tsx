@@ -9,6 +9,7 @@ import { EmuPrefs, SystemDef, launcherFor, optionsFor } from "./systems";
 import { SaveItem, coreName } from "./Play";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
+import { Covers } from "./Covers";
 import { Cheevos, RA_SYSTEMS } from "./Cheevos";
 
 type Tab = "saves" | "states";
@@ -39,6 +40,8 @@ export function Details({
   onExtras,
   onScrape,
   onFind,
+  onCoverOptions,
+  onSetCover,
   scrapeKeys,
   ra,
   scraping,
@@ -61,6 +64,10 @@ export function Details({
   onScrape: (source: api.ScrapeSource, query: string, pick?: api.Candidate) => void;
   /** Busca por nome, para a lista de resultados. */
   onFind: (source: api.ScrapeSource, query: string) => Promise<api.SearchResult>;
+  /** As capas que as fontes têm para o jogo (tela Capas). */
+  onCoverOptions: () => Promise<api.CoverOptions>;
+  /** Baixa a capa escolhida e troca a do jogo. */
+  onSetCover: (url: string) => Promise<boolean>;
   /** Quais fontes com conta/chave estão configuradas. */
   scrapeKeys: ScrapeKeys;
   /** Chave e usuário do RetroAchievements, para as conquistas. */
@@ -79,6 +86,19 @@ export function Details({
   const [cheevos, setCheevos] = useState<api.Cheevos | null | undefined>(undefined);
   const [cheevoErr, setCheevoErr] = useState("");
   const [showCheevos, setShowCheevos] = useState(false);
+  const [covers, setCovers] = useState<{ data?: api.CoverOptions; error?: string; saving: string } | null>(null);
+  const openCovers = () => {
+    setCovers({ saving: "" });
+    onCoverOptions()
+      .then((data) => setCovers((c) => c && { ...c, data }))
+      .catch((e) => setCovers((c) => c && { ...c, error: String(e) }));
+  };
+  const pickCover = async (c: api.CoverOption) => {
+    if (covers?.saving) return;
+    setCovers((x) => x && { ...x, saving: c.url });
+    const ok = await onSetCover(c.url);
+    setCovers((x) => (ok ? null : x && { ...x, saving: "" }));
+  };
   // O que a pessoa escolheu na janela, para voltar a ela com B na lista de resultados.
   const [ask, setAsk] = useState<AskState>({ src: 0, name: null });
   const [found, setFound] = useState<null | { source: api.ScrapeSource; query: string; result: api.SearchResult | null; error?: string }>(null);
@@ -145,10 +165,11 @@ export function Details({
       count: cheevos ? `${cheevos.earned}/${cheevos.total}` : cheevoErr ? "—" : "…",
     });
   if (extras) actions.push({ label: `Extras`, act: onExtras, hint: "Abrir", count: extras });
+  actions.push({ label: "Capas", act: openCovers, hint: "Ver capas" });
   actions.push({ label: scraping ? "Baixando…" : "Baixar artes", act: () => !scraping && setAsking(true), hint: "Baixar" });
 
   useInput((a: Action) => {
-    if (paused || asking || found || showCheevos) return;
+    if (paused || asking || found || showCheevos || covers) return;
     if (a === "left" || a === "right") {
       const next = Math.max(0, Math.min(actions.length - 1, focus + (a === "left" ? -1 : 1)));
       if (next !== focus) sound("move");
@@ -244,7 +265,7 @@ export function Details({
             Abre {emulator} · ROM em {romShown}
           </p>
 
-          <div className="details-actions">
+          <div className={`details-actions${actions.length >= 6 ? " tight" : ""}`}>
             {actions.map((x, i) => (
               <button
                 key={x.label}
@@ -300,6 +321,22 @@ export function Details({
             onScrape(found.source, found.query, c);
           }}
         />
+      )}
+
+      {covers && (
+        <div className="overlay-screen">
+          <Covers
+            title={title}
+            def={def}
+            current={game.media.cover}
+            data={covers.data}
+            error={covers.error}
+            saving={covers.saving}
+            sound={sound}
+            onPick={pickCover}
+            onBack={() => setCovers(null)}
+          />
+        </div>
       )}
 
       {showCheevos && (

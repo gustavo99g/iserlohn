@@ -340,6 +340,28 @@ pub async fn scrape_game(
     Ok(crate::scraper::scrape(&dir, req).await)
 }
 
+/// As capas que as fontes têm para o jogo (tela "Capas").
+#[tauri::command]
+pub async fn cover_options(
+    app: tauri::AppHandle,
+    mut req: crate::scraper::ScrapeRequest,
+) -> CmdResult<crate::scraper::CoverOptions> {
+    req.cache = cache_dir(&app)?;
+    Ok(crate::scraper::cover_options(req).await)
+}
+
+/// Baixa a capa escolhida e troca a do jogo. Devolve o caminho do arquivo novo.
+#[tauri::command]
+pub async fn set_cover(
+    app: tauri::AppHandle,
+    system: String,
+    stem: String,
+    url: String,
+) -> CmdResult<String> {
+    let dir = own_media_dir(&app)?;
+    crate::scraper::set_cover(&dir, &system, &stem, &url).await
+}
+
 /// Busca o jogo por nome no ScreenScraper / SteamGridDB e devolve os resultados para escolher.
 #[tauri::command]
 pub async fn scrape_search(
@@ -422,7 +444,11 @@ pub async fn find_bios(dirs: Vec<String>) -> Vec<BiosDir> {
         .map(|dir| {
             let mut files = Vec::new();
             let readable = walk(Path::new(&dir), 1, &mut files);
-            BiosDir { dir, readable, files }
+            BiosDir {
+                dir,
+                readable,
+                files,
+            }
         })
         .collect()
 }

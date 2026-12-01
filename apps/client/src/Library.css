@@ -429,6 +429,9 @@ html, body, #root { height: 100%; }
 .details-actions .btn-big { padding: 0 20px !important; font-size: 16px !important; }
 .details-actions .btn-big.primary { padding: 0 30px !important; font-size: 18px !important; }
 .details-actions .count { font: 400 13px var(--mono); letter-spacing: 0; color: var(--amber); }
+.details-actions.tight { gap: 8px; }
+.details-actions.tight .btn-big { padding: 0 14px !important; font-size: 15px !important; letter-spacing: 0.06em !important; }
+.details-actions.tight .btn-big.primary { padding: 0 22px !important; }
 .details-tabs { margin-top: 10px; display: flex; gap: 6px; border-bottom: 1px solid #243647; }
 .details-tab {
   height: 44px !important; padding: 0 16px !important; margin-bottom: -1px !important;
@@ -812,3 +815,18 @@ html, body, #root { height: 100%; }
 .emu-error-note { margin: 0 !important; font-size: 13px !important; color: var(--muted) !important; }
 .setup-emus { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .setup-emus .setup-folder { padding: 10px 14px !important; }
+
+/* Capas (sem artboard: peças da 3b e da grade 2b) */
+.covers-body { grid-template-columns: 300px minmax(0, 1fr); }
+.covers-current img { width: 100%; display: block; object-fit: cover; background: #0f1620; }
+.covers-none { display: flex; align-items: center; justify-content: center; aspect-ratio: 0.7; background: #0f1620; color: var(--muted); font-size: 14px; }
+.screen .covers-main { padding: 0; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.covers-main::-webkit-scrollbar { display: none; }
+.covers-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px 16px; padding: 10px 6px 18px 6px; }
+.screen .covers-cell { display: flex; flex-direction: column; gap: 6px; text-align: left; background: none; color: var(--text); min-width: 0; }
+.covers-img { position: relative; display: block; aspect-ratio: var(--ratio); background: #141e2a; outline: 2px solid transparent; outline-offset: 3px; transition: transform 0.12s, outline-color 0.12s; }
+.covers-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.covers-cell.on .covers-img { outline-color: #c8e0f4; transform: translateY(-4px); }
+.covers-saving { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8, 13, 20, 0.75); font: 700 15px var(--title); letter-spacing: 0.08em; text-transform: uppercase; }
+.covers-src { font: 12px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--amber); }
+.covers-label { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

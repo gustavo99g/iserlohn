@@ -439,6 +439,11 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
             (Some(g), Some(o)) => {
                 let mut m = g.clone();
                 m.fill(o);
+                // O nome do scraper é o oficial ("Xenosaga Episode II: Jenseits von Gut und Böse");
+                // o do gamelist costuma ser o do arquivo.
+                if o.name.is_some() {
+                    m.name.clone_from(&o.name);
+                }
                 Some(m)
             }
             (g, o) => g.or(o).cloned(),

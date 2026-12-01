@@ -614,7 +614,10 @@ pub fn igdb_meta(g: &serde_json::Value) -> Meta {
         })
         .unwrap_or_default();
     Meta {
-        name: None,
+        name: g["name"]
+            .as_str()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
         desc: g["summary"]
             .as_str()
             .map(|s| s.trim().to_string())
@@ -699,7 +702,12 @@ mod tests {
         assert_eq!(c[0].medias.len(), 3);
         assert!(c[0].medias[2].1.contains("t_1080p/ar1"));
         assert!(c[1].medias.is_empty() && c[1].thumb.is_none());
-        assert!(c[1].meta.is_none());
+        // Só o nome oficial já vale: ele vira o título do jogo.
+        assert_eq!(
+            c[1].meta.as_ref().and_then(|m| m.name.as_deref()),
+            Some("Chrono Cross")
+        );
+        assert!(c[1].meta.as_ref().is_some_and(|m| m.desc.is_none()));
     }
 
     #[test]
