@@ -58,6 +58,13 @@ pub struct GameRef {
     /// Tempo total no jogo neste aparelho, para a tela de conflito comparar.
     #[serde(default)]
     pub play_ms: Option<i64>,
+    /// Sincroniza os save states também (Configurações, "Guardar save states no servidor").
+    #[serde(default = "yes")]
+    pub states: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// O save local de um lado do conflito.
@@ -104,19 +111,24 @@ fn data_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
-fn load_state(app: &tauri::AppHandle) -> SyncState {
-    data_dir(app)
+/// As funções abaixo recebem a pasta de dados do app (`app`), para os testes rodarem sem o Tauri.
+fn dir_of(app: &Path) -> CmdResult<PathBuf> {
+    Ok(app.to_path_buf())
+}
+
+fn load_state(app: &Path) -> SyncState {
+    dir_of(app)
         .ok()
         .and_then(|d| std::fs::read(d.join("sync-state.json")).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
 }
 
-fn set_base(app: &tauri::AppHandle, key: &str, hash: &str) -> CmdResult<()> {
+fn set_base(app: &Path, key: &str, hash: &str) -> CmdResult<()> {
     let _guard = STATE_LOCK.lock().map_err(|e| e.to_string())?;
     let mut st = load_state(app);
     st.bases.insert(key.to_string(), hash.to_string());
-    let dir = data_dir(app)?;
+    let dir = dir_of(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let tmp = dir.join("sync-state.json.tmp");
     std::fs::write(&tmp, serde_json::to_vec(&st).map_err(|e| e.to_string())?)
@@ -124,16 +136,16 @@ fn set_base(app: &tauri::AppHandle, key: &str, hash: &str) -> CmdResult<()> {
     std::fs::rename(&tmp, dir.join("sync-state.json")).map_err(|e| e.to_string())
 }
 
-fn base_of(app: &tauri::AppHandle, key: &str) -> Option<String> {
+fn base_of(app: &Path, key: &str) -> Option<String> {
     load_state(app).bases.get(key).cloned()
 }
 
 /// Copia o arquivo para `sync-backup/<chave>/` antes de ele ser sobrescrito. Ficam as últimas 5.
-fn backup_local(app: &tauri::AppHandle, key: &str, path: &Path) -> CmdResult<()> {
+fn backup_local(app: &Path, key: &str, path: &Path) -> CmdResult<()> {
     if !path.is_file() {
         return Ok(());
     }
-    let dir = data_dir(app)?.join("sync-backup").join(key);
+    let dir = dir_of(app)?.join("sync-backup").join(key);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -376,7 +388,7 @@ async fn upload(
 }
 
 /// Grava os bytes do servidor no lugar do save local (com cópia de segurança antes).
-fn write_local(app: &tauri::AppHandle, key: &str, dest: &Path, bytes: &[u8]) -> CmdResult<()> {
+fn write_local(app: &Path, key: &str, dest: &Path, bytes: &[u8]) -> CmdResult<()> {
     backup_local(app, key, dest)?;
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -408,7 +420,7 @@ fn dest_for(t: &Tracked, remote: &SaveVersion) -> Option<PathBuf> {
 
 /// Sincroniza um save só (`t`): devolve a ação feita e preenche o relatório.
 async fn sync_one(
-    app: &tauri::AppHandle,
+    app: &Path,
     cfg: &ServerCfg,
     game: &GameRef,
     t: &Tracked,
@@ -478,6 +490,11 @@ fn finish(res: Result<(), NetErr>, mut report: SyncReport) -> CmdResult<SyncRepo
 /// Antes de abrir o jogo: acerta o save com o servidor e baixa os states mais novos que estão lá.
 #[tauri::command]
 pub async fn sync_before(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef) -> CmdResult<SyncReport> {
+    let dir = data_dir(&app)?;
+    sync_before_in(&dir, cfg, game).await
+}
+
+pub(crate) async fn sync_before_in(app: &Path, cfg: ServerCfg, game: GameRef) -> CmdResult<SyncReport> {
     let mut report = SyncReport::default();
     let (tracked, states, _) = tracked_saves(&game).await;
     let res = async {
@@ -485,13 +502,13 @@ pub async fn sync_before(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef) -
             report.save = "unsupported".into();
         }
         for t in &tracked {
-            sync_one(&app, &cfg, &game, t, true, &mut report).await?;
+            sync_one(app, &cfg, &game, t, true, &mut report).await?;
             if report.save == "conflict" {
                 return Ok(()); // a tela 8 decide; os states esperam
             }
         }
-        if let Some(t) = tracked.first() {
-            pull_states(&app, &cfg, &game, &t.key, &states, &mut report).await?;
+        if let Some(t) = tracked.first().filter(|_| game.states) {
+            pull_states(app, &cfg, &game, &t.key, &states, &mut report).await?;
         }
         Ok(())
     }
@@ -501,7 +518,7 @@ pub async fn sync_before(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef) -
 
 /// States do servidor mais novos que os do aparelho (ou que o aparelho não tem) são baixados.
 async fn pull_states(
-    app: &tauri::AppHandle,
+    app: &Path,
     cfg: &ServerCfg,
     game: &GameRef,
     key: &str,
@@ -538,6 +555,11 @@ async fn pull_states(
 /// Depois do jogo: envia o save (se mudou) e até 2 states que mudaram desde `since_ms`.
 #[tauri::command]
 pub async fn sync_after(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef, since_ms: u64) -> CmdResult<SyncReport> {
+    let dir = data_dir(&app)?;
+    sync_after_in(&dir, cfg, game, since_ms).await
+}
+
+pub(crate) async fn sync_after_in(app: &Path, cfg: ServerCfg, game: GameRef, since_ms: u64) -> CmdResult<SyncReport> {
     let mut report = SyncReport::default();
     let (tracked, states, _) = tracked_saves(&game).await;
     let res = async {
@@ -545,12 +567,12 @@ pub async fn sync_after(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef, si
             report.save = "unsupported".into();
         }
         for t in &tracked {
-            sync_one(&app, &cfg, &game, t, false, &mut report).await?;
+            sync_one(app, &cfg, &game, t, false, &mut report).await?;
         }
         let Some(key) = tracked.first().map(|t| t.key.clone()) else {
             return Ok(());
         };
-        let mut changed: Vec<&FoundSave> = states.iter().filter(|s| s.modified_ms >= since_ms).collect();
+        let mut changed: Vec<&FoundSave> = states.iter().filter(|s| game.states && s.modified_ms >= since_ms).collect();
         changed.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
         for s in changed.into_iter().take(MAX_STATES) {
             let slot = state_slot(&game, &s.path);
@@ -569,6 +591,11 @@ pub async fn sync_after(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef, si
 /// histórico antes, para não se perder).
 #[tauri::command]
 pub async fn sync_resolve(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef, keep: String) -> CmdResult<SyncReport> {
+    let dir = data_dir(&app)?;
+    sync_resolve_in(&dir, cfg, game, keep).await
+}
+
+pub(crate) async fn sync_resolve_in(app: &Path, cfg: ServerCfg, game: GameRef, keep: String) -> CmdResult<SyncReport> {
     let mut report = SyncReport::default();
     let (tracked, _, _) = tracked_saves(&game).await;
     let res = async {
@@ -578,14 +605,14 @@ pub async fn sync_resolve(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef, 
             };
             let Some(local) = &t.local else { continue };
             if local.sha1 == remote.hash {
-                set_base(&app, &t.key, &remote.hash).map_err(NetErr::Other)?;
+                set_base(app, &t.key, &remote.hash).map_err(NetErr::Other)?;
                 continue;
             }
             // O que for descartado entra no histórico: o local sobe, e o do servidor já está lá.
             match upload(&cfg, &game, &t.key, &t.title, "save", "", &local.path, Some(&remote.hash), if keep == "local" { "session" } else { "conflict" }).await? {
                 Sent::Ok(v) => {
                     if keep == "local" {
-                        set_base(&app, &t.key, &v.hash).map_err(NetErr::Other)?;
+                        set_base(app, &t.key, &v.hash).map_err(NetErr::Other)?;
                         report.save = "upload".into();
                         report.remote = Some(v);
                         continue;
@@ -598,8 +625,8 @@ pub async fn sync_resolve(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef, 
                         .await?;
                     let restored: SaveVersion = check(resp).await?.json().await?;
                     let bytes = download(&cfg, &t.key, &restored.hash).await?;
-                    write_local(&app, &t.key, &local.path, &bytes).map_err(NetErr::Other)?;
-                    set_base(&app, &t.key, &restored.hash).map_err(NetErr::Other)?;
+                    write_local(app, &t.key, &local.path, &bytes).map_err(NetErr::Other)?;
+                    set_base(app, &t.key, &restored.hash).map_err(NetErr::Other)?;
                     report.save = "download".into();
                     report.remote = Some(restored);
                 }
@@ -630,11 +657,16 @@ pub struct History {
 
 #[tauri::command]
 pub async fn save_history(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef) -> CmdResult<History> {
+    let dir = data_dir(&app)?;
+    save_history_in(&dir, cfg, game).await
+}
+
+pub(crate) async fn save_history_in(app: &Path, cfg: ServerCfg, game: GameRef) -> CmdResult<History> {
     let (tracked, _, _) = tracked_saves(&game).await;
     let Some(t) = tracked.first() else {
         return Ok(History { offline: false, key: None, versions: vec![], states: vec![], base: None, local: None });
     };
-    let base = base_of(&app, &t.key);
+    let base = base_of(app, &t.key);
     let local = t.local.as_ref().map(local_side);
     let res = async {
         let versions = remote_list(&cfg, &t.key, Some("save")).await?;
@@ -653,6 +685,11 @@ pub async fn save_history(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef) 
 /// também ficar no histórico, e a versão escolhida é gravada no aparelho.
 #[tauri::command]
 pub async fn restore_version(app: tauri::AppHandle, cfg: ServerCfg, game: GameRef, hash: String) -> CmdResult<SyncReport> {
+    let dir = data_dir(&app)?;
+    restore_version_in(&dir, cfg, game, hash).await
+}
+
+pub(crate) async fn restore_version_in(app: &Path, cfg: ServerCfg, game: GameRef, hash: String) -> CmdResult<SyncReport> {
     let mut report = SyncReport::default();
     let (tracked, _, _) = tracked_saves(&game).await;
     let res = async {
@@ -675,8 +712,8 @@ pub async fn restore_version(app: tauri::AppHandle, cfg: ServerCfg, game: GameRe
             return Ok(());
         };
         let bytes = download(&cfg, &t.key, &restored.hash).await?;
-        write_local(&app, &t.key, &dest, &bytes).map_err(NetErr::Other)?;
-        set_base(&app, &t.key, &restored.hash).map_err(NetErr::Other)?;
+        write_local(app, &t.key, &dest, &bytes).map_err(NetErr::Other)?;
+        set_base(app, &t.key, &restored.hash).map_err(NetErr::Other)?;
         report.save = "download".into();
         report.remote = Some(restored);
         Ok(())
@@ -702,4 +739,92 @@ pub async fn sync_overview(cfg: ServerCfg) -> CmdResult<Option<Vec<SaveVersion>>
 pub fn game_key(system: String, rom_path: String) -> String {
     let stem = Path::new(&rom_path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     make_game_id(&system, &stem)
+}
+
+/// Teste de ponta a ponta com um servidor de verdade. Roda só com ISERLOHN_TEST_SERVER e
+/// ISERLOHN_TEST_TOKEN definidos (por exemplo um `iserlohn-server` local com Postgres):
+/// `ISERLOHN_TEST_SERVER=http://127.0.0.1:8099 ISERLOHN_TEST_TOKEN=tok cargo test -p iserlohn-client sync`
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(rom: &Path) -> GameRef {
+        GameRef {
+            rom_path: rom.to_string_lossy().into_owned(),
+            system: "snes".into(),
+            title: "Jogo de teste".into(),
+            emulator: "retroarch".into(),
+            names: vec![],
+            serials: vec![],
+            discs: vec![],
+            play_ms: Some(60_000),
+            states: true,
+        }
+    }
+
+    #[test]
+    fn dois_aparelhos() {
+        let (Ok(server), Ok(token)) = (std::env::var("ISERLOHN_TEST_SERVER"), std::env::var("ISERLOHN_TEST_TOKEN")) else {
+            eprintln!("sem ISERLOHN_TEST_SERVER: teste pulado");
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        // O RetroArch do desktop grava em $HOME/.config/retroarch/saves: aponta o HOME para o teste.
+        unsafe { std::env::set_var("HOME", tmp.path().join("home")) };
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let name = format!("Jogo {stamp}");
+        let mk = |dev: &str| {
+            let dir = tmp.path().join(dev);
+            std::fs::create_dir_all(dir.join("roms")).unwrap();
+            std::fs::create_dir_all(dir.join("data")).unwrap();
+            let rom = dir.join("roms").join(format!("{name}.sfc"));
+            std::fs::write(&rom, b"rom").unwrap();
+            (dir.join("data"), rom)
+        };
+        let (data_a, rom_a) = mk("odin");
+        let (data_b, rom_b) = mk("pc");
+        let cfg = |device: &str| ServerCfg { server: server.clone(), token: token.clone(), device: device.into() };
+        let save_a = rom_a.with_extension("srm");
+        fn run<F: std::future::Future>(f: F) -> F::Output {
+            tauri::async_runtime::block_on(f)
+        }
+
+        // 1. O Odin joga e envia.
+        std::fs::write(&save_a, b"save 1").unwrap();
+        let r = run(sync_after_in(&data_a, cfg("Odin"), game(&rom_a), 0)).unwrap();
+        assert_eq!(r.save, "upload");
+        let first = r.remote.unwrap().hash;
+
+        // 2. O PC não tem save: baixa antes de abrir, para a pasta do RetroArch.
+        let r = run(sync_before_in(&data_b, cfg("PC"), game(&rom_b))).unwrap();
+        assert_eq!(r.save, "download");
+        let save_b = tmp.path().join("home/.config/retroarch/saves").join(format!("{name}.srm"));
+        assert_eq!(std::fs::read(&save_b).unwrap(), b"save 1");
+
+        // 3. Os dois jogam sem sincronizar: o PC envia primeiro, o Odin dá conflito.
+        std::fs::write(&save_b, b"save do pc").unwrap();
+        assert_eq!(run(sync_after_in(&data_b, cfg("PC"), game(&rom_b), 0)).unwrap().save, "upload");
+        std::fs::write(&save_a, b"save do odin").unwrap();
+        let r = run(sync_before_in(&data_a, cfg("Odin"), game(&rom_a))).unwrap();
+        assert_eq!(r.save, "conflict");
+        assert_eq!(r.remote.unwrap().device, "PC");
+
+        // 4. O Odin fica com o do servidor; o dele vai para o histórico.
+        let r = run(sync_resolve_in(&data_a, cfg("Odin"), game(&rom_a), "server".into())).unwrap();
+        assert_eq!(r.save, "download");
+        assert_eq!(std::fs::read(&save_a).unwrap(), b"save do pc");
+        let h = run(save_history_in(&data_a, cfg("Odin"), game(&rom_a))).unwrap();
+        assert!(h.versions.iter().any(|v| v.reason == "conflict" && v.device == "Odin"));
+        assert_eq!(run(sync_before_in(&data_a, cfg("Odin"), game(&rom_a))).unwrap().save, "up_to_date");
+
+        // 5. Restaurar a primeira versão volta o arquivo, e o PC baixa a restaurada.
+        let r = run(restore_version_in(&data_a, cfg("Odin"), game(&rom_a), first)).unwrap();
+        assert_eq!(r.save, "download");
+        assert_eq!(std::fs::read(&save_a).unwrap(), b"save 1");
+        assert_eq!(run(sync_before_in(&data_b, cfg("PC"), game(&rom_b))).unwrap().save, "download");
+        assert_eq!(std::fs::read(&save_b).unwrap(), b"save 1");
+
+        // Cópias de segurança antes de sobrescrever.
+        assert!(data_a.join("sync-backup").read_dir().unwrap().next().is_some());
+    }
 }

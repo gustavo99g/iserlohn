@@ -10,6 +10,7 @@ import { ALL, CollectionView, CollectionsHome, GamePicker, NameEditor, RECENT, S
 import { Ended, Launching, Opening, SessionEnd } from "./Play";
 import { Backdrop } from "./Backdrop";
 import { Details } from "./Details";
+import { Conflict, SaveHistory } from "./Sync";
 import { EmptyLibrary, EmptySystem, Splash } from "./States";
 import { Setup } from "./Setup";
 import { EmuPrefs, allBiosDirs, Launcher, Manifest, SYSTEMS, SystemDef, chosenOption, displayTitle, installedPackage, launcherFor, launcherLabel, launcherOf, optionsFor, systemById, tagsOf } from "./systems";
@@ -124,6 +125,13 @@ export default function App() {
   const [emuPick, setEmuPick] = useState<null | { game: Entry; mode: "play" | "change" }>(null);
   const [emuMissing, setEmuMissing] = useState<null | { game: Entry; app: Manifest; perGame: boolean }>(null);
   const [ended, setEnded] = useState<(Ended & { game: string; system: string }) | null>(null);
+  // Sync de saves (0.5): servidor, o que ele guarda (hashes em uso), conflito (tela 8) e histórico (13).
+  const [server, setServer] = useState(store.loadServer);
+  const [cloud, setCloud] = useState<Set<string> | null>(null);
+  const [cloudOff, setCloudOff] = useState(false);
+  const [pending, setPending] = useState(() => store.loadPending().length);
+  const [conflict, setConflict] = useState<null | { open: NonNullable<typeof opening>; report: api.SyncReport }>(null);
+  const [history, setHistory] = useState<null | { title: string; game: api.GameRef }>(null);
   const libraryRef = useRef(library);
   libraryRef.current = library;
 
@@ -135,6 +143,64 @@ export default function App() {
     window.setTimeout(() => setToast((t) => (t === msg ? "" : t)), 3500);
   };
   const sound = (s: Sound) => prefs.sounds && playSound(s);
+  const cfg = server.url ? store.syncCfg(prefs) : null;
+  /** O jogo do jeito que o sync de saves precisa (o emulador é o que abre ele agora). */
+  const gameRef = (g: Entry, emu: { id: string; names: string[] }): api.GameRef => ({
+    romPath: g.path,
+    system: g.system,
+    title: titleOf(g),
+    emulator: emu.id,
+    names: emu.names,
+    serials: store.serialsOf(g.path),
+    discs: g.discs ?? undefined,
+    playMs: plays[g.path]?.totalMs,
+    states: prefs.syncStates,
+  });
+  /** Histórico de saves (tela 13) do jogo, com o emulador escolhido para ele. */
+  const openHistory = (g: Entry) => {
+    const def = systemById(g.system);
+    if (!def) return;
+    const l = launcherOf(def, chosenOption(def, prefs, g.path).id);
+    const emu = l.kind === "soon" ? { id: "", names: [] } : emuOf(g, l);
+    setHistory({ title: titleOf(g), game: gameRef(g, emu) });
+  };
+  /** Pergunta ao servidor o que ele guarda: os selos "na nuvem" e o aviso de servidor fora (17c). */
+  const refreshCloud = useCallback(() => {
+    const c = store.syncCfg(store.loadPrefs());
+    if (!c) {
+      setCloud(null);
+      setCloudOff(false);
+      return;
+    }
+    api
+      .syncOverview(c)
+      .then(async (v) => {
+        setCloud(v ? new Set(v.map((x) => x.hash)) : null);
+        setCloudOff(!v);
+        if (!v) return;
+        // O servidor voltou: envia o que ficou na fila no fim das sessões sem rede.
+        let sent = false;
+        for (const p of store.loadPending()) {
+          const r = await api.syncAfter(c, p.game, p.since).catch(() => null);
+          if (r && !r.offline) {
+            store.removePending(p.game.romPath);
+            sent = true;
+          }
+        }
+        setPending(store.loadPending().length);
+        if (sent) api.syncOverview(c).then((v2) => v2 && setCloud(new Set(v2.map((x) => x.hash)))).catch(() => {});
+      })
+      .catch(() => setCloudOff(true));
+  }, []);
+  // Servidor fora (17c): tenta de novo a cada 20 s enquanto o app está na frente.
+  useEffect(() => {
+    if (!cloudOff || !active) return;
+    const t = window.setInterval(refreshCloud, 20000);
+    return () => window.clearInterval(t);
+  }, [cloudOff, active, refreshCloud]);
+  useEffect(() => {
+    if (active) refreshCloud();
+  }, [active, refreshCloud, server]);
   const haptic = () => {
     if (api.isAndroid && prefs.haptics) api.hapticTick().catch(() => {});
   };
@@ -946,6 +1012,11 @@ export default function App() {
           review={reviewCount}
           onReview={() => setReviewing(true)}
           onEmulators={openEmulators}
+          server={server}
+          onServer={(sv) => {
+            store.saveServer(sv);
+            setServer(store.loadServer());
+          }}
           onSetup={() => {
             setSettings(false);
             setSetup({ step: 0 });
@@ -977,6 +1048,48 @@ export default function App() {
       </Stage>
     );
   }
+  if (conflict && cfg) {
+    const g = conflict.open.game;
+    const ref = gameRef(g, { id: conflict.open.op.emuId, names: conflict.open.op.names });
+    return (
+      <Stage>
+        <Conflict
+          title={titleOf(g)}
+          cover={g.media.cover}
+          fanart={g.media.fanart ?? g.media.screenshot}
+          device={prefs.deviceName || "aparelho"}
+          report={conflict.report}
+          localPlayMs={plays[g.path]?.totalMs}
+          sound={sound}
+          onCancel={() => setConflict(null)}
+          onResolve={async (keep) => {
+            const r = await api.syncResolve(cfg, ref, keep);
+            if (r.offline) throw "o servidor não respondeu";
+            if (r.save === "conflict") return setConflict({ open: conflict.open, report: r });
+            setConflict(null);
+            // A tela 4 confere de novo (agora em dia) e abre o jogo.
+            setOpening({ ...conflict.open });
+          }}
+        />
+      </Stage>
+    );
+  }
+  if (history && cfg) {
+    return (
+      <Stage>
+        <SaveHistory
+          title={history.title}
+          cfg={cfg}
+          game={history.game}
+          sound={sound}
+          onClose={() => {
+            setHistory(null);
+            refreshCloud();
+          }}
+        />
+      </Stage>
+    );
+  }
   if (ended) {
     const again = library?.find((sg) => sg.id === ended.system)?.games.find((g) => g.path === ended.game);
     return (
@@ -984,8 +1097,38 @@ export default function App() {
         <SessionEnd
           ended={ended}
           device={prefs.deviceName}
+          sync={
+            cfg
+              ? {
+                  cfg,
+                  game: {
+                    romPath: ended.game,
+                    system: ended.system,
+                    title: ended.title,
+                    emulator: ended.emuId ?? "retroarch",
+                    names: ended.names,
+                    serials: store.serialsOf(ended.game),
+                    discs: again?.discs ?? undefined,
+                    playMs: ended.totalMs,
+                    states: prefs.syncStates,
+                  },
+                }
+              : undefined
+          }
+          onHistory={
+            cfg && again
+              ? () => {
+                  setEnded(null);
+                  const g = { ...again, system: ended.system };
+                  setHistory({ title: ended.title, game: { ...gameRef(g, { id: ended.emuId ?? "retroarch", names: ended.names ?? [] }), playMs: ended.totalMs } });
+                }
+              : undefined
+          }
           sound={sound}
-          onHome={() => setEnded(null)}
+          onHome={() => {
+            setEnded(null);
+            refreshCloud();
+          }}
           onAgain={() => {
             setEnded(null);
             if (again) play({ ...again, system: ended.system });
@@ -1006,6 +1149,11 @@ export default function App() {
           opening={opening.op}
           onLaunch={() => launch(g, opening.rom, opening.l, opening.pkg)}
           onCancel={() => setOpening(null)}
+          sync={cfg ? { cfg, game: gameRef(g, { id: opening.op.emuId, names: opening.op.names }) } : undefined}
+          onConflict={(report) => {
+            setConflict({ open: opening, report });
+            setOpening(null);
+          }}
           sound={sound}
         />
       </Stage>
@@ -1067,6 +1215,8 @@ export default function App() {
               ra={{ key: keys.ra, user: keys.raUser }}
               scraping={scrapingOne === collGame.path}
               onFav={() => toggleFav(collGame)}
+              cloud={cloud}
+              onHistory={cfg ? () => openHistory(collGame) : undefined}
               onBack={() => setCollGame(null)}
               sound={sound}
             />
@@ -1179,6 +1329,7 @@ export default function App() {
           onDetails={() => setDetails(true)}
           onFav={() => game && toggleFav(game)}
           empty={{ dir: `${folders.romsDir || "games"}/${shelf.id}`, onRescan: scan, onFolders: () => setSetup({ step: 1 }), sound }}
+          offline={cloudOff && server.url ? { pending: Math.max(pending, store.loadPending().length) } : undefined}
           onBack={toSystems}
           onMove={(d) => moveShelf(d, "games")}
         />
@@ -1205,6 +1356,8 @@ export default function App() {
               ra={{ key: keys.ra, user: keys.raUser }}
             scraping={scrapingOne === game.path}
             onFav={() => toggleFav(game)}
+            cloud={cloud}
+            onHistory={cfg ? () => openHistory(game) : undefined}
             onBack={() => setDetails(false)}
             sound={sound}
           />
@@ -1493,6 +1646,7 @@ function Games({
   onBack,
   onMove,
   empty,
+  offline,
 }: {
   shelf: Shelf;
   shelfPos: number;
@@ -1512,6 +1666,8 @@ function Games({
   onMove: (d: number) => void;
   /** Sistema sem jogos (17b): pasta onde os jogos deveriam estar e as ações da tela vazia. */
   empty: { dir: string; onRescan: () => void; onFolders: () => void; sound: (s: Sound) => void };
+  /** Servidor configurado e fora do ar (17c): a faixa de aviso, com os saves na fila. */
+  offline?: { pending: number };
 }) {
   const g = shelf.games[index];
   const gridRef = useRef<HTMLDivElement>(null);
@@ -1593,6 +1749,18 @@ function Games({
       <div className="shade shade-games" aria-hidden="true" />
 
       {header}
+
+      {offline && (
+        <div className="offline-bar" role="status">
+          <span className="dot" />
+          <span className="strong">Sem conexão com o servidor</span>
+          <span className="dim">
+            Dá para jogar o que está no aparelho.
+            {offline.pending > 0 ? ` ${offline.pending === 1 ? "O save novo será enviado" : `Os ${offline.pending} saves novos serão enviados`} quando a conexão voltar.` : " Os saves novos sobem quando a conexão voltar."}
+          </span>
+          <span className="dim retry">Tentando de novo a cada 20 s</span>
+        </div>
+      )}
 
       <div className="games-body">
         <aside className="panel" aria-label="Jogo selecionado">

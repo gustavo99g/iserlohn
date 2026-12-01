@@ -1,5 +1,5 @@
 // "10. Primeiro uso" no visual do protótipo (artboard PrimeiroUso): passos à esquerda, conteúdo à direita.
-// Sem servidor até a 0.5, o passo "Servidor" sai; ficam nome do aparelho, pastas de jogos e emuladores.
+// O passo "Servidor" do protótipo fica nas Configurações (Servidor e saves); aqui ficam nome do aparelho, pastas de jogos e emuladores.
 // Controle: ▲▼ troca de linha, ◀▶ anda na linha, A confirma, B volta um passo.
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
@@ -189,7 +189,7 @@ export function Setup({
             </li>
           ))}
         </ol>
-        <p className="setup-note">Você pode mudar tudo isso depois em Configurações. O servidor e o sync de saves chegam na 0.5.</p>
+        <p className="setup-note">Você pode mudar tudo isso depois em Configurações. O servidor de saves fica em Configurações, Servidor e saves.</p>
       </aside>
 
       <section className="setup-main">
