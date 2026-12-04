@@ -78,11 +78,11 @@ O projeto Android (`apps/client/src-tauri/gen/android`) não vai para o Git: o C
 ## Servidor
 
 ```bash
-cp .env.example .env    # preencha POSTGRES_PASSWORD, API_TOKEN e DOMAIN
+cp .env.example .env    # preencha POSTGRES_PASSWORD e API_TOKEN
 docker compose up -d --build
 ```
 
-O Caddy dá o HTTPS em `https://<DOMAIN>`. No app, o endereço e o token ficam em **Configurações → Servidor e saves**. Passo a passo, backup no Drive e a API em [docs/servidor.md](docs/servidor.md).
+O servidor fica em `127.0.0.1:8099`. O HTTPS vem do proxy que a VPS já tiver (nginx, Caddy, Traefik) ou, numa VPS só dele, do Caddy do compose (`docker compose --profile https up -d`, com `DOMAIN`). No app, o endereço e o token ficam em **Configurações → Servidor e saves**. Passo a passo, backup no Drive e a API em [docs/servidor.md](docs/servidor.md).
 
 ## Documentação
 

@@ -1,8 +1,11 @@
 # Servidor na VPS
 
-O servidor guarda os saves de todos os aparelhos, com histórico, e a lista de desejos da loja. Ele roda na VPS com Docker: Postgres, o servidor (Rust + Axum), o Caddy na frente para o HTTPS e, se você quiser, o backup diário no Google Drive.
+O servidor guarda os saves de todos os aparelhos, com histórico, e a lista de desejos da loja. Ele roda na VPS com Docker: Postgres, o servidor (Rust + Axum) e, se você quiser, o backup diário no Google Drive.
 
-Só o Caddy fica aberto na internet (portas 80 e 443). O servidor atende apenas na rede interna do Docker, e todo pedido precisa do `API_TOKEN`.
+O servidor atende só em `127.0.0.1:8099` (`SERVER_PORT`), nunca direto na internet, e todo pedido precisa do `API_TOKEN`. O HTTPS fica com um proxy na frente:
+
+- **VPS que já tem outros serviços** (com nginx, Caddy ou Traefik nas portas 80 e 443): um domínio do proxy que já existe aponta para `127.0.0.1:8099`. Veja [Junto com outros serviços](#junto-com-outros-serviços).
+- **VPS só do Iserlohn**: o Caddy deste compose (perfil `https`) cuida das portas 80 e 443 e do certificado.
 
 ## Subir
 
@@ -20,14 +23,53 @@ No `.env`, preencha:
 |---|---|
 | `POSTGRES_PASSWORD` | Senha do banco. Qualquer texto longo |
 | `API_TOKEN` | Senha do servidor, a mesma que vai no app. Gere com `openssl rand -hex 32` |
-| `DOMAIN` | Endereço da VPS. Sem domínio próprio, use o IP com sslip.io: `203.0.113.7` vira `203-0-113-7.sslip.io` |
+| `SERVER_PORT` | Porta do servidor em `127.0.0.1` (padrão 8099). Troque se já estiver em uso |
+| `DOMAIN` | Só com o perfil `https`: endereço da VPS. Sem domínio próprio, use o IP com sslip.io: `203.0.113.7` vira `203-0-113-7.sslip.io` |
 | `SAVE_HISTORY` | Quantas versões de cada save ficam no histórico (padrão 10) |
 
 Depois:
 
 ```bash
 docker compose up -d --build
-curl https://<DOMAIN>/health      # responde "ok"
+curl http://127.0.0.1:8099/health    # responde "ok"
+```
+
+Falta o HTTPS: escolha um dos dois jeitos abaixo.
+
+### Junto com outros serviços
+
+Não suba o perfil `https`: as portas 80 e 443 já são do proxy da VPS. Crie nele um endereço para o Iserlohn (um subdomínio, como `iserlohn.seudominio.com`, ou o IP com sslip.io) apontando para `127.0.0.1:8099`. Libere o tamanho do corpo do pedido (cartões do PS2 têm 8 MB; o servidor aceita até 64 MB).
+
+Caddy (Caddyfile):
+
+```
+iserlohn.seudominio.com {
+    reverse_proxy 127.0.0.1:8099
+}
+```
+
+nginx (com o certificado do certbot):
+
+```
+server {
+    server_name iserlohn.seudominio.com;
+    client_max_body_size 64m;
+    location / { proxy_pass http://127.0.0.1:8099; }
+    # listen 443 ssl e os certificados: o certbot --nginx preenche
+}
+```
+
+Traefik (rótulos no serviço `server`, se o Traefik estiver em Docker na mesma rede): use `traefik.http.routers.iserlohn.rule=Host(...)` e `traefik.http.services.iserlohn.loadbalancer.server.port=8080`.
+
+Se o proxy roda em Docker (não no sistema), `127.0.0.1` é o contêiner dele, não a VPS: ponha o proxy e o `server` numa rede Docker em comum e aponte para `server:8080`, ou use o IP do host (`172.17.0.1`).
+
+Não mexa no firewall da VPS: as portas 80 e 443 já estão abertas para os outros serviços, e a 8099 não precisa abrir.
+
+### VPS só do Iserlohn
+
+```bash
+docker compose --profile https up -d
+curl https://<DOMAIN>/health
 ```
 
 O Caddy pede o certificado HTTPS sozinho na primeira vez. As portas 80 e 443 precisam estar liberadas no firewall da VPS.
@@ -38,7 +80,7 @@ Sem `API_TOKEN` o servidor não sobe. Para testes locais, `ALLOW_NO_TOKEN=1` lib
 
 No app: **Configurações → Servidor e saves → Servidor**.
 
-- Endereço: `https://<DOMAIN>`
+- Endereço: `https://` e o endereço do passo do HTTPS
 - Token: o `API_TOKEN`
 - **Testar conexão** confere os dois antes de salvar.
 

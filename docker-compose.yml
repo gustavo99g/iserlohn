@@ -1,6 +1,9 @@
-# Sobe o Iserlohn na VPS: Postgres, o servidor, o Caddy (HTTPS) e o backup diário no Drive.
-# Passo a passo em docs/servidor.md. Só o Caddy fica exposto (portas 80 e 443); o servidor
-# atende na rede interna do Docker e o token nunca trafega sem criptografia.
+# Sobe o Iserlohn na VPS: Postgres, o servidor, o backup diário no Drive (perfil "backup") e,
+# numa VPS só dele, o Caddy para o HTTPS (perfil "https"). Passo a passo em docs/servidor.md.
+#
+# O servidor atende só em 127.0.0.1:${SERVER_PORT} (padrão 8099), nunca direto na internet.
+# Numa VPS que já tem um proxy (nginx, Caddy, Traefik) nas portas 80 e 443, aponte um domínio
+# dele para esse endereço e não suba o perfil "https".
 services:
   postgres:
     image: postgres:17
@@ -24,6 +27,8 @@ services:
       DATABASE_URL: postgres://iserlohn:${POSTGRES_PASSWORD}@postgres/iserlohn
       API_TOKEN: ${API_TOKEN:?defina API_TOKEN no .env (openssl rand -hex 32)}
       SAVE_HISTORY: ${SAVE_HISTORY:-10}
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-8099}:8080"
     volumes:
       - ./data:/data
     depends_on:
@@ -33,7 +38,8 @@ services:
 
   caddy:
     image: caddy:2
-    command: caddy reverse-proxy --from ${DOMAIN:?defina DOMAIN no .env} --to server:8080
+    profiles: ["https"]
+    command: caddy reverse-proxy --from ${DOMAIN:-defina-DOMAIN-no-.env} --to server:8080
     ports:
       - "80:80"
       - "443:443"
