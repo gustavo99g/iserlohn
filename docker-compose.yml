@@ -1,6 +1,9 @@
-# Sobe o Iserlohn no homelab. O servidor fica na porta 8080 da rede de casa:
-# no Odin, use http://<IP do homelab>:8080. Não abra essa porta no roteador.
-# A Tailscale (acesso fora de casa) fica para uma versão futura.
+# Sobe o Iserlohn na VPS: Postgres, o servidor, o backup diário no Drive (perfil "backup") e,
+# numa VPS só dele, o Caddy para o HTTPS (perfil "https"). Passo a passo em docs/servidor.md.
+#
+# O servidor atende só em 127.0.0.1:${SERVER_PORT} (padrão 8099), nunca direto na internet.
+# Numa VPS que já tem um proxy (nginx, Caddy, Traefik) nas portas 80 e 443, aponte um domínio
+# dele para esse endereço e não suba o perfil "https".
 services:
   postgres:
     image: postgres:17
@@ -20,11 +23,12 @@ services:
     build:
       context: .
       dockerfile: apps/server/Dockerfile
-    ports:
-      - "8080:8080"
     environment:
       DATABASE_URL: postgres://iserlohn:${POSTGRES_PASSWORD}@postgres/iserlohn
-      API_TOKEN: ${API_TOKEN:-}
+      API_TOKEN: ${API_TOKEN:?defina API_TOKEN no .env (openssl rand -hex 32)}
+      SAVE_HISTORY: ${SAVE_HISTORY:-10}
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-8099}:8080"
     volumes:
       - ./data:/data
     depends_on:
@@ -32,5 +36,41 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    command: caddy reverse-proxy --from ${DOMAIN:-defina-DOMAIN-no-.env} --to server:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
+    depends_on:
+      - server
+    restart: unless-stopped
+
+  backup:
+    build:
+      context: .
+      dockerfile: apps/backup/Dockerfile
+    profiles: ["backup"]
+    environment:
+      PGHOST: postgres
+      PGUSER: iserlohn
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: iserlohn
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-drive:iserlohn}
+      BACKUP_HOUR: ${BACKUP_HOUR:-4}
+      BACKUP_DAYS: ${BACKUP_DAYS:-30}
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./data:/data:ro
+      - ./rclone:/root/.config/rclone
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  caddy:

@@ -71,6 +71,10 @@ export const takeRunning = () => {
 export type Nav = { screen: "systems" | "games"; system: string; game: number };
 export const loadNav = () => read<Nav>("lib:nav", { screen: "systems", system: "", game: 0 });
 export const saveNav = (n: Nav) => write("lib:nav", n);
+/** Aba da tela inicial: Explorar (loja) ou Biblioteca. */
+export type Tab = "explore" | "library";
+export const loadTab = () => read<Tab>("lib:tab", "explore");
+export const saveTab = (t: Tab) => write("lib:tab", t);
 
 export const formatPlaytime = (ms: number) => {
   const min = Math.round(ms / 60000);
@@ -140,8 +144,10 @@ export type Prefs = {
    * Configurações: no Odin (01/12) o killBackgroundProcesses não fechou nenhum emulador.
    */
   closeEmulator: boolean;
+  /** Envia os save states (os 2 mais novos de cada sessão) junto com os saves do jogo. */
+  syncStates: boolean;
 };
-const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, emulators: {}, gameEmulators: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "", closeEmulator: false };
+const DEFAULT_PREFS: Prefs = { sounds: true, haptics: true, videoSound: true, sort: "az", cores: {}, emulators: {}, gameEmulators: {}, screensaver: 3, showHidden: false, showEmpty: false, deviceName: "", closeEmulator: false, syncStates: true };
 export const loadPrefs = (): Prefs => ({ ...DEFAULT_PREFS, ...read<Partial<Prefs>>("lib:prefs", {}) });
 export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 
@@ -196,3 +202,30 @@ export const saveScrapeReview = (r: Record<string, ReviewItem>) => write("lib:sc
 export type Collection = { id: string; name: string; games: string[]; createdAt: number };
 export const loadCollections = () => read<Collection[]>("lib:collections", []);
 export const saveCollections = (c: Collection[]) => write("lib:collections", c);
+
+/** Servidor de saves (0.5): endereço e token. Vazio, o app funciona só com o que está no aparelho. */
+export type Server = { url: string; token: string };
+export const loadServer = () => read<Server>("lib:server", { url: "", token: "" });
+export const saveServer = (s: Server) => write("lib:server", { url: s.url.trim().replace(/\/+$/, ""), token: s.token.trim() });
+/** O que vai em cada pedido de sync, ou null sem servidor configurado. */
+export const syncCfg = (prefs: Prefs) => {
+  const s = loadServer();
+  return s.url ? { server: s.url, token: s.token, device: prefs.deviceName || "Este aparelho" } : null;
+};
+
+/** Saves que ficaram sem enviar porque o servidor não respondeu no fim da sessão (sobem quando ele voltar). */
+export type PendingSync = { game: import("./api").GameRef; since: number };
+export const loadPending = () => read<PendingSync[]>("lib:sync-pending", []);
+export const addPending = (p: PendingSync) => write("lib:sync-pending", [...loadPending().filter((x) => x.game.romPath !== p.game.romPath), p]);
+export const removePending = (romPath: string) => write("lib:sync-pending", loadPending().filter((x) => x.game.romPath !== romPath));
+
+/** Lista de desejos da loja: os jogos do catálogo, com a data em que entraram. Fica aqui e no servidor. */
+export type Wish = { game: import("./api").CatalogGame; addedAt: number };
+export const loadWishlist = () => read<Wish[]>("lib:wishlist", []);
+export const saveWishlist = (w: Wish[]) => write("lib:wishlist", w);
+/** Mudanças feitas sem servidor, para mandar quando ele responder (id -> pôs ou tirou). */
+export const loadWishOps = () => read<Record<string, "add" | "remove">>("lib:wishlist-ops", {});
+export const saveWishOps = (o: Record<string, "add" | "remove">) => write("lib:wishlist-ops", o);
+/** Desejos que já estavam prontos pra jogar no último aviso (para avisar só dos novos). */
+export const loadWishReady = () => read<string[]>("lib:wishlist-ready", []);
+export const saveWishReady = (ids: string[]) => write("lib:wishlist-ready", ids);

@@ -1,7 +1,8 @@
 // "3. Detalhes do jogo" no visual do protótipo (artboard Jogo): fanart à direita, capa e print,
-// tempo e sessões, ações e as abas de saves. O que lá depende do servidor (sync, histórico)
-// vira o equivalente local. O botão Conquistas abre a tela 3b (RetroAchievements).
-// Controle: ◀▶ escolhe a ação, A confirma, L1/R1 troca a aba, X favorita, B volta.
+// tempo e sessões, ações e as abas de saves. Com o servidor (0.5), cada arquivo diz se está na
+// nuvem e "Ver histórico" abre a tela 13; sem ele, tudo aparece como "Só neste aparelho".
+// O botão Conquistas abre a tela 3b (RetroAchievements).
+// Controle: ◀▶ escolhe a ação, A confirma, L1/R1 troca a aba, X favorita, Y histórico, B volta.
 import { Backdrop } from "./Backdrop";
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
@@ -49,11 +50,17 @@ export function Details({
   scraping,
   onFav,
   onBack,
+  cloud,
+  onHistory,
   sound,
 }: {
   game: api.Game;
   title: string;
   def: SystemDef;
+  /** Hashes dos saves e states que estão no servidor (os em uso), para o selo de cada arquivo. */
+  cloud?: Set<string> | null;
+  /** Abre o histórico de saves (tela 13); só com o servidor configurado. */
+  onHistory?: () => void;
   play?: store.PlayRecord;
   /** Escolhas de emulador (por sistema e por jogo). */
   emu: EmuPrefs;
@@ -185,7 +192,10 @@ export function Details({
       if (next !== tab) sound("move");
       setTab(next);
     } else if (a === "x") onFav();
-    else if (a === "b") {
+    else if (a === "y" && onHistory) {
+      sound("ok");
+      onHistory();
+    } else if (a === "b") {
       sound("back");
       onBack();
     }
@@ -229,7 +239,8 @@ export function Details({
         : list.slice(0, 4).map((f) => ({
             name: labelOf(f.path) ?? (tab === "saves" ? cardName(f.path) : slotOf(f.path)),
             meta: `${tab === "saves" ? "Salvo " + when(f.modified_ms).toLowerCase() : when(f.modified_ms)} neste aparelho · ${kb(f.size)}`,
-            badge: "Só neste aparelho",
+            badge: cloud?.has(f.sha1) ? "Na nuvem e aqui" : "Só neste aparelho",
+            ok: !!cloud?.has(f.sha1),
           }));
 
   return (
@@ -313,11 +324,16 @@ export function Details({
                 {t === "saves" ? "Saves do jogo" : "Save states"}
               </button>
             ))}
+            {onHistory && (
+              <button type="button" className="details-history" onClick={onHistory}>
+                <span className="key round">Y</span>Ver histórico
+              </button>
+            )}
           </div>
 
           <div className="details-rows">
             {rows.map((r) => (
-              <SaveItem key={r.name + r.meta} name={r.name} path={r.meta} badge={"badge" in r ? r.badge : undefined} />
+              <SaveItem key={r.name + r.meta} name={r.name} path={r.meta} badge={"badge" in r ? r.badge : undefined} ok={"ok" in r ? r.ok : undefined} />
             ))}
           </div>
         </div>

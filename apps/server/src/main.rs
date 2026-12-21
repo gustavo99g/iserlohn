@@ -10,8 +10,10 @@ use std::path::PathBuf;
 pub struct AppState {
     pub db: sqlx::PgPool,
     pub data_dir: PathBuf,
-    /// Senha das rotas de saves (`API_TOKEN`). Sem ela, o servidor só aceita a rede de casa.
+    /// Senha das rotas de saves (`API_TOKEN`). Vazia, qualquer um na rede entra.
     pub api_token: Option<String>,
+    /// Quantas versões de cada save ficam no histórico (`SAVE_HISTORY`, padrão 10).
+    pub keep_saves: i64,
 }
 
 #[tokio::main]
@@ -28,8 +30,17 @@ async fn main() -> anyhow::Result<()> {
     let bind = std::env::var("BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
     let api_token = std::env::var("API_TOKEN").ok().filter(|t| !t.is_empty());
     if api_token.is_none() {
+        // Na VPS o token é obrigatório. Sem ele, só sobe com ALLOW_NO_TOKEN=1 (testes locais).
+        if std::env::var("ALLOW_NO_TOKEN").as_deref() != Ok("1") {
+            anyhow::bail!("defina API_TOKEN (ou ALLOW_NO_TOKEN=1 para testar sem senha)");
+        }
         tracing::warn!("API_TOKEN vazio: qualquer um na rede pode ler e enviar saves");
     }
+
+    let keep_saves = std::env::var("SAVE_HISTORY")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10);
 
     let db = PgPoolOptions::new()
         .max_connections(5)
@@ -44,6 +55,7 @@ async fn main() -> anyhow::Result<()> {
         db,
         data_dir,
         api_token,
+        keep_saves,
     };
     let app = routes::router(state);
 

@@ -1,6 +1,6 @@
 // Telas em volta do jogo, no visual do protótipo: "4. Abrindo no RetroArch" (artboard Abrindo)
-// e "5. Fim da sessão" (artboard Sessao). Enquanto o servidor não existe (0.5), o que lá fala de
-// baixar e enviar save vira o equivalente local: o save encontrado no aparelho.
+// e "5. Fim da sessão" (artboard Sessao). Com o servidor configurado (0.5), a tela 4 baixa o save
+// mais novo antes de abrir e a 5 envia o que mudou; sem ele, mostram o save do aparelho.
 import { useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import * as store from "./store";
@@ -40,6 +40,35 @@ const whenShort = (at: number) => {
   return `${new Date(at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${clock}`;
 };
 
+/** Data curta de um save do servidor: "ontem 23:40". */
+export const remoteWhen = (v: api.SaveVersion) => whenShort(Date.parse(v.created_at));
+
+/** Primeiro passo da tela 4 com o servidor: o texto do passo, ou o conflito para a tela 8. */
+async function syncStep(sync: { cfg: api.SyncCfg; game: api.GameRef }): Promise<Step | { conflict: api.SyncReport }> {
+  try {
+    const r = await api.syncBefore(sync.cfg, sync.game);
+    if (r.offline) return { state: "error", text: "Servidor fora do alcance: abrindo com o save deste aparelho" };
+    const from = r.remote ? `${r.remote.device}, ${remoteWhen(r.remote)}` : "";
+    const states = r.statesDown.length ? ` e ${r.statesDown.length === 1 ? "1 save state" : `${r.statesDown.length} save states`}` : "";
+    switch (r.save) {
+      case "conflict":
+        return { conflict: r };
+      case "download":
+        return { state: "done", text: `Save mais recente baixado (${from})${states}` };
+      case "upload":
+        return { state: "done", text: `Save deste aparelho enviado ao servidor${states ? `, baixados${states.slice(2)}` : ""}` };
+      case "up_to_date":
+        return { state: "done", text: `Save em dia com o servidor${from ? ` (${from})` : ""}${states ? `, baixado${states.slice(2)}` : ""}` };
+      case "unsupported":
+        return { state: "done", text: "Este emulador ainda não sincroniza saves: usando o deste aparelho" };
+      default:
+        return { state: "done", text: r.notes[0] ?? "Nenhum save ainda: o jogo começa do zero" };
+    }
+  } catch (e) {
+    return { state: "error", text: `Não sincronizou (${e}): abrindo com o save deste aparelho` };
+  }
+}
+
 /**
  * Tela 4: confere o save e o emulador, abre o jogo e fica na tela até o emulador fechar.
  * B cancela antes de abrir; depois de aberto, B volta para a lista.
@@ -52,6 +81,8 @@ export function Launching({
   opening,
   onLaunch,
   onCancel,
+  sync,
+  onConflict,
   sound,
 }: {
   title: string;
@@ -59,12 +90,16 @@ export function Launching({
   ratio: number;
   rom: string;
   opening: Opening;
+  /** Servidor e jogo, quando o sync está ligado. */
+  sync?: { cfg: api.SyncCfg; game: api.GameRef };
+  /** Os dois lados mudaram: a tela 8 decide. */
+  onConflict: (r: api.SyncReport) => void;
   onLaunch: () => Promise<void>;
   onCancel: () => void;
   sound: (s: Sound) => void;
 }) {
   const [steps, setSteps] = useState<Step[]>([
-    { state: "doing", text: "Procurando o save mais recente…" },
+    { state: "doing", text: sync ? "Conferindo o save no servidor…" : "Procurando o save mais recente…" },
     { state: "todo", text: opening.core ? `Núcleo ${coreName(opening.core)} no ${opening.emulator}` : `${opening.emulator} neste aparelho` },
     { state: "todo", text: `Abrindo o ${opening.emulator}…` },
   ]);
@@ -72,16 +107,25 @@ export function Launching({
   const cancelled = useRef(false);
   const launch = useRef(onLaunch);
   launch.current = onLaunch;
+  const onConflictRef = useRef(onConflict);
+  onConflictRef.current = onConflict;
 
   useEffect(() => {
     cancelled.current = false;
     const set = (i: number, s: Step) => setSteps((all) => all.map((x, j) => (j === i ? s : x)));
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     (async () => {
-      const found = await api.gameSaves(rom, opening.emuId, opening.names, opening.serials, undefined, opening.discs).catch(() => null);
-      const last = found?.saves[0] ?? found?.states[0];
+      const synced = sync ? await syncStep(sync) : null;
       if (cancelled.current) return;
-      set(0, { state: "done", text: last ? `Save mais recente encontrado (${whenShort(last.modified_ms)})` : "Nenhum save ainda: o jogo começa do zero" });
+      if (synced && "conflict" in synced) return onConflictRef.current(synced.conflict);
+      if (synced) {
+        set(0, synced);
+      } else {
+        const found = await api.gameSaves(rom, opening.emuId, opening.names, opening.serials, undefined, opening.discs).catch(() => null);
+        const last = found?.saves[0] ?? found?.states[0];
+        if (cancelled.current) return;
+        set(0, { state: "done", text: last ? `Save mais recente encontrado (${whenShort(last.modified_ms)})` : "Nenhum save ainda: o jogo começa do zero" });
+      }
       setProgress(34);
       set(1, { state: "doing", text: steps[1].text });
 
@@ -147,7 +191,7 @@ export function Launching({
           <div className="bar">
             <div style={{ width: `${progress}%` }} />
           </div>
-          <p className="opening-note">Quando você fechar o jogo, o Iserlohn volta sozinho, conta o tempo da sessão e confere o save.</p>
+          <p className="opening-note">Quando você fechar o jogo, o Iserlohn volta sozinho, conta o tempo da sessão e {sync ? "envia o save" : "confere o save"}.</p>
           <div className="opening-actions">
             <button type="button" className="btn-big" onClick={onCancel}>
               Cancelar
@@ -179,7 +223,7 @@ export type Ended = {
   serials?: string[];
 };
 
-type SaveRow = { name: string; path: string };
+type SaveRow = { name: string; path: string; file: string; kind: "save" | "state" };
 
 const relPath = (p: string) => p.replace(/^\/storage\/emulated\/0\//, "").replace(/\/[^/]*$/, "");
 const stateLabel = (file: string) => {
@@ -209,9 +253,49 @@ const savesWhere = (emuId: string, emuName: string) => {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Tela 5: quanto você jogou, os números da semana e os saves que mudaram no jogo. */
-export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: Ended; device?: string; onHome: () => void; onAgain: () => void; sound: (s: Sound) => void }) {
+export function SessionEnd({
+  ended,
+  device,
+  sync,
+  onHome,
+  onAgain,
+  onHistory,
+  sound,
+}: {
+  ended: Ended;
+  device?: string;
+  /** Servidor e jogo, quando o sync está ligado: os saves que mudaram são enviados. */
+  sync?: { cfg: api.SyncCfg; game: api.GameRef };
+  onHome: () => void;
+  onAgain: () => void;
+  /** "Ver saves": o histórico do jogo (tela 13). */
+  onHistory?: () => void;
+  sound: (s: Sound) => void;
+}) {
   const [rows, setRows] = useState<SaveRow[] | null>(null);
   const [focus, setFocus] = useState(0);
+  // Envio ao servidor: undefined enquanto envia, null sem servidor.
+  const [sent, setSent] = useState<api.SyncReport | null | undefined>(sync ? undefined : null);
+  const [sendError, setSendError] = useState("");
+  useEffect(() => {
+    if (!sync) return;
+    const since = ended.startedAt - 5000;
+    api
+      .syncAfter(sync.cfg, sync.game, since)
+      .then((r) => {
+        // Sem servidor agora: fica na fila e sobe quando ele responder de novo.
+        if (r.offline) store.addPending({ game: sync.game, since });
+        else store.removePending(sync.game.romPath);
+        setSent(r);
+      })
+      .catch((e) => {
+        store.addPending({ game: sync.game, since });
+        setSendError(String(e));
+        setSent(null);
+      });
+    // Uma vez por sessão.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ended.startedAt]);
 
   useEffect(() => {
     // Folga de alguns segundos: o relógio do arquivo e o da sessão nem sempre batem.
@@ -222,14 +306,25 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
         // Códigos de disco achados pelos states desta sessão: os Detalhes passam a achar esses states.
         if (ended.game) store.addSerials(ended.game, f.serials ?? []);
         setRows([
-          ...f.saves.filter((s) => s.modified_ms >= since).map((s) => ({ name: fileName(s.path), path: `${relPath(s.path)} · alterado às ${store.formatClock(s.modified_ms)}` })),
-          ...f.states.filter((s) => s.modified_ms >= since).map((s) => ({ name: f.labels?.[s.path] ?? stateLabel(s.path), path: `${relPath(s.path)} · alterado às ${store.formatClock(s.modified_ms)}` })),
+          ...f.saves.filter((s) => s.modified_ms >= since).map((s) => ({ name: fileName(s.path), path: `${relPath(s.path)} · alterado às ${store.formatClock(s.modified_ms)}`, file: fileName(s.path), kind: "save" as const })),
+          ...f.states.filter((s) => s.modified_ms >= since).map((s) => ({ name: f.labels?.[s.path] ?? stateLabel(s.path), path: `${relPath(s.path)} · alterado às ${store.formatClock(s.modified_ms)}`, file: fileName(s.path), kind: "state" as const })),
         ]);
       })
       .catch(() => setRows([]));
   }, [ended.rom, ended.startedAt, ended.emuId, ended.names, ended.serials, ended.game]);
 
-  const actions = [onHome, onAgain];
+  const labels = ["Voltar ao início", "Jogar de novo", ...(onHistory ? ["Ver saves"] : [])];
+  const actions = [onHome, onAgain, ...(onHistory ? [onHistory] : [])];
+  /** Situação de cada arquivo no servidor, no selo à direita. */
+  const badgeOf = (r: SaveRow): { text: string; ok?: boolean } => {
+    if (sent === undefined) return { text: "Enviando…" };
+    if (sent === null) return { text: sendError ? "Não enviado" : "Só neste aparelho" };
+    if (sent.offline) return { text: "Na fila · sobe quando o servidor voltar" };
+    if (r.kind === "state") return sent.statesUp.includes(r.file) ? { text: "Enviado", ok: true } : { text: "Só neste aparelho" };
+    if (sent.save === "upload" || sent.save === "up_to_date") return { text: "Enviado", ok: true };
+    if (sent.save === "conflict") return { text: "Conflito: você escolhe ao jogar" };
+    return { text: "Só neste aparelho" };
+  };
   // Muitos states numa sessão: a lista rola com ▲▼, sem empurrar os botões para fora da tela.
   const listRef = useRef<HTMLDivElement>(null);
   const where = savesWhere(ended.emuId ?? "retroarch", ended.emuName ?? "RetroArch");
@@ -290,15 +385,17 @@ export function SessionEnd({ ended, device, onHome, onAgain, sound }: { ended: E
           <SaveItem name="Nenhum save mudou nesta sessão" path={`Procurei ${where}`} />
         ) : (
           <div className="save-scroll" ref={listRef}>
-            {rows.map((r) => (
-              <SaveItem key={r.name + r.path} {...r} badge="Só neste aparelho" />
-            ))}
+            {rows.map((r) => {
+              const b = badgeOf(r);
+              return <SaveItem key={r.name + r.path} name={r.name} path={r.path} badge={b.text} ok={b.ok} />;
+            })}
           </div>
         )}
+        {sendError && <SaveItem name="O envio ao servidor falhou" path={sendError} />}
       </section>
 
       <div className="session-actions">
-        {["Voltar ao início", "Jogar de novo"].map((label, i) => (
+        {labels.map((label, i) => (
           <button
             key={label}
             type="button"
