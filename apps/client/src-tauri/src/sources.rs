@@ -77,14 +77,13 @@ async fn ra_games(
         .ok()
         .and_then(|t| SystemTime::now().duration_since(t).ok())
         .is_some_and(|age| age < RA_LIST_TTL);
-    if fresh {
-        if let Ok(list) = std::fs::read(&file)
+    if fresh
+        && let Ok(list) = std::fs::read(&file)
             .map_err(|e| e.to_string())
             .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))
         {
             return Ok(list);
         }
-    }
     let url = format!(
         "{RA_API}/API_GetGameList.php?y={}&i={console}&h=1&f=1",
         enc(key)
@@ -546,11 +545,10 @@ pub fn igdb_platform(id: &str) -> Option<u32> {
 }
 
 pub(crate) async fn igdb_token(client: &reqwest::Client, login: &IgdbLogin) -> Result<String, String> {
-    if let Some((id, token, until)) = IGDB_TOKEN.lock().unwrap().clone() {
-        if id == login.client_id && SystemTime::now() < until {
+    if let Some((id, token, until)) = IGDB_TOKEN.lock().unwrap().clone()
+        && id == login.client_id && SystemTime::now() < until {
             return Ok(token);
         }
-    }
     let url = format!(
         "https://id.twitch.tv/oauth2/token?client_id={}&client_secret={}&grant_type=client_credentials",
         enc(&login.client_id),

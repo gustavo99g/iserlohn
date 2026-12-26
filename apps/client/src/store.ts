@@ -1,6 +1,9 @@
 // O que o app lembra entre uma abertura e outra: pastas, tempo de jogo e onde você parou.
 // Fica no localStorage da WebView, que o Android mantém junto com os dados do app.
 
+import { EMPTY } from "./libsync";
+import type { Shared } from "./libsync";
+
 export type PlayRecord = { system: string; totalMs: number; lastAt: number; sessions: number };
 
 const read = <T>(key: string, fallback: T): T => {
@@ -11,11 +14,21 @@ const read = <T>(key: string, fallback: T): T => {
     return fallback;
   }
 };
+const CACHE_KEY = "lib:cache";
 const write = (key: string, value: unknown) => {
+  const text = JSON.stringify(value);
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, text);
   } catch {
-    // sem espaço ou bloqueado: segue sem lembrar
+    // Sem espaço: a leitura guardada da biblioteca é de longe a maior e se refaz sozinha. Ela sai
+    // para o tempo de jogo, os favoritos e as coleções não deixarem de ser gravados.
+    if (key === CACHE_KEY) return;
+    try {
+      localStorage.removeItem(CACHE_KEY);
+      localStorage.setItem(key, text);
+    } catch {
+      // bloqueado: segue sem lembrar
+    }
   }
 };
 
@@ -33,19 +46,21 @@ export const saveFolders = (f: Folders) => write("lib:folders", f);
 
 /** Tempo de jogo e última vez, por caminho da ROM. */
 export const loadPlays = () => read<Record<string, PlayRecord>>("lib:plays", {});
-export function recordSession(path: string, system: string, durationMs: number, endedAt = Date.now()) {
+/** `durationMs` é o tempo com o console acordado, que pode ser menor que `endedAt - startedAt`. */
+export function recordSession(path: string, system: string, durationMs: number, startedAt: number, endedAt: number) {
   const plays = loadPlays();
   const prev = plays[path] ?? { system, totalMs: 0, lastAt: 0, sessions: 0 };
   plays[path] = { system, totalMs: prev.totalMs + durationMs, lastAt: endedAt, sessions: prev.sessions + 1 };
   write("lib:plays", plays);
   const log = loadSessions();
-  log.push({ game: path, system, startedAt: endedAt - durationMs, endedAt });
+  log.push({ game: path, system, startedAt, endedAt, playedMs: durationMs });
   write("lib:sessions", log.slice(-MAX_SESSIONS));
   return plays;
 }
 
 /** Cada sessão, para os números da semana (as mais antigas saem quando passa do limite). */
-export type Session = { game: string; system: string; startedAt: number; endedAt: number };
+export type Session = { game: string; system: string; startedAt: number; endedAt: number; playedMs?: number };
+export const sessionMs = (s: Session) => s.playedMs ?? s.endedAt - s.startedAt;
 const MAX_SESSIONS = 2000;
 export const loadSessions = () => read<Session[]>("lib:sessions", []);
 
@@ -94,7 +109,9 @@ export const formatDuration = (ms: number) => {
 export const formatClock = (at: number) => new Date(at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 export const formatWhen = (at: number) => {
-  const days = Math.floor((Date.now() - at) / 86400000);
+  // Dias do calendário, não blocos de 24 h: às 8h, o que foi às 23h40 já é "ontem".
+  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(Date.now()) - midnight(at)) / 86400000);
   if (days <= 0) return "hoje";
   if (days === 1) return "ontem";
   if (days < 30) return `há ${days} dias`;
@@ -153,8 +170,8 @@ export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 
 /** A última leitura da biblioteca, para o app abrir sem esperar o cartão SD. */
 export type LibraryCache<T> = { romsDir: string; mediaDir: string; at: number; library: T };
-export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>("lib:cache", null);
-export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write("lib:cache", c);
+export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>(CACHE_KEY, null);
+export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write(CACHE_KEY, c);
 
 /** Credenciais do scraper. Ficam só neste aparelho, nunca no código. */
 export type ScraperKeys = {
@@ -198,10 +215,23 @@ export type ReviewItem = { why: "missed" | "unsure"; note: string; at: number };
 export const loadScrapeReview = () => read<Record<string, ReviewItem>>("lib:scrape-review", {});
 export const saveScrapeReview = (r: Record<string, ReviewItem>) => write("lib:scrape-review", r);
 
-/** Coleções criadas por você (caminhos das ROMs). Ficam neste aparelho até o sync da 0.5. */
+/** Coleções criadas por você (caminhos das ROMs). Com servidor, iguais em todos os aparelhos (libsync.ts). */
 export type Collection = { id: string; name: string; games: string[]; createdAt: number };
 export const loadCollections = () => read<Collection[]>("lib:collections", []);
 export const saveCollections = (c: Collection[]) => write("lib:collections", c);
+
+/** O que o aparelho já combinou com o servidor sobre favoritos, coleções e tempo de jogo. */
+export const loadShared = () => read<Shared>("lib:shared", EMPTY);
+export const saveShared = (s: Shared) => write("lib:shared", s);
+/** Id deste aparelho no servidor, criado na primeira vez. O nome não serve: dois podem ter o mesmo. */
+export const deviceId = () => {
+  let id = read("lib:device-id", "");
+  if (!id) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+    write("lib:device-id", id);
+  }
+  return id;
+};
 
 /** Servidor de saves (0.5): endereço e token. Vazio, o app funciona só com o que está no aparelho. */
 export type Server = { url: string; token: string };

@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
@@ -94,6 +95,11 @@ private val KNOWN_EMULATORS = linkedMapOf(
 private const val PREFS = "iserlohn"
 private const val KEY_ROM = "running_rom"
 private const val KEY_STARTED = "running_started_at"
+/** Quando o Iserlohn voltou para a frente, até o JavaScript receber o aviso. */
+private const val KEY_ENDED = "running_ended_at"
+/** O relógio que para enquanto o console dorme, no começo e no fim: o tempo jogado de verdade. */
+private const val KEY_AWAKE = "running_awake_at"
+private const val KEY_AWAKE_END = "running_awake_end"
 /** Pacote do emulador a fechar quando o jogo acabar (só com a opção ligada). */
 private const val KEY_CLOSE = "running_close_pkg"
 
@@ -177,7 +183,8 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         val startedAt = System.currentTimeMillis()
-        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt)
+        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt).remove(KEY_ENDED)
+            .putLong(KEY_AWAKE, SystemClock.uptimeMillis())
             .putString(KEY_CLOSE, if (args.closeOnExit) args.packageName else null).apply()
 
         val ret = JSObject()
@@ -304,7 +311,8 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         val startedAt = System.currentTimeMillis()
-        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt)
+        prefs.edit().putString(KEY_ROM, args.romPath).putLong(KEY_STARTED, startedAt).remove(KEY_ENDED)
+            .putLong(KEY_AWAKE, SystemClock.uptimeMillis())
             .putString(KEY_CLOSE, if (args.closeOnExit) pkg else null).apply()
         val ret = JSObject()
         ret.put("startedAt", startedAt)
@@ -346,10 +354,37 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         super.onResume(activity)
         webView?.onResume()
         appState(true)
+        if (prefs.getString(KEY_ROM, null) == null) return
+        // A hora da volta fica guardada junto: se o JavaScript ainda não está ouvindo, a sessão
+        // termina aqui, e não quando ele carregar.
+        if (!prefs.contains(KEY_ENDED)) markEnd()
+        deliverExit()
+    }
+
+    private fun markEnd() {
+        prefs.edit().putLong(KEY_ENDED, System.currentTimeMillis())
+            .putLong(KEY_AWAKE_END, SystemClock.uptimeMillis()).apply()
+    }
+
+    /**
+     * Avisa o JavaScript que o jogo acabou. Quando o Android mata o Iserlohn durante o jogo, ele
+     * volta do zero e o `onResume` roda antes de a página carregar: sem ninguém ouvindo, o aviso
+     * se perderia (e com ele o tempo da sessão e o envio do save). Então ele só sai da memória
+     * depois de ter quem ouça; `registerListener` chama de novo quando a página carrega.
+     */
+    private fun deliverExit() {
         val rom = prefs.getString(KEY_ROM, null) ?: return
+        if (!prefs.contains(KEY_ENDED) || !hasListener("gameExited")) return
         val startedAt = prefs.getLong(KEY_STARTED, 0L)
+        val endedAt = prefs.getLong(KEY_ENDED, 0L)
         val close = prefs.getString(KEY_CLOSE, null)
-        prefs.edit().remove(KEY_ROM).remove(KEY_STARTED).remove(KEY_CLOSE).apply()
+        // Tempo com o console acordado: bloquear a tela no meio do jogo e voltar no dia seguinte não
+        // conta a noite. Se o console reiniciou, esse relógio recomeçou do zero: vale a hora.
+        val wall = maxOf(0L, endedAt - startedAt)
+        val awake = prefs.getLong(KEY_AWAKE_END, 0L) - prefs.getLong(KEY_AWAKE, Long.MAX_VALUE)
+        val duration = if (awake in 0L..wall) awake else wall
+        prefs.edit().remove(KEY_ROM).remove(KEY_STARTED).remove(KEY_ENDED).remove(KEY_CLOSE)
+            .remove(KEY_AWAKE).remove(KEY_AWAKE_END).apply()
         // O jogo acabou: fecha o emulador, que senão fica aberto em segundo plano. Espera uns
         // segundos para ele terminar de gravar o que grava ao sair da frente (onStop).
         if (!close.isNullOrBlank()) {
@@ -363,13 +398,25 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
             }, 3000)
         }
 
-        val endedAt = System.currentTimeMillis()
         val data = JSObject()
         data.put("romPath", rom)
         data.put("startedAt", startedAt)
         data.put("endedAt", endedAt)
-        data.put("durationMs", endedAt - startedAt)
+        data.put("durationMs", duration)
         trigger("gameExited", data)
+    }
+
+    @Command
+    override fun registerListener(invoke: Invoke) {
+        super.registerListener(invoke)
+        // A página só registra com o Iserlohn na frente. Se o onResume veio antes de o plugin
+        // carregar, a hora da volta ainda não foi guardada.
+        if (hasListener("gameExited")) {
+            if (prefs.getString(KEY_ROM, null) != null && !prefs.contains(KEY_ENDED)) {
+                markEnd()
+            }
+            deliverExit()
+        }
     }
 
     // Tela bloqueada, outro app na frente ou emulador aberto. A WebView nem sempre avisa o

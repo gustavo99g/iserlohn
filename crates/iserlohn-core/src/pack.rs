@@ -83,6 +83,33 @@ pub fn unpack(bytes: &[u8], into: &Path) -> Result<Vec<String>, String> {
     Ok(folders)
 }
 
+/// Como o `unpack`, mas as pastas do jogo ficam iguais às do pacote: sai de `into` a pasta de
+/// `current` (as do jogo no aparelho) que o pacote não tem, e o arquivo que sobrar nas que ele
+/// tem. Sem isso, um slot apagado em outro aparelho voltaria no próximo envio. Quem chama faz a
+/// cópia de segurança antes.
+pub fn unpack_exact(bytes: &[u8], into: &Path, current: &[PathBuf]) -> Result<Vec<String>, String> {
+    let files: Vec<PathBuf> = read_pack(bytes)?.into_iter().map(|(rel, _)| into.join(rel)).collect();
+    if files.is_empty() {
+        return Err("o pacote de saves veio vazio".into());
+    }
+    let folders = unpack(bytes, into)?;
+    for dir in current.iter().filter(|d| d.parent() == Some(into)) {
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if !folders.contains(&name) {
+            fs::remove_dir_all(dir).map_err(|e| format!("não tirei {}: {e}", dir.display()))?;
+        }
+    }
+    for folder in &folders {
+        for e in fs::read_dir(into.join(folder)).map_err(|e| e.to_string())?.flatten() {
+            let extra = e.file_type().is_ok_and(|t| t.is_file()) && !files.contains(&e.path());
+            if extra {
+                fs::remove_file(e.path()).map_err(|err| format!("não tirei {}: {err}", e.path().display()))?;
+            }
+        }
+    }
+    Ok(folders)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +146,6 @@ mod tests {
         p.push(b'x');
         assert!(read_pack(&p).is_err());
         assert!(read_pack(b"lixo").is_err());
-        assert!(read_pack(&MAGIC[..]).unwrap().is_empty());
+        assert!(read_pack(MAGIC).unwrap().is_empty());
     }
 }

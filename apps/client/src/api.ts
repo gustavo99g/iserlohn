@@ -1,4 +1,5 @@
 // Tipos e chamadas para o Rust. Os nomes batem com os structs do Rust (camelCase via serde).
+import type { Item } from "./libsync";
 import { invoke, addPluginListener, PluginListener, convertFileSrc } from "@tauri-apps/api/core";
 
 export type FoundSave = { path: string; size: number; modified_ms: number; sha1: string };
@@ -229,6 +230,8 @@ export type GameRef = {
   serials?: string[];
   discs?: string[];
   playMs?: number;
+  /** Núcleo do RetroArch que abre o jogo, para achar a pasta de saves dele. */
+  core?: string;
   /** Sincroniza os save states também. */
   states?: boolean;
 };
@@ -253,6 +256,14 @@ export const saveHistory = (cfg: SyncCfg, game: GameRef) => invoke<History>("sav
 export const restoreVersion = (cfg: SyncCfg, game: GameRef, hash: string) => invoke<SyncReport>("restore_version", { cfg, game, hash });
 /** null quando o servidor não respondeu. */
 export const syncOverview = (cfg: SyncCfg) => invoke<SaveVersion[] | null>("sync_overview", { cfg });
+/** Os ids de vários jogos de uma vez, de pares sistema e caminho. */
+export const gameKeys = (games: [string, string][]) => invoke<string[]>("game_keys", { games });
+/** Favoritos, coleções e tempo de jogo. null quando o servidor não respondeu ou é de uma versão sem isso. */
+export const librarySync = (cfg: SyncCfg, items: Item[]) => invoke<Item[] | null>("library_sync", { cfg, items });
+/** null quando o servidor não respondeu ou é de uma versão sem isso. */
+export const backupStatus = (cfg: SyncCfg) => invoke<{ ok_ms: number | null; failed_ms: number | null } | null>("backup_status", { cfg });
+/** O servidor respondeu, mas recusou o token (`WRONG_TOKEN` no sync.rs). */
+export const isWrongToken = (e: unknown) => String(e).includes("token errado");
 export const gameKey = (system: string, romPath: string) => invoke<string>("game_key", { system, romPath });
 
 // Loja (Explorar): catálogo de cada plataforma (apps/client/src-tauri/src/catalog.rs)

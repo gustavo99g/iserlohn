@@ -473,7 +473,7 @@ fn merge(system: &str, igdb: Option<&[serde_json::Value]>, dats: &HashMap<String
         }
         None => dats.iter().map(|(k, d)| from_dat(system, k, d)).collect(),
     };
-    games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    games.sort_by_key(|a| a.title.to_lowercase());
     games
 }
 
@@ -503,6 +503,10 @@ pub async fn catalog(app: tauri::AppHandle, system: String, igdb: Option<IgdbLog
     }
     let built = build(&system, igdb.filter(|_| has_igdb)).await;
     match built {
+        // O IGDB falhou agora e só vieram os DATs: o guardado, com notas e descrições, é melhor.
+        Ok(c) if has_igdb && c.source == "dat" && cached.as_ref().is_some_and(|k| k.source == "igdb" && k.version == VERSION) => {
+            Ok(cached.expect("conferido acima"))
+        }
         Ok(c) if !c.games.is_empty() => {
             std::fs::create_dir_all(path.parent().expect("tem pasta")).map_err(|e| e.to_string())?;
             let _ = std::fs::write(&path, serde_json::to_vec(&c).map_err(|e| e.to_string())?);

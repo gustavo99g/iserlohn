@@ -31,6 +31,16 @@ pub async fn ping_server(server: String, token: String) -> CmdResult<String> {
     }
 }
 
+/// Memória interna do aparelho. Fora do Android, `ISERLOHN_STORAGE` aponta outra pasta (testes).
+fn storage() -> PathBuf {
+    if !cfg!(target_os = "android")
+        && let Some(dir) = std::env::var_os("ISERLOHN_STORAGE")
+    {
+        return PathBuf::from(dir);
+    }
+    PathBuf::from("/storage/emulated/0")
+}
+
 /// Pastas onde o RetroArch costuma gravar saves neste sistema operacional.
 pub(crate) fn default_save_dirs(rom: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -39,11 +49,27 @@ pub(crate) fn default_save_dirs(rom: &Path) -> Vec<PathBuf> {
         dirs.push(parent.to_path_buf());
     }
     if cfg!(target_os = "android") {
-        dirs.push(PathBuf::from("/storage/emulated/0/RetroArch/saves"));
+        dirs.push(storage().join("RetroArch/saves"));
     } else if let Some(home) = std::env::var_os("HOME") {
         dirs.push(PathBuf::from(home).join(".config/retroarch/saves"));
     }
     dirs
+}
+
+/// O `retroarch.cfg`, quando o Android deixa ler: na pasta do RetroArch ou na de dados do app.
+pub(crate) fn retroarch_cfg() -> Option<String> {
+    let root = storage();
+    let mut files = vec![
+        root.join("RetroArch/retroarch.cfg"),
+        root.join("Android/data/com.retroarch.aarch64/files/retroarch.cfg"),
+        root.join("Android/data/com.retroarch/files/retroarch.cfg"),
+    ];
+    if !cfg!(target_os = "android")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        files.push(PathBuf::from(home).join(".config/retroarch/retroarch.cfg"));
+    }
+    files.iter().find_map(|f| std::fs::read_to_string(f).ok())
 }
 
 /// Procura o save da ROM nas pastas padrão e nas que vierem em `extra_dirs`.
@@ -73,7 +99,7 @@ pub(crate) fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
         dirs.push(parent.to_path_buf());
     }
     if cfg!(target_os = "android") {
-        dirs.push(PathBuf::from("/storage/emulated/0/RetroArch/states"));
+        dirs.push(storage().join("RetroArch/states"));
     } else if let Some(home) = std::env::var_os("HOME") {
         dirs.push(PathBuf::from(home).join(".config/retroarch/states"));
     }
@@ -86,7 +112,7 @@ pub(crate) fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
 pub(crate) fn duckstation_card_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if cfg!(target_os = "android") {
-        let root = PathBuf::from("/storage/emulated/0");
+        let root = storage();
         dirs.push(root.join("Android/data/com.github.stenzek.duckstation/files/memcards"));
         if let Ok(rd) = std::fs::read_dir(&root) {
             for e in rd.flatten() {
@@ -110,7 +136,7 @@ pub(crate) fn duckstation_card_dirs() -> Vec<PathBuf> {
 /// Pastas da memória interna cujo nome contém algum destes pedaços, com `sub` no fim
 /// (por exemplo `ARMSX2/memcards`, para quem mudou a pasta de dados do emulador).
 fn root_dirs_with(parts: &[&str], sub: &str) -> Vec<PathBuf> {
-    let root = PathBuf::from("/storage/emulated/0");
+    let root = storage();
     let Ok(rd) = std::fs::read_dir(&root) else {
         return Vec::new();
     };
@@ -125,7 +151,7 @@ fn root_dirs_with(parts: &[&str], sub: &str) -> Vec<PathBuf> {
 
 /// Pastas `PSP` do PPSSPP: a da raiz (padrão) e a dos dados do app (versões novas).
 pub(crate) fn ppsspp_dirs() -> Vec<PathBuf> {
-    let root = PathBuf::from("/storage/emulated/0");
+    let root = storage();
     vec![
         root.join("PSP"),
         root.join("Android/data/org.ppsspp.ppsspp/files/PSP"),
@@ -135,7 +161,7 @@ pub(crate) fn ppsspp_dirs() -> Vec<PathBuf> {
 
 /// Pastas de cartões de memória do ARMSX2 e do NetherSX2 (PCSX2).
 pub(crate) fn pcsx2_card_dirs() -> Vec<PathBuf> {
-    let root = PathBuf::from("/storage/emulated/0/Android/data");
+    let root = storage().join("Android/data");
     let mut dirs: Vec<PathBuf> = [
         "com.armsx2",
         "come.nanodata.armsx2",
@@ -202,11 +228,10 @@ pub async fn game_saves(
         .chain(discs.iter())
         .filter(|_| by_code)
     {
-        if let Some(s) = iserlohn_core::saves::disc_serial(Path::new(disc)) {
-            if !serials.contains(&s) {
+        if let Some(s) = iserlohn_core::saves::disc_serial(Path::new(disc))
+            && !serials.contains(&s) {
                 serials.push(s);
             }
-        }
     }
     // DuckStation: o cabeçalho dos states tem o título, então acha os códigos mesmo sem imagem legível.
     if emu == "duckstation" {
@@ -388,7 +413,7 @@ pub fn list_dir(path: String) -> CmdResult<Vec<DirEntry>> {
             }
         })
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     Ok(out)
 }
 
@@ -654,17 +679,15 @@ fn make_thumb(path: &str, width: u32, blur: bool, dir: &Path) -> CmdResult<Thumb
     let out = dir.join(format!("{key}.jpg"));
     let size_file = dir.join(format!("{key}.size"));
 
-    if let (true, Ok(size)) = (out.exists(), std::fs::read_to_string(&size_file)) {
-        if let Some((w, hh)) = size.trim().split_once('x') {
-            if let (Ok(w), Ok(hh)) = (w.parse(), hh.parse()) {
+    if let (true, Ok(size)) = (out.exists(), std::fs::read_to_string(&size_file))
+        && let Some((w, hh)) = size.trim().split_once('x')
+            && let (Ok(w), Ok(hh)) = (w.parse(), hh.parse()) {
                 return Ok(Thumb {
                     path: out.to_string_lossy().into_owned(),
                     width: w,
                     height: hh,
                 });
             }
-        }
-    }
 
     let img = image::ImageReader::open(path)
         .map_err(|e| e.to_string())?
