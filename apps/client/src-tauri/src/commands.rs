@@ -56,6 +56,22 @@ pub(crate) fn default_save_dirs(rom: &Path) -> Vec<PathBuf> {
     dirs
 }
 
+/// O `retroarch.cfg`, quando o Android deixa ler: na pasta do RetroArch ou na de dados do app.
+pub(crate) fn retroarch_cfg() -> Option<String> {
+    let root = storage();
+    let mut files = vec![
+        root.join("RetroArch/retroarch.cfg"),
+        root.join("Android/data/com.retroarch.aarch64/files/retroarch.cfg"),
+        root.join("Android/data/com.retroarch/files/retroarch.cfg"),
+    ];
+    if !cfg!(target_os = "android")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        files.push(PathBuf::from(home).join(".config/retroarch/retroarch.cfg"));
+    }
+    files.iter().find_map(|f| std::fs::read_to_string(f).ok())
+}
+
 /// Procura o save da ROM nas pastas padrão e nas que vierem em `extra_dirs`.
 #[tauri::command]
 pub fn find_saves(rom_path: String, extra_dirs: Vec<String>) -> Vec<FoundSave> {
@@ -212,11 +228,10 @@ pub async fn game_saves(
         .chain(discs.iter())
         .filter(|_| by_code)
     {
-        if let Some(s) = iserlohn_core::saves::disc_serial(Path::new(disc)) {
-            if !serials.contains(&s) {
+        if let Some(s) = iserlohn_core::saves::disc_serial(Path::new(disc))
+            && !serials.contains(&s) {
                 serials.push(s);
             }
-        }
     }
     // DuckStation: o cabeçalho dos states tem o título, então acha os códigos mesmo sem imagem legível.
     if emu == "duckstation" {
@@ -398,7 +413,7 @@ pub fn list_dir(path: String) -> CmdResult<Vec<DirEntry>> {
             }
         })
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     Ok(out)
 }
 
@@ -664,17 +679,15 @@ fn make_thumb(path: &str, width: u32, blur: bool, dir: &Path) -> CmdResult<Thumb
     let out = dir.join(format!("{key}.jpg"));
     let size_file = dir.join(format!("{key}.size"));
 
-    if let (true, Ok(size)) = (out.exists(), std::fs::read_to_string(&size_file)) {
-        if let Some((w, hh)) = size.trim().split_once('x') {
-            if let (Ok(w), Ok(hh)) = (w.parse(), hh.parse()) {
+    if let (true, Ok(size)) = (out.exists(), std::fs::read_to_string(&size_file))
+        && let Some((w, hh)) = size.trim().split_once('x')
+            && let (Ok(w), Ok(hh)) = (w.parse(), hh.parse()) {
                 return Ok(Thumb {
                     path: out.to_string_lossy().into_owned(),
                     width: w,
                     height: hh,
                 });
             }
-        }
-    }
 
     let img = image::ImageReader::open(path)
         .map_err(|e| e.to_string())?

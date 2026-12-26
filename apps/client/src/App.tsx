@@ -19,6 +19,7 @@ import { EmuMissing, EmuPicker, EmulatorsScreen } from "./Emulators";
 import { Sound, playSound } from "./sound";
 import * as store from "./store";
 import { Action, useInput } from "./useInput";
+import { useLibrarySync } from "./useLibrarySync";
 import "./App.css";
 import "./Library.css";
 
@@ -43,6 +44,7 @@ const emuOf = (g: api.Game, l: Launcher) => ({
   id: l.kind === "app" ? l.app.id : "retroarch",
   name: l.kind === "app" ? l.app.name : "RetroArch",
   names: [titleOf(g), g.stem, ...(g.discs ?? []).map((d) => d.split("/").pop() ?? d)],
+  core: l.kind === "retroarch" ? l.core : undefined,
 });
 
 /** Gênero principal ("Role Playing Game / Action" -> "Role Playing Game"). */
@@ -91,7 +93,8 @@ export default function App() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [letter, setLetter] = useState("");
-  const [plays, setPlays] = useState(store.loadPlays);
+  /** Tempo de jogo só deste aparelho; `plays`, mais abaixo, soma os outros. */
+  const [ownPlays, setPlays] = useState(store.loadPlays);
   const [favs, setFavs] = useState(store.loadFavs);
   const [hidden, setHidden] = useState(store.loadHidden);
   const [filters, setFilters] = useState<Record<string, Filter>>({});
@@ -132,11 +135,15 @@ export default function App() {
   const [server, setServer] = useState(store.loadServer);
   const [cloud, setCloud] = useState<Set<string> | null>(null);
   const [cloudOff, setCloudOff] = useState(false);
+  // O servidor respondeu, mas recusou o token: tentar de novo não resolve, é preciso trocar.
+  const [wrongToken, setWrongToken] = useState(false);
   const [pending, setPending] = useState(() => store.loadPending().length);
   const [conflict, setConflict] = useState<null | { open: NonNullable<typeof opening>; report: api.SyncReport }>(null);
   const [history, setHistory] = useState<null | { title: string; game: api.GameRef }>(null);
   const libraryRef = useRef(library);
   libraryRef.current = library;
+
+  const plays = useLibrarySync({ library, online: !!server.url && !cloudOff && active, favs, collections, plays: ownPlays, onFavs: setFavs, onCollections: setCollections });
 
   useEffect(() => store.saveNav(nav), [nav]);
   useEffect(() => store.savePrefs(prefs), [prefs]);
@@ -148,7 +155,7 @@ export default function App() {
   const sound = (s: Sound) => prefs.sounds && playSound(s);
   const cfg = server.url ? store.syncCfg(prefs) : null;
   /** O jogo do jeito que o sync de saves precisa (o emulador é o que abre ele agora). */
-  const gameRef = (g: Entry, emu: { id: string; names: string[] }): api.GameRef => ({
+  const gameRef = (g: Entry, emu: { id: string; names: string[]; core?: string }): api.GameRef => ({
     romPath: g.path,
     system: g.system,
     title: titleOf(g),
@@ -156,7 +163,9 @@ export default function App() {
     names: emu.names,
     serials: store.serialsOf(g.path),
     discs: g.discs ?? undefined,
-    playMs: plays[g.path]?.totalMs,
+    // O servidor mostra o tempo de cada aparelho ao lado do save dele.
+    playMs: ownPlays[g.path]?.totalMs,
+    core: emu.core,
     states: prefs.syncStates,
   });
   /** Histórico de saves (tela 13) do jogo, com o emulador escolhido para ele. */
@@ -180,6 +189,7 @@ export default function App() {
       .then(async (v) => {
         setCloud(v ? new Set(v.map((x) => x.hash)) : null);
         setCloudOff(!v);
+        setWrongToken(false);
         if (!v) return;
         // O servidor voltou: envia o que ficou na fila no fim das sessões sem rede.
         let sent = false;
@@ -193,7 +203,10 @@ export default function App() {
         setPending(store.loadPending().length);
         if (sent) api.syncOverview(c).then((v2) => v2 && setCloud(new Set(v2.map((x) => x.hash)))).catch(() => {});
       })
-      .catch(() => setCloudOff(true));
+      .catch((e) => {
+        setCloudOff(true);
+        setWrongToken(api.isWrongToken(e));
+      });
   }, []);
   // Servidor fora (17c): tenta de novo a cada 20 s enquanto o app está na frente.
   useEffect(() => {
@@ -303,7 +316,7 @@ export default function App() {
         const g = find(path);
         return g ? titleOf(g) : displayTitle(path.split("/").pop()?.replace(/\.[^.]+$/, "") ?? path);
       };
-      const plays = store.recordSession(game, running.system, e.durationMs, e.endedAt);
+      const plays = store.recordSession(game, running.system, e.durationMs, e.startedAt, e.endedAt);
       setPlays(plays);
       const since = store.weekStart(e.endedAt);
       const week = store.loadSessions().filter((s) => s.endedAt >= since);
@@ -313,12 +326,12 @@ export default function App() {
         system: running.system,
         title: title(game),
         rom: running.path,
-        startedAt: e.endedAt - e.durationMs,
+        startedAt: e.startedAt,
         endedAt: e.endedAt,
         durationMs: e.durationMs,
         totalMs: plays[game].totalMs,
         sessions: plays[game].sessions,
-        week: { ms: week.reduce((t, s) => t + (s.endedAt - s.startedAt), 0), games: new Set(week.map((s) => s.game)).size },
+        week: { ms: week.reduce((t, s) => t + store.sessionMs(s), 0), games: new Set(week.map((s) => s.game)).size },
         cover: find(game)?.media.cover ?? undefined,
         emuId: running.emuId,
         emuName: running.emuName,
@@ -957,7 +970,9 @@ export default function App() {
     when: `Jogado ${store.formatWhen(plays[lastPlayed.path].lastAt)}`,
     note: !server.url
       ? "O save fica neste aparelho. Ligue o servidor nas Configurações para abrir em qualquer aparelho."
-      : cloudOff
+      : wrongToken
+        ? "O servidor recusou o token. Confira nas Configurações."
+        : cloudOff
         ? "O servidor está fora do ar agora. O save vai para ele quando voltar."
         : "Os saves vão para o servidor ao fechar o jogo. Abre em qualquer aparelho.",
   };
@@ -1267,7 +1282,7 @@ export default function App() {
   }
   if (conflict && cfg) {
     const g = conflict.open.game;
-    const ref = gameRef(g, { id: conflict.open.op.emuId, names: conflict.open.op.names });
+    const ref = gameRef(g, { id: conflict.open.op.emuId, names: conflict.open.op.names, core: conflict.open.op.core });
     return (
       <Stage>
         <Conflict
@@ -1276,7 +1291,7 @@ export default function App() {
           fanart={g.media.fanart ?? g.media.screenshot}
           device={prefs.deviceName || "aparelho"}
           report={conflict.report}
-          localPlayMs={plays[g.path]?.totalMs}
+          localPlayMs={ownPlays[g.path]?.totalMs}
           sound={sound}
           onCancel={() => setConflict(null)}
           onResolve={async (keep) => {
@@ -1312,7 +1327,7 @@ export default function App() {
     return (
       <Stage>
         <SessionEnd
-          ended={ended}
+          ended={{ ...ended, totalMs: plays[ended.game]?.totalMs ?? ended.totalMs, sessions: plays[ended.game]?.sessions ?? ended.sessions }}
           device={prefs.deviceName}
           sync={
             cfg
@@ -1366,7 +1381,7 @@ export default function App() {
           opening={opening.op}
           onLaunch={() => launch(g, opening.rom, opening.l, opening.pkg)}
           onCancel={() => setOpening(null)}
-          sync={cfg ? { cfg, game: gameRef(g, { id: opening.op.emuId, names: opening.op.names }) } : undefined}
+          sync={cfg ? { cfg, game: gameRef(g, { id: opening.op.emuId, names: opening.op.names, core: opening.op.core }) } : undefined}
           onConflict={(report) => {
             setConflict({ open: opening, report });
             setOpening(null);
@@ -1527,7 +1542,7 @@ export default function App() {
           loading={catLoading}
           owned={owned}
           wished={wished}
-          syncState={!server.url ? "none" : cloudOff ? "off" : "ok"}
+          syncState={!server.url ? "none" : wrongToken ? "token" : cloudOff ? "off" : "ok"}
           paused={storeStack.length > 0 || !active || !!emuPick || !!viewer}
           menuOpen={startMenu}
           onMenu={() => setStartMenu(!startMenu)}
@@ -1568,7 +1583,7 @@ export default function App() {
           onDetails={() => setDetails(true)}
           onFav={() => game && toggleFav(game)}
           empty={{ dir: `${folders.romsDir || "games"}/${shelf.id}`, onRescan: scan, onFolders: () => setSetup({ step: 1 }), sound }}
-          offline={cloudOff && server.url ? { pending: Math.max(pending, store.loadPending().length) } : undefined}
+          offline={cloudOff && server.url ? { wrongToken, pending: Math.max(pending, store.loadPending().length) } : undefined}
           onBack={toSystems}
           onMove={(d) => moveShelf(d, "games")}
         />
@@ -1970,7 +1985,7 @@ function Games({
   /** Sistema sem jogos (17b): pasta onde os jogos deveriam estar e as ações da tela vazia. */
   empty: { dir: string; onRescan: () => void; onFolders: () => void; sound: (s: Sound) => void };
   /** Servidor configurado e fora do ar (17c): a faixa de aviso, com os saves na fila. */
-  offline?: { pending: number };
+  offline?: { pending: number; wrongToken: boolean };
 }) {
   const g = shelf.games[index];
   const gridRef = useRef<HTMLDivElement>(null);
@@ -2056,12 +2071,12 @@ function Games({
       {offline && (
         <div className="offline-bar" role="status">
           <span className="dot" />
-          <span className="strong">Sem conexão com o servidor</span>
+          <span className="strong">{offline.wrongToken ? "O servidor recusou o token" : "Sem conexão com o servidor"}</span>
           <span className="dim">
             Dá para jogar o que está no aparelho.
-            {offline.pending > 0 ? ` ${offline.pending === 1 ? "O save novo será enviado" : `Os ${offline.pending} saves novos serão enviados`} quando a conexão voltar.` : " Os saves novos sobem quando a conexão voltar."}
+            {offline.pending > 0 ? ` ${offline.pending === 1 ? "O save novo será enviado" : `Os ${offline.pending} saves novos serão enviados`} ${offline.wrongToken ? "com o token certo" : "quando a conexão voltar"}.` : ` Os saves novos sobem ${offline.wrongToken ? "com o token certo" : "quando a conexão voltar"}.`}
           </span>
-          <span className="dim retry">Tentando de novo a cada 20 s</span>
+          <span className="dim retry">{offline.wrongToken ? "Troque em Configurações, Servidor" : "Tentando de novo a cada 20 s"}</span>
         </div>
       )}
 

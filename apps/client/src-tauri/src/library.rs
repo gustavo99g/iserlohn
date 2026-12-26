@@ -1,8 +1,9 @@
 //! Biblioteca local: varre a pasta de ROMs (uma subpasta por sistema, nomes do ES-DE)
 //! e liga cada jogo às mídias que o ES-DE já baixou.
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use iserlohn_core::models::rom_name;
+use std::path::{Path, PathBuf};
 
 /// O que o app pede para cada sistema: a pasta e as extensões que contam como jogo.
 #[derive(Debug, Deserialize)]
@@ -219,10 +220,69 @@ fn index_with(dir: &Path, exts: &[&str]) -> HashMap<String, String> {
         .collect()
 }
 
-/// Arquivos citados dentro dos `.m3u` (os discos), para não aparecerem como jogos separados.
-fn m3u_members(dir: &Path, m3us: &[String]) -> HashSet<String> {
+/// Até onde procurar jogos dentro da pasta do sistema (`psx/RPG/Jogo (USA)/Jogo (USA).cue`).
+const MAX_DEPTH: usize = 3;
+
+/// Pastas que não têm jogos: BIOS, atualizações, artes, saves e o que os emuladores guardam junto.
+fn skip_dir(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.starts_with('.')
+        || n.contains("update")
+        || n.contains("dlc")
+        || matches!(
+            n.as_str(),
+            "bios" | "system" | "firmware" | "keys" | "mods" | "cheats" | "patches" | "textures" | "shaders" | "saves"
+                | "savedata" | "savefiles" | "states" | "savestates" | "memcards" | "media" | "images" | "covers"
+                | "videos" | "manuals" | "screenshots" | "downloaded_media"
+        )
+}
+
+/// Os jogos da pasta do sistema e das subpastas, pelo caminho a partir dela. Os da própria pasta
+/// vêm primeiro. Como no ES-DE, uma pasta com `noload.txt` fica de fora.
+fn rom_files(dir: &Path, exts: &HashSet<String>) -> Vec<PathBuf> {
+    fn walk(base: &Path, rel: &Path, depth: usize, exts: &HashSet<String>, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(base.join(rel)) else {
+            return;
+        };
+        let (mut files, mut dirs) = (Vec::new(), Vec::new());
+        for e in rd.filter_map(|e| e.ok()) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.eq_ignore_ascii_case("noload.txt") && depth > 0 {
+                return;
+            }
+            // `file_type` vem da listagem: não abre arquivo por arquivo no cartão.
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                if !skip_dir(&name) {
+                    dirs.push(name);
+                }
+            } else if !name.starts_with('.')
+                && Path::new(&name)
+                    .extension()
+                    .is_some_and(|x| exts.contains(&x.to_string_lossy().to_lowercase()))
+            {
+                files.push(name);
+            }
+        }
+        files.sort_by_key(|n| n.to_lowercase());
+        dirs.sort_by_key(|n| n.to_lowercase());
+        out.extend(files.into_iter().map(|n| rel.join(n)));
+        if depth < MAX_DEPTH {
+            for d in dirs {
+                walk(base, &rel.join(d), depth + 1, exts, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, Path::new(""), 0, exts, &mut out);
+    out
+}
+
+/// Arquivos citados dentro dos `.m3u` (os discos), para não aparecerem como jogos separados: o
+/// caminho a partir da pasta do sistema, em minúsculas.
+fn m3u_members(dir: &Path, m3us: &[&PathBuf]) -> HashSet<String> {
     let mut out = HashSet::new();
     for m in m3us {
+        let here = m.parent().unwrap_or(Path::new(""));
         let Ok(text) = std::fs::read_to_string(dir.join(m)) else {
             continue;
         };
@@ -231,10 +291,13 @@ fn m3u_members(dir: &Path, m3us: &[String]) -> HashSet<String> {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            // Pode vir com subpasta ("discos/jogo (Disc 1).chd"): guardamos o nome e o caminho.
-            out.insert(line.to_lowercase());
-            if let Some(name) = Path::new(line).file_name() {
-                out.insert(name.to_string_lossy().to_lowercase());
+            // Pode vir com subpasta ("discos/jogo (Disc 1).chd", "./jogo.chd"): guardamos o caminho
+            // e o nome ao lado do `.m3u`.
+            let line = line.replace('\\', "/");
+            let member = Path::new(line.trim_start_matches("./"));
+            out.insert(here.join(member).to_string_lossy().to_lowercase());
+            if let Some(name) = member.file_name() {
+                out.insert(here.join(name).to_string_lossy().to_lowercase());
             }
         }
     }
@@ -329,36 +392,38 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
     let dir = roms.join(&spec.id);
     let exts: HashSet<String> = spec.extensions.iter().map(|e| e.to_lowercase()).collect();
 
-    let mut files: Vec<String> = std::fs::read_dir(&dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| !n.starts_with('.'))
-                .filter(|n| {
-                    Path::new(n)
-                        .extension()
-                        .is_some_and(|x| exts.contains(&x.to_string_lossy().to_lowercase()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    files.sort_by_key(|n| n.to_lowercase());
-
-    let m3us: Vec<String> = files
+    let files = rom_files(&dir, &exts);
+    let subdirs: BTreeSet<&Path> = files
         .iter()
-        .filter(|n| n.to_lowercase().ends_with(".m3u"))
-        .cloned()
+        .filter_map(|f| f.parent())
+        .filter(|p| !p.as_os_str().is_empty())
+        .collect();
+
+    let m3us: Vec<&PathBuf> = files
+        .iter()
+        .filter(|f| f.extension().is_some_and(|x| x.eq_ignore_ascii_case("m3u")))
         .collect();
     let members = m3u_members(&dir, &m3us);
 
-    // Um `.cue` com o mesmo nome de um `.chd` ou dois formatos do mesmo jogo: fica o primeiro.
+    // Um `.cue` com o mesmo nome de um `.chd` ou dois formatos do mesmo jogo: fica o primeiro. Vale
+    // também entre pastas: o save no servidor é pelo nome, e dois iguais dividiriam o mesmo.
     let mut seen_stems = HashSet::new();
 
     let mdir = media.join(&spec.id);
     // As artes do scraper próprio (memória do app) passam na frente das do ES-DE.
     let odir = own.map(|o| o.join(&spec.id));
+    // O ES-DE repete nas artes as subpastas das ROMs (`covers/RPG/Jogo.png`).
+    let esde = |sub: &str, exts: &[&str]| {
+        let mut idx = index_with(&mdir.join(sub), exts);
+        for d in &subdirs {
+            for (stem, path) in index_with(&mdir.join(sub).join(d), exts) {
+                idx.entry(stem).or_insert(path);
+            }
+        }
+        idx
+    };
     let art = |sub: &str| {
-        let mut idx = media_index(&mdir.join(sub));
+        let mut idx = esde(sub, IMAGE_EXT);
         if let Some(o) = &odir {
             idx.extend(media_index(&o.join(sub)));
         }
@@ -369,7 +434,7 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
     let shots = art("screenshots");
     let marquees = art("marquees");
     let titles = art("titlescreens");
-    let videos = index_with(&mdir.join("videos"), VIDEO_EXT);
+    let videos = esde("videos", VIDEO_EXT);
     let scraped_meta = odir
         .as_ref()
         .map(|o| own_meta(&o.join("meta")))
@@ -382,34 +447,30 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
             } else {
                 IMAGE_EXT
             };
-            (*label, index_with(&mdir.join(dir), exts))
+            (*label, esde(dir, exts))
         })
         .collect();
 
     let mut games: Vec<Game> = Vec::new();
     // Discos soltos do mesmo jogo: nome sem o "(Disc N)" -> posição em `games` e número de cada disco.
     let mut groups: HashMap<String, (usize, Vec<(u32, String)>)> = HashMap::new();
-    for name in files {
-        if members.contains(&name.to_lowercase()) {
+    for rel in &files {
+        if members.contains(&rel.to_string_lossy().to_lowercase()) {
             continue;
         }
-        let path = dir.join(&name);
-        let file_stem = path
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+        let path = dir.join(rel);
+        let name = rel.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        let file_stem = rom_name(&path);
         if !seen_stems.insert(file_stem.to_lowercase()) {
             continue;
         }
         let path_str = path.to_string_lossy().into_owned();
         let disc = disc_of(&file_stem);
-        if let Some((base, n)) = &disc {
-            if let Some((_, discs)) = groups.get_mut(&base.to_lowercase()) {
+        if let Some((base, n)) = &disc
+            && let Some((_, discs)) = groups.get_mut(&base.to_lowercase()) {
                 discs.push((*n, path_str));
                 continue;
             }
-        }
         // O ES-DE costuma raspar a mídia com o nome do disco; tenta o nome do jogo e depois o do disco.
         let stem = disc
             .as_ref()
@@ -439,7 +500,7 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
                 .collect(),
         };
         let meta = match (
-            gamelist.get(&name.to_lowercase()),
+            gamelist.get(&name),
             pick_meta(&scraped_meta, &stem, &file_stem),
         ) {
             (Some(g), Some(o)) => {
@@ -515,6 +576,42 @@ mod tests {
         // Com um emulador alternativo escolhido no ES-DE, o arquivo tem dois elementos na raiz.
         let xml = "<?xml version=\"1.0\"?>\n<alternativeEmulator>\n\t<label>DuckStation (Standalone)</label>\n</alternativeEmulator>\n<gameList>\n\t<game>\n\t\t<path>./Jogo.chd</path>\n\t\t<name>Jogo</name>\n\t</game>\n</gameList>\n";
         assert_eq!(parse_gamelist(xml)["jogo.chd"].name.as_deref(), Some("Jogo"));
+    }
+
+    #[test]
+    fn jogos_em_subpastas() {
+        let tmp = std::env::temp_dir().join(format!("iserlohn-sub-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let touch = |p: &str, text: &str| {
+            let f = tmp.join(p);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, text).unwrap();
+        };
+        touch("games/psx/Solto.chd", "");
+        touch("games/psx/RPG/Jogo/Jogo.cue", "");
+        touch("games/psx/RPG/Jogo/Jogo.bin", "");
+        // Como o ES-DE: a pasta "Multi.m3u" com o arquivo e os discos dentro.
+        touch("games/psx/Multi.m3u/Multi.m3u", "./Multi (Disc 1).chd\nMulti (Disc 2).chd\n");
+        touch("games/psx/Multi.m3u/Multi (Disc 1).chd", "");
+        touch("games/psx/Multi.m3u/Multi (Disc 2).chd", "");
+        touch("games/psx/Duplo (Disc 1)/Duplo (Disc 1).cue", "");
+        touch("games/psx/Duplo (Disc 2)/Duplo (Disc 2).cue", "");
+        touch("games/psx/Shenmue/disc.cue", "");
+        // Ficam de fora: pasta de atualizações, a que tem noload.txt, oculta, funda demais e repetido.
+        touch("games/psx/Updates/Patch.chd", "");
+        touch("games/psx/Guardados/noload.txt", "");
+        touch("games/psx/Guardados/Velho.chd", "");
+        touch("games/psx/.lixo/Oculto.chd", "");
+        touch("games/psx/a/b/c/d/Fundo.chd", "");
+        touch("games/psx/Copia/Solto.chd", "");
+        touch("media/psx/covers/RPG/Jogo/Jogo.png", "");
+        let spec = SystemSpec { id: "psx".into(), extensions: vec!["m3u".into(), "chd".into(), "cue".into()] };
+        let out = scan(tmp.join("games").to_str().unwrap(), tmp.join("media").to_str().unwrap(), None, &[spec]).unwrap();
+        let names: Vec<_> = out[0].games.iter().map(|g| g.stem.as_str()).collect();
+        assert_eq!(names, ["Solto", "Duplo", "Multi", "Jogo", "Shenmue"]);
+        assert_eq!(out[0].games[1].discs.len(), 2);
+        assert!(out[0].games[3].media.cover.is_some());
+        fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

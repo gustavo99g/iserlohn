@@ -473,7 +473,7 @@ fn merge(system: &str, igdb: Option<&[serde_json::Value]>, dats: &HashMap<String
         }
         None => dats.iter().map(|(k, d)| from_dat(system, k, d)).collect(),
     };
-    games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    games.sort_by_key(|a| a.title.to_lowercase());
     games
 }
 

@@ -1,6 +1,6 @@
 # Servidor na VPS
 
-O servidor guarda os saves de todos os aparelhos, com histórico, e a lista de desejos da loja. Ele roda na VPS com Docker: Postgres, o servidor (Rust + Axum) e, se você quiser, o backup diário no Google Drive.
+O servidor guarda os saves de todos os aparelhos, com histórico, a lista de desejos da loja, os favoritos, as coleções e o tempo de jogo. Ele roda na VPS com Docker: Postgres, o servidor (Rust + Axum) e, se você quiser, o backup diário no Google Drive.
 
 O servidor atende só em `127.0.0.1:8099` (`SERVER_PORT`), nunca direto na internet, e todo pedido precisa do `API_TOKEN`. O HTTPS fica com um proxy na frente:
 
@@ -26,6 +26,8 @@ No `.env`, preencha:
 | `SERVER_PORT` | Porta do servidor em `127.0.0.1` (padrão 8099). Troque se já estiver em uso |
 | `DOMAIN` | Só com o perfil `https`: endereço da VPS. Sem domínio próprio, use o IP com sslip.io: `203.0.113.7` vira `203-0-113-7.sslip.io` |
 | `SAVE_HISTORY` | Quantas versões de cada save ficam no histórico (padrão 10) |
+
+O `docker compose ps` mostra o servidor como `healthy` quando ele responde e fala com o banco. Ele roda com um usuário sem privilégios (uid 10001), que passa a ser o dono de `./data/saves`: para mexer nos arquivos à mão, use `sudo`.
 
 Depois:
 
@@ -91,7 +93,9 @@ O nome do aparelho (mesma seção) aparece no histórico e na tela de conflito, 
 O backup é um contêiner à parte (perfil `backup`). Uma vez por dia, na hora `BACKUP_HOUR` (fuso `TZ`), ele:
 
 - grava um `pg_dump` do banco em `<BACKUP_REMOTE>/db/iserlohn-AAAA-MM-DD.sql.gz` e apaga os de mais de `BACKUP_DAYS` dias;
-- espelha a pasta de saves em `<BACKUP_REMOTE>/saves`. O que sai do espelho vai para `<BACKUP_REMOTE>/apagados/AAAA-MM-DD`, então nada some de vez.
+- espelha a pasta de saves em `<BACKUP_REMOTE>/saves`. O que sai do espelho vai para `<BACKUP_REMOTE>/apagados/AAAA-MM-DD`, então nada some na hora. As pastas de `apagados` com mais de `DELETED_DAYS` dias (padrão 90; `0` guarda para sempre) são limpas.
+
+O app mostra em **Configurações → Servidor e saves → Backup do servidor** quando foi o último que deu certo, e avisa se ele falhou ou parou. O backup anota isso em `./data/backup`.
 
 ### Criar o acesso ao Drive
 
@@ -136,15 +140,18 @@ git pull
 docker compose up -d --build
 ```
 
+Com o backup ligado, atualize também ele: `docker compose --profile backup up -d --build`.
+
 As migrações do banco rodam sozinhas quando o servidor sobe.
 
 ## API
 
-Todas as rotas, menos `/health`, pedem `Authorization: Bearer <API_TOKEN>`.
+Todas as rotas, menos `/health` e `/health/db`, pedem `Authorization: Bearer <API_TOKEN>`.
 
 | Rota | O que faz |
 |---|---|
 | `GET /health` | `ok` |
+| `GET /health/db` | `ok` se o banco também responde |
 | `GET /auth/check` | Confere o token |
 | `GET /saves` | A versão mais recente de cada save e state de todos os jogos |
 | `GET /games/{id}/saves?kind=save` | Histórico de um jogo |
@@ -153,5 +160,7 @@ Todas as rotas, menos `/health`, pedem `Authorization: Bearer <API_TOKEN>`.
 | `GET /games/{id}/saves/{hash}/file` | O arquivo de uma versão |
 | `POST /games/{id}/saves/{hash}/restore` | Volta uma versão antiga (ela vira a mais recente) |
 | `GET /wishlist`, `PUT /wishlist/{id}`, `DELETE /wishlist/{id}` | Lista de desejos |
+| `GET /library`, `PUT /library` | Favoritos, coleções e tempo de jogo. O `PUT` recebe os itens que mudaram (`id`, `item`, `at_ms`), a mudança mais nova ganha, e devolve a lista toda |
+| `GET /backup` | Quando o backup deu certo e quando falhou pela última vez |
 
 O id do jogo é `sistema-nome` (por exemplo `snes-chrono-trigger`), a partir do nome do arquivo, para o mesmo jogo bater entre aparelhos.

@@ -83,11 +83,22 @@ export function Settings({
   const [editing, setEditing] = useState<null | "folders" | "keys" | "server">(null);
   // O que o servidor guarda (GET /saves): null enquanto pergunta, false se não respondeu.
   const [stored, setStored] = useState<api.SaveVersion[] | null | false>(null);
+  const [wrongToken, setWrongToken] = useState(false);
+  const [backup, setBackup] = useState<Awaited<ReturnType<typeof api.backupStatus>>>(null);
   useEffect(() => {
     const cfg = store.syncCfg(prefs);
+    setBackup(null);
+    setWrongToken(false);
     if (!cfg) return setStored(false);
     setStored(null);
-    api.syncOverview(cfg).then((v) => setStored(v ?? false)).catch(() => setStored(false));
+    api
+      .syncOverview(cfg)
+      .then((v) => setStored(v ?? false))
+      .catch((e) => {
+        setStored(false);
+        setWrongToken(api.isWrongToken(e));
+      });
+    api.backupStatus(cfg).then(setBackup).catch(() => {});
     // Só quando o servidor muda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [server.url, server.token]);
@@ -109,6 +120,8 @@ export function Settings({
             ? "Não configurado · os saves ficam só neste aparelho"
             : stored === null
               ? `${server.url} · conferindo…`
+              : wrongToken
+                ? `${server.url} · recusou o token. Confira com o API_TOKEN do .env da VPS`
               : stored === false
                 ? `${server.url} · sem resposta agora`
                 : `${server.url} · conectado`,
@@ -122,6 +135,7 @@ export function Settings({
             ? `${saves.length} ${saves.length === 1 ? "save" : "saves"} e ${states.length} ${states.length === 1 ? "save state" : "save states"} · ${formatBytes(bytes)} nas versões em uso`
             : "Aparece quando o servidor responder",
         },
+        ...(backup ? [{ kind: "info" as const, label: "Backup do servidor", desc: backupText(backup.ok_ms, backup.failed_ms) }] : []),
         {
           kind: "toggle",
           label: "Guardar save states no servidor",
@@ -512,6 +526,14 @@ function KeysEditor({ keys, onSave, onCancel }: { keys: store.ScraperKeys; onSav
     </div>
   );
 }
+
+/** O backup roda uma vez por dia: mais de dois dias sem um bom é sinal de que parou. */
+const backupText = (ok: number | null, failed: number | null) => {
+  if (!ok) return failed ? "O backup falhou. Veja o motivo no log do contêiner de backup" : "Ainda não configurado. O passo a passo está em docs/servidor.md";
+  const last = `Último em ${new Date(ok).toLocaleDateString("pt-BR")} às ${store.formatClock(ok)}`;
+  if (failed && failed > ok) return `${last}. Depois disso falhou: veja o log do contêiner de backup`;
+  return Date.now() - ok > 2 * 86400000 ? `${last}. Parou de rodar: confira o contêiner de backup na VPS` : last;
+};
 
 const formatBytes = (n: number) => {
   if (n < 1024) return `${n} B`;

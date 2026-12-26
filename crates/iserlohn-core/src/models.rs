@@ -84,9 +84,28 @@ pub fn game_id(system: &str, file_stem: &str) -> String {
     format!("{}-{}", slug(system), unique_slug(file_stem))
 }
 
+/// Nome do jogo pelo arquivo, sem a extensão. Alguns formatos usam sempre o mesmo nome de arquivo
+/// (`Shenmue/disc.gdi`, `Jogo/EBOOT.PBP`): aí o nome é o da pasta.
+pub fn rom_name(rom: &std::path::Path) -> String {
+    let stem = rom.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    if matches!(stem.to_lowercase().as_str(), "disc" | "disk" | "eboot")
+        && let Some(dir) = rom.parent().and_then(|p| p.file_name())
+    {
+        return dir.to_string_lossy().into_owned();
+    }
+    stem
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nome_pela_pasta() {
+        let name = |p: &str| rom_name(std::path::Path::new(p));
+        assert_eq!(name("/r/snes/Jogo (USA).sfc"), "Jogo (USA)");
+        assert_eq!(name("/r/dreamcast/Shenmue/disc.gdi"), "Shenmue");
+    }
 
     #[test]
     fn ids_de_jogo() {

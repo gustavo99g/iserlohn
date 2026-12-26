@@ -146,6 +146,6 @@ mod tests {
         p.push(b'x');
         assert!(read_pack(&p).is_err());
         assert!(read_pack(b"lixo").is_err());
-        assert!(read_pack(&MAGIC[..]).unwrap().is_empty());
+        assert!(read_pack(MAGIC).unwrap().is_empty());
     }
 }
