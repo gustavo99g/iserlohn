@@ -84,7 +84,7 @@ jobs:
       - name: Guarda um save sem ser root
         run: |
           curl -fsS -H "Authorization: Bearer $API_TOKEN" --data-binary "save" \
-            "http://127.0.0.1:8099/games/snes-teste/saves?title=Teste&system=snes&file_name=teste.srm&kind=save&device=ci"
+            "http://127.0.0.1:8099/games/snes-teste/saves?title=Teste&system=snes&file_name=teste.srm&kind=save&device=ci&emulator=retroarch"
           test "$(sudo stat -c %u data/saves/snes-teste)" = 10001
           test "$(sudo stat -c %u data/saves/snes-antigo/abc)" = 10001
           curl -fsS -H "Authorization: Bearer $API_TOKEN" http://127.0.0.1:8099/backup

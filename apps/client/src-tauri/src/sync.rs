@@ -1163,6 +1163,29 @@ mod tests {
     /// Cartões do PS2 e pastas do PSP, com a memória interna trocada por uma pasta do teste.
     /// `ISERLOHN_STORAGE` vale para o processo todo, então os dois casos ficam num teste só.
     #[test]
+    fn favoritos_no_servidor() {
+        let (Ok(server), Ok(token)) = (std::env::var("ISERLOHN_TEST_SERVER"), std::env::var("ISERLOHN_TEST_TOKEN")) else {
+            eprintln!("sem ISERLOHN_TEST_SERVER: teste pulado");
+            return;
+        };
+        let cfg = ServerCfg { server, token, device: "Odin".into() };
+        let id = format!("fav:teste-{}", std::process::id());
+        let put = |on: bool, at: i64| {
+            let item = serde_json::json!({ "id": id, "item": { "on": on }, "at_ms": at });
+            let all = tauri::async_runtime::block_on(library_sync(cfg.clone(), vec![item])).unwrap().unwrap();
+            all.into_iter().find(|i| i["id"] == id.as_str()).unwrap()
+        };
+        assert_eq!(put(true, 200)["item"]["on"], true);
+        assert_eq!(put(false, 100)["item"]["on"], true, "a mudança mais nova ganha");
+        // Um relógio adiantado não trava o item no futuro.
+        assert!(put(false, i64::MAX)["at_ms"].as_i64().unwrap() < i64::MAX);
+        // Token errado é um erro com nome, não "servidor fora".
+        let wrong = ServerCfg { token: "errado".into(), ..cfg.clone() };
+        assert_eq!(tauri::async_runtime::block_on(library_sync(wrong, vec![])).unwrap_err(), WRONG_TOKEN);
+        assert!(tauri::async_runtime::block_on(backup_status(cfg)).unwrap().is_some());
+    }
+
+    #[test]
     fn cartoes_e_pastas() {
         let (Ok(server), Ok(token)) = (std::env::var("ISERLOHN_TEST_SERVER"), std::env::var("ISERLOHN_TEST_TOKEN")) else {
             eprintln!("sem ISERLOHN_TEST_SERVER: teste pulado");
