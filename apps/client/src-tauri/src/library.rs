@@ -128,7 +128,13 @@ fn read_gamelist(file: &Path) -> HashMap<String, Meta> {
 
 pub fn parse_gamelist(text: &str) -> HashMap<String, Meta> {
     let mut out = HashMap::new();
-    let Ok(doc) = roxmltree::Document::parse(text) else {
+    // Com um emulador alternativo, o ES-DE grava `<alternativeEmulator>` ao lado de `<gameList>`:
+    // dois elementos na raiz, que não é XML válido. Lê só a lista.
+    let list = match (text.find("<gameList"), text.rfind("</gameList>")) {
+        (Some(a), Some(b)) if a < b => &text[a..b + "</gameList>".len()],
+        _ => text,
+    };
+    let Ok(doc) = roxmltree::Document::parse(list) else {
         return out;
     };
     for game in doc.descendants().filter(|n| n.has_tag_name("game")) {
@@ -503,6 +509,13 @@ pub fn scan(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn gamelist_com_emulador_alternativo() {
+        // Com um emulador alternativo escolhido no ES-DE, o arquivo tem dois elementos na raiz.
+        let xml = "<?xml version=\"1.0\"?>\n<alternativeEmulator>\n\t<label>DuckStation (Standalone)</label>\n</alternativeEmulator>\n<gameList>\n\t<game>\n\t\t<path>./Jogo.chd</path>\n\t\t<name>Jogo</name>\n\t</game>\n</gameList>\n";
+        assert_eq!(parse_gamelist(xml)["jogo.chd"].name.as_deref(), Some("Jogo"));
+    }
 
     #[test]
     fn junta_discos_e_midias() {

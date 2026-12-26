@@ -528,11 +528,12 @@ async fn download_save(
 
 // ---------------------------------------------------------------- lista de desejos
 
-/// Ids do catálogo, como `snes:1234` ou `psx:chrono-cross`.
+/// Ids do catálogo, como `snes:1234`, `psx:chronocross` ou, sem IGDB, `snes:ōkami` (o id vem do
+/// nome, que pode ter letras de qualquer alfabeto).
 fn check_wish_id(id: &str) -> Result<(), AppError> {
     let ok = !id.is_empty()
         && id.len() <= 200
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_' | '.'));
+        && id.chars().all(|c| c.is_alphanumeric() || matches!(c, ':' | '-' | '_' | '.'));
     if ok { Ok(()) } else { Err(AppError::BadRequest("id inválido")) }
 }
 
@@ -585,4 +586,18 @@ async fn wish_remove(State(state): State<AppState>, Path(id): Path<String>) -> R
     check_wish_id(&id)?;
     sqlx::query("DELETE FROM wishlist WHERE id = $1").bind(&id).execute(&state.db).await?;
     Ok("ok")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_da_lista_de_desejos() {
+        assert!(check_wish_id("snes:1234").is_ok());
+        assert!(check_wish_id("snes:ōkami").is_ok());
+        assert!(check_wish_id("gb:ポケット").is_ok());
+        assert!(check_wish_id("").is_err());
+        assert!(check_wish_id("snes:../x").is_err());
+    }
 }

@@ -237,7 +237,6 @@ export default function App() {
   const scan = useCallback(() => {
     const dirs = store.romsDirsOf(folders);
     if (!dirs.length) return;
-    setError("");
     setScanning(true);
     const specs = SYSTEMS.map((s) => ({ id: s.id, extensions: s.extensions }));
     // A primeira pasta é obrigatória; as outras, se falharem (cartão fora), só ficam de fora.
@@ -245,6 +244,7 @@ export default function App() {
       .then((libs) => {
         const lib = libs[0].map((sg) => ({ ...sg, games: [...sg.games, ...libs.slice(1).flatMap((l) => l.find((x) => x.id === sg.id)?.games ?? [])] }));
         const at = Date.now();
+        setError("");
         setLibrary(lib);
         setLastScan(at);
         store.saveLibraryCache({ romsDir: folders.romsDir, mediaDir: folders.mediaDir, at, library: lib });
@@ -255,6 +255,16 @@ export default function App() {
   useEffect(() => {
     if (access) scan();
   }, [access, scan]);
+  // Cartão SD que ainda não montou (o Iserlohn como tela inicial abre antes dele): tenta de novo
+  // sozinho, sem precisar fechar o app.
+  useEffect(() => {
+    if (!error || !access || !active) return;
+    const t = window.setInterval(scan, 5000);
+    return () => window.clearInterval(t);
+  }, [error, access, active, scan]);
+  useEffect(() => {
+    if (error && libraryRef.current) flash(`Mostrando a última leitura da biblioteca: ${error}`);
+  }, [error]);
 
   // App na frente ou não: o Android avisa ao bloquear a tela; o navegador, pelo visibilitychange.
   useEffect(() => {
@@ -541,7 +551,8 @@ export default function App() {
           ...store.scraperAuth(keys),
         });
         got += r.got.length;
-        if (r.missed.length) nextMissed[g.path] = sig;
+        // Com erro (sem rede, fonte fora do ar) não dá para dizer que ninguém tem: tenta na próxima.
+        if (r.missed.length && !r.errors.length) nextMissed[g.path] = sig;
         else delete nextMissed[g.path];
         // Sem capa, ou com arte de uma busca que trouxe outro nome: vai para a lista de revisar.
         const hasCover = !!g.media.cover || r.got.some((x) => x.startsWith("cover:"));
@@ -1479,10 +1490,12 @@ export default function App() {
       </Message>
     );
   }
-  if (error) {
+  // Com a leitura anterior guardada, o app segue com ela enquanto tenta de novo.
+  if (error && !library) {
     return (
       <Message title="Algo deu errado">
         <p className="mono">{error}</p>
+        <p>Tento de novo sozinho a cada 5 segundos.</p>
         <FolderForm folders={folders} onSave={saveFolders} />
         <button onClick={() => setDebug(true)}>Ferramentas de teste</button>
       </Message>

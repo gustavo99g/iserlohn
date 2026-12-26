@@ -260,8 +260,9 @@ pub fn find_ppsspp(
                 continue;
             }
             let folder = e.file_name().to_string_lossy().into_owned();
-            if folder.len() >= 9 && !ids.contains(&folder[..9].to_string()) {
-                ids.push(folder[..9].to_string());
+            // `get`: um nome fora do ASCII pode não ter um caractere terminando no byte 9.
+            if let Some(id) = folder.get(..9).filter(|id| !ids.iter().any(|x| x == id)) {
+                ids.push(id.to_string());
             }
             let (mut size, mut modified) = (0, 0);
             for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -592,45 +593,51 @@ fn to_ms(t: SystemTime) -> u64 {
         .unwrap_or(0)
 }
 
+/// Um PARAM.SFO mínimo com os campos de texto dados, para os testes.
+fn sfo_bytes(fields: &[(&str, &str)]) -> Vec<u8> {
+    let mut keys = Vec::new();
+    let mut data = Vec::new();
+    let mut entries = Vec::new();
+    for (k, v) in fields {
+        let ko = keys.len() as u16;
+        keys.extend_from_slice(k.as_bytes());
+        keys.push(0);
+        let d = data.len() as u32;
+        let mut val = v.as_bytes().to_vec();
+        val.push(0);
+        let len = val.len() as u32;
+        data.extend_from_slice(&val);
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        entries.extend_from_slice(&ko.to_le_bytes());
+        entries.extend_from_slice(&0x0204u16.to_le_bytes());
+        entries.extend_from_slice(&len.to_le_bytes());
+        entries.extend_from_slice(&len.to_le_bytes());
+        entries.extend_from_slice(&d.to_le_bytes());
+    }
+    let key_off = 20 + entries.len() as u32;
+    let data_off = key_off + keys.len() as u32;
+    let mut out = b"\0PSF".to_vec();
+    out.extend_from_slice(&0x0101u32.to_le_bytes());
+    out.extend_from_slice(&key_off.to_le_bytes());
+    out.extend_from_slice(&data_off.to_le_bytes());
+    out.extend_from_slice(&(fields.len() as u32).to_le_bytes());
+    out.extend(entries);
+    out.extend(keys);
+    out.extend(data);
+    out
+}
+
+/// PARAM.SFO só com o título do jogo, para os testes de quem usa este crate.
+#[doc(hidden)]
+pub fn tiny_sfo(title: &str) -> Vec<u8> {
+    sfo_bytes(&[("TITLE", title)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Um PARAM.SFO mínimo com os campos de texto dados.
-    fn sfo(fields: &[(&str, &str)]) -> Vec<u8> {
-        let mut keys = Vec::new();
-        let mut data = Vec::new();
-        let mut entries = Vec::new();
-        for (k, v) in fields {
-            let ko = keys.len() as u16;
-            keys.extend_from_slice(k.as_bytes());
-            keys.push(0);
-            let d = data.len() as u32;
-            let mut val = v.as_bytes().to_vec();
-            val.push(0);
-            let len = val.len() as u32;
-            data.extend_from_slice(&val);
-            while data.len() % 4 != 0 {
-                data.push(0);
-            }
-            entries.extend_from_slice(&ko.to_le_bytes());
-            entries.extend_from_slice(&0x0204u16.to_le_bytes());
-            entries.extend_from_slice(&len.to_le_bytes());
-            entries.extend_from_slice(&len.to_le_bytes());
-            entries.extend_from_slice(&d.to_le_bytes());
-        }
-        let key_off = 20 + entries.len() as u32;
-        let data_off = key_off + keys.len() as u32;
-        let mut out = b"\0PSF".to_vec();
-        out.extend_from_slice(&0x0101u32.to_le_bytes());
-        out.extend_from_slice(&key_off.to_le_bytes());
-        out.extend_from_slice(&data_off.to_le_bytes());
-        out.extend_from_slice(&(fields.len() as u32).to_le_bytes());
-        out.extend(entries);
-        out.extend(keys);
-        out.extend(data);
-        out
-    }
 
     #[test]
     fn acha_saves_e_states_do_ppsspp_pelo_titulo() {
@@ -640,7 +647,7 @@ mod tests {
         fs::create_dir_all(&save).unwrap();
         fs::write(
             save.join("PARAM.SFO"),
-            sfo(&[
+            sfo_bytes(&[
                 ("TITLE", "Crisis Core: Final Fantasy VII"),
                 ("SAVEDATA_TITLE", "Capítulo 3"),
             ]),
@@ -649,7 +656,7 @@ mod tests {
         fs::write(save.join("DATA.BIN"), b"x").unwrap();
         let other = psp.join("SAVEDATA/ULUS10041DATA00");
         fs::create_dir_all(&other).unwrap();
-        fs::write(other.join("PARAM.SFO"), sfo(&[("TITLE", "Outro Jogo")])).unwrap();
+        fs::write(other.join("PARAM.SFO"), sfo_bytes(&[("TITLE", "Outro Jogo")])).unwrap();
         let st = psp.join("PPSSPP_STATE");
         fs::create_dir_all(&st).unwrap();
         fs::write(st.join("ULUS10336_1.00_0.ppst"), b"s").unwrap();
@@ -663,6 +670,16 @@ mod tests {
         assert!(states[0].path.ends_with("ULUS10336_1.00_0.ppst"));
         assert!(labels.iter().any(|(_, l)| l == "Capítulo 3"));
         assert!(labels.iter().any(|(_, l)| l == "Slot 1"));
+    }
+
+    #[test]
+    fn pasta_do_psp_com_nome_fora_do_ascii() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = dir.path().join("SAVEDATA/Aセーブデータ");
+        fs::create_dir_all(&save).unwrap();
+        fs::write(save.join("PARAM.SFO"), tiny_sfo("Jogo")).unwrap();
+        let (saves, _, _) = find_ppsspp(&["Jogo".into()], &[dir.path().to_path_buf()]);
+        assert_eq!(saves.len(), 1);
     }
 
     #[test]

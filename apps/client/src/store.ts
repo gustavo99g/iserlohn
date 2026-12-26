@@ -11,11 +11,21 @@ const read = <T>(key: string, fallback: T): T => {
     return fallback;
   }
 };
+const CACHE_KEY = "lib:cache";
 const write = (key: string, value: unknown) => {
+  const text = JSON.stringify(value);
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, text);
   } catch {
-    // sem espaço ou bloqueado: segue sem lembrar
+    // Sem espaço: a leitura guardada da biblioteca é de longe a maior e se refaz sozinha. Ela sai
+    // para o tempo de jogo, os favoritos e as coleções não deixarem de ser gravados.
+    if (key === CACHE_KEY) return;
+    try {
+      localStorage.removeItem(CACHE_KEY);
+      localStorage.setItem(key, text);
+    } catch {
+      // bloqueado: segue sem lembrar
+    }
   }
 };
 
@@ -94,7 +104,9 @@ export const formatDuration = (ms: number) => {
 export const formatClock = (at: number) => new Date(at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 export const formatWhen = (at: number) => {
-  const days = Math.floor((Date.now() - at) / 86400000);
+  // Dias do calendário, não blocos de 24 h: às 8h, o que foi às 23h40 já é "ontem".
+  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(Date.now()) - midnight(at)) / 86400000);
   if (days <= 0) return "hoje";
   if (days === 1) return "ontem";
   if (days < 30) return `há ${days} dias`;
@@ -153,8 +165,8 @@ export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 
 /** A última leitura da biblioteca, para o app abrir sem esperar o cartão SD. */
 export type LibraryCache<T> = { romsDir: string; mediaDir: string; at: number; library: T };
-export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>("lib:cache", null);
-export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write("lib:cache", c);
+export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>(CACHE_KEY, null);
+export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write(CACHE_KEY, c);
 
 /** Credenciais do scraper. Ficam só neste aparelho, nunca no código. */
 export type ScraperKeys = {

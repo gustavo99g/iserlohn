@@ -111,13 +111,23 @@ docker compose run --rm backup backup.sh     # um backup agora, para conferir
 
 ### Restaurar
 
-```bash
-rclone copy drive:iserlohn/saves ./data/saves
-rclone copy drive:iserlohn/db/iserlohn-AAAA-MM-DD.sql.gz .
-gunzip -c iserlohn-AAAA-MM-DD.sql.gz | docker compose exec -T postgres psql -U iserlohn iserlohn
-```
+O banco precisa estar vazio, e o servidor parado: quando ele sobe, cria as tabelas, e o backup não entra por cima. O `rclone` roda pelo contêiner do backup, que já tem o acesso ao Drive.
 
-Restaure num banco vazio (`docker compose down -v` apaga o atual).
+```bash
+docker compose stop server backup
+
+# Os saves e o banco, do Drive para a VPS
+docker compose run --rm -v "$PWD/data:/restore" backup rclone copy drive:iserlohn/saves /restore/saves
+docker compose run --rm -v "$PWD:/restore" backup rclone copy drive:iserlohn/db/iserlohn-AAAA-MM-DD.sql.gz /restore
+
+# Um banco vazio no lugar do atual (isto apaga o que está nele)
+docker compose up -d --wait postgres
+docker compose exec postgres dropdb -U iserlohn --if-exists iserlohn
+docker compose exec postgres createdb -U iserlohn iserlohn
+gunzip -c iserlohn-AAAA-MM-DD.sql.gz | docker compose exec -T postgres psql -U iserlohn -v ON_ERROR_STOP=1 iserlohn
+
+docker compose --profile backup up -d
+```
 
 ## Atualizar
 

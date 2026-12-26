@@ -31,6 +31,16 @@ pub async fn ping_server(server: String, token: String) -> CmdResult<String> {
     }
 }
 
+/// Memória interna do aparelho. Fora do Android, `ISERLOHN_STORAGE` aponta outra pasta (testes).
+fn storage() -> PathBuf {
+    if !cfg!(target_os = "android")
+        && let Some(dir) = std::env::var_os("ISERLOHN_STORAGE")
+    {
+        return PathBuf::from(dir);
+    }
+    PathBuf::from("/storage/emulated/0")
+}
+
 /// Pastas onde o RetroArch costuma gravar saves neste sistema operacional.
 pub(crate) fn default_save_dirs(rom: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -39,7 +49,7 @@ pub(crate) fn default_save_dirs(rom: &Path) -> Vec<PathBuf> {
         dirs.push(parent.to_path_buf());
     }
     if cfg!(target_os = "android") {
-        dirs.push(PathBuf::from("/storage/emulated/0/RetroArch/saves"));
+        dirs.push(storage().join("RetroArch/saves"));
     } else if let Some(home) = std::env::var_os("HOME") {
         dirs.push(PathBuf::from(home).join(".config/retroarch/saves"));
     }
@@ -73,7 +83,7 @@ pub(crate) fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
         dirs.push(parent.to_path_buf());
     }
     if cfg!(target_os = "android") {
-        dirs.push(PathBuf::from("/storage/emulated/0/RetroArch/states"));
+        dirs.push(storage().join("RetroArch/states"));
     } else if let Some(home) = std::env::var_os("HOME") {
         dirs.push(PathBuf::from(home).join(".config/retroarch/states"));
     }
@@ -86,7 +96,7 @@ pub(crate) fn default_state_dirs(rom: &Path) -> Vec<PathBuf> {
 pub(crate) fn duckstation_card_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if cfg!(target_os = "android") {
-        let root = PathBuf::from("/storage/emulated/0");
+        let root = storage();
         dirs.push(root.join("Android/data/com.github.stenzek.duckstation/files/memcards"));
         if let Ok(rd) = std::fs::read_dir(&root) {
             for e in rd.flatten() {
@@ -110,7 +120,7 @@ pub(crate) fn duckstation_card_dirs() -> Vec<PathBuf> {
 /// Pastas da memória interna cujo nome contém algum destes pedaços, com `sub` no fim
 /// (por exemplo `ARMSX2/memcards`, para quem mudou a pasta de dados do emulador).
 fn root_dirs_with(parts: &[&str], sub: &str) -> Vec<PathBuf> {
-    let root = PathBuf::from("/storage/emulated/0");
+    let root = storage();
     let Ok(rd) = std::fs::read_dir(&root) else {
         return Vec::new();
     };
@@ -125,7 +135,7 @@ fn root_dirs_with(parts: &[&str], sub: &str) -> Vec<PathBuf> {
 
 /// Pastas `PSP` do PPSSPP: a da raiz (padrão) e a dos dados do app (versões novas).
 pub(crate) fn ppsspp_dirs() -> Vec<PathBuf> {
-    let root = PathBuf::from("/storage/emulated/0");
+    let root = storage();
     vec![
         root.join("PSP"),
         root.join("Android/data/org.ppsspp.ppsspp/files/PSP"),
@@ -135,7 +145,7 @@ pub(crate) fn ppsspp_dirs() -> Vec<PathBuf> {
 
 /// Pastas de cartões de memória do ARMSX2 e do NetherSX2 (PCSX2).
 pub(crate) fn pcsx2_card_dirs() -> Vec<PathBuf> {
-    let root = PathBuf::from("/storage/emulated/0/Android/data");
+    let root = storage().join("Android/data");
     let mut dirs: Vec<PathBuf> = [
         "com.armsx2",
         "come.nanodata.armsx2",

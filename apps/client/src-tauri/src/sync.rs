@@ -14,7 +14,7 @@ use crate::commands::{
     authed, default_save_dirs, default_state_dirs, duckstation_card_dirs, game_saves,
     pcsx2_card_dirs, ppsspp_dirs, sibling_dirs,
 };
-use iserlohn_core::models::{SaveVersion, game_id as make_game_id, slug};
+use iserlohn_core::models::{SaveVersion, game_id as make_game_id, slug, unique_slug};
 use iserlohn_core::hash::sha1_bytes;
 use iserlohn_core::pack;
 use iserlohn_core::saves::FoundSave;
@@ -206,10 +206,11 @@ impl Tracked {
         let Some(p) = &self.pack else {
             return write_local(app, &self.key, dest, bytes);
         };
-        if let Ok(cur) = pack::pack_dirs(&p.dirs) {
+        if !p.dirs.is_empty() {
+            let cur = pack::pack_dirs(&p.dirs).map_err(|e| format!("não fiz a cópia de segurança: {e}"))?;
             backup_bytes(app, &self.key, &file_name_of(dest), &cur)?;
         }
-        pack::unpack(bytes, &p.savedata).map(|_| ())
+        pack::unpack_exact(bytes, &p.savedata, &p.dirs).map(|_| ())
     }
 }
 
@@ -226,8 +227,7 @@ fn retroarch_dir(dirs: Vec<PathBuf>) -> Option<PathBuf> {
     dirs.into_iter().next_back()
 }
 
-/// Os saves que este jogo sincroniza, conforme o emulador. PPSSPP (saves em pastas) e os
-/// emuladores sem pasta legível ainda não entram.
+/// Os saves que este jogo sincroniza, conforme o emulador. Os emuladores sem pasta legível não entram.
 async fn tracked_saves(game: &GameRef) -> (Vec<Tracked>, Vec<FoundSave>, HashMap<String, String>) {
     let found = game_saves(
         game.rom_path.clone(),
@@ -256,7 +256,7 @@ async fn tracked_saves(game: &GameRef) -> (Vec<Tracked>, Vec<FoundSave>, HashMap
             let shared = found.saves.iter().find(|s| file_name_of(&s.path).starts_with("shared_card"));
             match (own, shared) {
                 (None, Some(s)) => tracked.push(Tracked {
-                    key: format!("psx-cartao-{}", slug(&file_name_of(&s.path))),
+                    key: format!("psx-cartao-{}", unique_slug(&file_name_of(&s.path))),
                     local: Some(s.clone()),
                     target_dir: None,
                     title: "Cartão de memória compartilhado (DuckStation)".into(),
@@ -275,7 +275,7 @@ async fn tracked_saves(game: &GameRef) -> (Vec<Tracked>, Vec<FoundSave>, HashMap
             // Os cartões do PS2 são de todos os jogos: cada um é uma chave própria.
             for s in &found.saves {
                 tracked.push(Tracked {
-                    key: format!("ps2-cartao-{}", slug(&file_name_of(&s.path))),
+                    key: format!("ps2-cartao-{}", unique_slug(&file_name_of(&s.path))),
                     local: Some(s.clone()),
                     target_dir: None,
                     title: format!("Cartão de memória {} (PS2)", file_name_of(&s.path)),
@@ -550,6 +550,37 @@ async fn sync_one(
     Ok(())
 }
 
+/// Sincroniza todos os saves do jogo. Com mais de um (os cartões do PS2), o relatório fica com o
+/// que mais importa: um conflito não some porque o cartão seguinte subiu bem.
+async fn sync_all(
+    app: &Path,
+    cfg: &ServerCfg,
+    game: &GameRef,
+    tracked: &[Tracked],
+    allow_download: bool,
+    report: &mut SyncReport,
+) -> Result<(), NetErr> {
+    let weight = |save: &str| match save {
+        "conflict" => 4,
+        "download" => 3,
+        "upload" => 2,
+        "up_to_date" => 1,
+        _ => 0,
+    };
+    for (i, t) in tracked.iter().enumerate() {
+        let mut one = SyncReport::default();
+        let res = sync_one(app, cfg, game, t, allow_download, &mut one).await;
+        report.notes.append(&mut one.notes);
+        if i == 0 || weight(&one.save) > weight(&report.save) {
+            report.save = one.save;
+            report.remote = one.remote;
+            report.local = one.local;
+        }
+        res?;
+    }
+    Ok(())
+}
+
 fn finish(res: Result<(), NetErr>, mut report: SyncReport) -> CmdResult<SyncReport> {
     match res {
         Ok(()) => Ok(report),
@@ -575,11 +606,9 @@ pub(crate) async fn sync_before_in(app: &Path, cfg: ServerCfg, game: GameRef) ->
         if tracked.is_empty() {
             report.save = "unsupported".into();
         }
-        for t in &tracked {
-            sync_one(app, &cfg, &game, t, true, &mut report).await?;
-            if report.save == "conflict" {
-                return Ok(()); // a tela 8 decide; os states esperam
-            }
+        sync_all(app, &cfg, &game, &tracked, true, &mut report).await?;
+        if report.save == "conflict" {
+            return Ok(()); // a tela 8 decide; os states esperam
         }
         if let Some(t) = tracked.first().filter(|_| game.states) {
             pull_states(app, &cfg, &game, &t.key, &states, &mut report).await?;
@@ -640,9 +669,7 @@ pub(crate) async fn sync_after_in(app: &Path, cfg: ServerCfg, game: GameRef, sin
         if tracked.is_empty() {
             report.save = "unsupported".into();
         }
-        for t in &tracked {
-            sync_one(app, &cfg, &game, t, false, &mut report).await?;
-        }
+        sync_all(app, &cfg, &game, &tracked, false, &mut report).await?;
         let Some(key) = tracked.first().map(|t| t.key.clone()) else {
             return Ok(());
         };
@@ -678,8 +705,9 @@ pub(crate) async fn sync_resolve_in(app: &Path, cfg: ServerCfg, game: GameRef, k
                 continue;
             };
             let Some(local) = &t.local else { continue };
-            if local.sha1 == remote.hash {
-                set_base(app, &t.key, &remote.hash).map_err(NetErr::Other)?;
+            // Só o save que está em conflito: a escolha é sobre ele, não sobre os outros cartões.
+            let base = base_of(app, &t.key);
+            if decide(Some(&local.sha1), base.as_deref(), Some(&remote.hash)) != SyncAction::Conflict {
                 continue;
             }
             // O que for descartado entra no histórico: o local sobe, e o do servidor já está lá.
@@ -689,7 +717,7 @@ pub(crate) async fn sync_resolve_in(app: &Path, cfg: ServerCfg, game: GameRef, k
                         set_base(app, &t.key, &v.hash).map_err(NetErr::Other)?;
                         report.save = "upload".into();
                         report.remote = Some(v);
-                        continue;
+                        return Ok(()); // outro conflito, se houver, a tela mostra na próxima conferida
                     }
                     // Escolheu o do servidor: volta a versão anterior como a mais nova.
                     let url = format!("{}/games/{}/saves/{}/restore", base_url(&cfg), t.key, remote.hash);
@@ -703,11 +731,14 @@ pub(crate) async fn sync_resolve_in(app: &Path, cfg: ServerCfg, game: GameRef, k
                     set_base(app, &t.key, &restored.hash).map_err(NetErr::Other)?;
                     report.save = "download".into();
                     report.remote = Some(restored);
+                    return Ok(());
                 }
                 Sent::Conflict(cur) => {
                     // Mudou de novo no meio do caminho: a tela pergunta outra vez.
                     report.save = "conflict".into();
                     report.remote = Some(cur);
+                    report.local = Some(local_side(local));
+                    return Ok(());
                 }
             }
         }
@@ -773,7 +804,10 @@ pub(crate) async fn restore_version_in(app: &Path, cfg: ServerCfg, game: GameRef
             && local.sha1 != r.hash
             && local.sha1 != hash
         {
-            let _ = upload(&cfg, &game, &t.key, &t.title, "save", "", t.body()?, Some(&r.hash), "session").await?;
+            // Se outro aparelho enviou no meio do caminho, para: o save daqui ainda não está no histórico.
+            if let Sent::Conflict(_) = upload(&cfg, &game, &t.key, &t.title, "save", "", t.body()?, Some(&r.hash), "session").await? {
+                return Err(NetErr::Other("outro aparelho acabou de enviar um save; tente de novo".into()));
+            }
         }
         let url = format!("{}/games/{}/saves/{hash}/restore", base_url(&cfg), t.key);
         let resp = authed(client().post(&url), &cfg.token)
@@ -900,6 +934,84 @@ mod tests {
 
         // Cópias de segurança antes de sobrescrever.
         assert!(data_a.join("sync-backup").read_dir().unwrap().next().is_some());
+    }
+
+    /// Cartões do PS2 e pastas do PSP, com a memória interna trocada por uma pasta do teste.
+    /// `ISERLOHN_STORAGE` vale para o processo todo, então os dois casos ficam num teste só.
+    #[test]
+    fn cartoes_e_pastas() {
+        let (Ok(server), Ok(token)) = (std::env::var("ISERLOHN_TEST_SERVER"), std::env::var("ISERLOHN_TEST_TOKEN")) else {
+            eprintln!("sem ISERLOHN_TEST_SERVER: teste pulado");
+            return;
+        };
+        fn run<F: std::future::Future>(f: F) -> F::Output {
+            tauri::async_runtime::block_on(f)
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        unsafe { std::env::set_var("ISERLOHN_STORAGE", tmp.path()) };
+        let cfg = ServerCfg { server, token, device: "Odin".into() };
+
+        // Dois cartões ligados: só um em conflito. Escolher o do servidor não mexe no outro.
+        let ps2 = tmp.path().join("Android/data/com.armsx2/files");
+        std::fs::create_dir_all(ps2.join("memcards")).unwrap();
+        std::fs::create_dir_all(ps2.join("inis")).unwrap();
+        let (c1, c2) = (format!("a{stamp}.ps2"), format!("b{stamp}.ps2"));
+        std::fs::write(ps2.join("inis/PCSX2.ini"), format!("Slot1_Enable = true\nSlot1_Filename = {c1}\nSlot2_Enable = true\nSlot2_Filename = {c2}\n")).unwrap();
+        let (p1, p2) = (ps2.join("memcards").join(&c1), ps2.join("memcards").join(&c2));
+        let mut g = game(&tmp.path().join(format!("Jogo {stamp}.iso")));
+        g.system = "ps2".into();
+        g.emulator = "armsx2".into();
+        std::fs::write(&p1, b"c1 v1").unwrap();
+        std::fs::write(&p2, b"c2 v1").unwrap();
+        assert_eq!(run(sync_after_in(&data, cfg.clone(), g.clone(), 0)).unwrap().save, "upload");
+        let send = |name: &str, base: &[u8], bytes: &[u8]| {
+            let key = format!("ps2-cartao-{}", slug(name));
+            let sent = run(upload(&cfg, &g, &key, "", "save", "", (name.into(), bytes.to_vec()), Some(&sha1_bytes(base)), "session"));
+            assert!(matches!(sent, Ok(Sent::Ok(_))));
+        };
+        send(&c1, b"c1 v1", b"c1 do pc");
+        // O cartão em conflito é o mexido por último (vem primeiro na lista).
+        let pause = || std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&p2, b"c2 v2, so daqui").unwrap();
+        pause();
+        std::fs::write(&p1, b"c1 do odin").unwrap();
+        // Depois do jogo, o conflito de um cartão não some atrás do outro que subiu.
+        assert_eq!(run(sync_after_in(&data, cfg.clone(), g.clone(), 0)).unwrap().save, "conflict");
+        std::fs::write(&p2, b"c2 v3, so daqui").unwrap();
+        pause();
+        std::fs::write(&p1, b"c1 do odin, de novo").unwrap();
+        let r = run(sync_before_in(&data, cfg.clone(), g.clone())).unwrap();
+        assert_eq!(r.save, "conflict");
+        run(sync_resolve_in(&data, cfg.clone(), g.clone(), "server".into())).unwrap();
+        assert_eq!(std::fs::read(&p1).unwrap(), b"c1 do pc");
+        assert_eq!(std::fs::read(&p2).unwrap(), b"c2 v3, so daqui");
+
+        // PSP: baixar a versão com um slot só tira do aparelho o slot que ela não tem.
+        let sd = tmp.path().join("PSP/SAVEDATA");
+        let title = format!("Jogo {stamp}");
+        let put = |folder: &str| {
+            std::fs::create_dir_all(sd.join(folder)).unwrap();
+            std::fs::write(sd.join(folder).join("PARAM.SFO"), iserlohn_core::saves::tiny_sfo(&title)).unwrap();
+        };
+        put("ULUS10041DATA00");
+        put("ULUS99999DATA00");
+        std::fs::write(sd.join("ULUS99999DATA00/PARAM.SFO"), iserlohn_core::saves::tiny_sfo("Outro")).unwrap();
+        let mut g = game(&tmp.path().join(format!("{title}.iso")));
+        g.system = "psp".into();
+        g.emulator = "ppsspp".into();
+        g.names = vec![title.clone()];
+        let first = run(sync_after_in(&data, cfg.clone(), g.clone(), 0)).unwrap().remote.unwrap().hash;
+        put("ULUS10041DATA01");
+        std::fs::write(sd.join("ULUS10041DATA00/NOVO.BIN"), b"x").unwrap();
+        assert_eq!(run(sync_after_in(&data, cfg.clone(), g.clone(), 0)).unwrap().save, "upload");
+        run(restore_version_in(&data, cfg.clone(), g.clone(), first)).unwrap();
+        assert!(!sd.join("ULUS10041DATA01").exists());
+        assert!(!sd.join("ULUS10041DATA00/NOVO.BIN").exists());
+        assert!(sd.join("ULUS99999DATA00/PARAM.SFO").exists(), "outro jogo fica como está");
+        assert_eq!(run(sync_before_in(&data, cfg.clone(), g)).unwrap().save, "up_to_date");
     }
 }
 

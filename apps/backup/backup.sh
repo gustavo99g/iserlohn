@@ -16,7 +16,9 @@ BACKUP_DAYS="${BACKUP_DAYS:-30}"
 once() {
     day=$(date +%F)
     echo "backup $day: banco"
-    pg_dump --no-owner | gzip > "/tmp/iserlohn-$day.sql.gz"
+    # Em dois passos: num "pg_dump | gzip" a falha do pg_dump se perde e subiria um arquivo vazio.
+    pg_dump --no-owner -f "/tmp/iserlohn-$day.sql"
+    gzip -f "/tmp/iserlohn-$day.sql"
     rclone copyto "/tmp/iserlohn-$day.sql.gz" "$BACKUP_REMOTE/db/iserlohn-$day.sql.gz"
     rm -f "/tmp/iserlohn-$day.sql.gz"
     rclone delete --min-age "${BACKUP_DAYS}d" "$BACKUP_REMOTE/db"
@@ -39,5 +41,6 @@ while true; do
     next=$(date -d "today ${BACKUP_HOUR}:00" +%s)
     [ "$next" -le "$now" ] && next=$(date -d "tomorrow ${BACKUP_HOUR}:00" +%s)
     sleep $((next - now))
-    once || echo "backup falhou; tento de novo amanhã"
+    # Processo à parte: dentro de "once || ..." o shell ignora o "set -e" e seguiria depois do erro.
+    "$0" || echo "BACKUP FALHOU em $(date '+%F %H:%M'); tento de novo amanhã" >&2
 done

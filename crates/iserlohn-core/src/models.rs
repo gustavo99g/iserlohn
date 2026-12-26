@@ -1,3 +1,4 @@
+use crate::hash::sha1_bytes;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +49,8 @@ pub fn slug(name: &str) -> String {
             'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => 'u',
             'ç' | 'Ç' => 'c',
             'ñ' | 'Ñ' => 'n',
+            // Acento separado da letra (nomes em NFD): "e" + "´" é o mesmo "é".
+            '\u{300}'..='\u{36f}' => continue,
             c => c,
         };
         if c.is_ascii_alphanumeric() {
@@ -62,10 +65,23 @@ pub fn slug(name: &str) -> String {
     out
 }
 
+/// Como o `slug`, mas sem misturar nomes diferentes: quando o nome tem letras que o `slug` joga
+/// fora (japonês, cirílico...), o começo do hash dele vai no fim. Sem isso, dois jogos com nome
+/// em japonês teriam o mesmo id e um save entraria no lugar do outro.
+pub fn unique_slug(name: &str) -> String {
+    let base = slug(name);
+    let lost = name.chars().any(|c| !c.is_ascii() && c.is_alphanumeric() && slug(&c.to_string()).is_empty());
+    if !lost && !base.is_empty() {
+        return base;
+    }
+    let hash = &sha1_bytes(name.as_bytes())[..8];
+    if base.is_empty() { hash.to_string() } else { format!("{base}-{hash}") }
+}
+
 /// Id do jogo no servidor: o sistema e o nome do arquivo, como `snes-chrono-trigger-usa`.
 /// O mesmo arquivo em dois aparelhos dá o mesmo id, onde quer que esteja guardado.
 pub fn game_id(system: &str, file_stem: &str) -> String {
-    format!("{}-{}", slug(system), slug(file_stem))
+    format!("{}-{}", slug(system), unique_slug(file_stem))
 }
 
 #[cfg(test)]
@@ -77,5 +93,17 @@ mod tests {
         assert_eq!(game_id("snes", "Chrono Trigger (USA)"), "snes-chrono-trigger-usa");
         assert_eq!(game_id("psx", "Pokémon Stadium [!]"), "psx-pokemon-stadium");
         assert_eq!(slug("Ōkami"), "okami");
+    }
+    #[test]
+    fn nomes_fora_do_alfabeto_latino_nao_se_misturam() {
+        let a = game_id("snes", "ドラゴンクエスト");
+        let b = game_id("snes", "ファイナルファンタジー");
+        assert_ne!(a, b);
+        assert_ne!(game_id("snes", "Mario 日本"), game_id("snes", "Mario 中国"));
+        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+        // Acento separado da letra (NFD, comum em arquivos vindos do Mac) dá o mesmo id.
+        assert_eq!(game_id("psx", "Poke\u{301}mon"), game_id("psx", "Pokémon"));
+        // Símbolos não contam: o id de quem já sincronizou continua igual.
+        assert_eq!(game_id("snes", "Jogo ★ (USA)"), "snes-jogo-usa");
     }
 }
