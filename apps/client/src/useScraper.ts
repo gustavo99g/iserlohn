@@ -54,6 +54,11 @@ export function useScraper(opts: {
     const review = store.loadScrapeReview();
     for (let i = 0; i < jobs.length; i++) {
       if (stopScrape.current) break;
+      // Passa horas numa biblioteca grande: se o Android fechar o app no meio, não recomeça do zero.
+      if (i && i % 25 === 0) {
+        store.saveScrapeMissed(nextMissed);
+        store.saveScrapeReview(review);
+      }
       const { g, system, want } = jobs[i];
       setScrape({ running: true, done: i, total: jobs.length, current: titleOf(g), got });
       try {

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
 import * as store from "./store";
-import { Plays, allPlays, apply, learn, stage, toSend } from "./libsync";
+import { Plays, allPlays, apply, learn, samePlays, stage, toSend } from "./libsync";
 
 /** `online`: há servidor configurado, ele responde e o app está na frente. */
 export function useLibrarySync(opts: {
@@ -35,7 +35,7 @@ export function useLibrarySync(opts: {
     }
     busy.current = true;
     const device = store.deviceId();
-    const read = () => ({ favs: [...store.loadFavs()], collections: store.loadCollections(), plays: store.loadPlays() });
+    const read = () => ({ favs: [...store.loadFavs()], collections: store.loadCollections(), plays: store.loadPlays(), shared: store.loadShared() });
     const save = (before: ReturnType<typeof read>, r: ReturnType<typeof apply>) => {
       if (r.local.favs !== before.favs) {
         const next = new Set(r.local.favs);
@@ -46,15 +46,18 @@ export function useLibrarySync(opts: {
         store.saveCollections(r.local.collections);
         ref.current.onCollections(r.local.collections);
       }
-      store.saveShared(r.shared);
-      setShared(r.shared);
+      // Só grava o que mudou: o normal é o servidor não ter nada novo.
+      if (r.shared !== before.shared) {
+        store.saveShared(r.shared);
+        setShared(r.shared);
+      }
     };
     try {
       const paths = store.loadShared().paths;
       const fresh = lib.flatMap((sg) => sg.games.filter((g) => !(g.path in paths)).map((g): [string, string] => [sg.id, g.path]));
       const keys = fresh.length ? await api.gameKeys(fresh) : [];
       const now = read();
-      const known = learn(now, store.loadShared(), Object.fromEntries(fresh.map(([, p], i) => [p, keys[i]])), presentRef.current);
+      const known = learn(now, now.shared, Object.fromEntries(fresh.map(([, p], i) => [p, keys[i]])), presentRef.current);
       // Anota a hora das mudanças mesmo sem rede: quando o servidor voltar, a mais nova ganha.
       const staged = stage(known.local, known.shared, presentRef.current, device, Date.now());
       save(now, { local: known.local, shared: staged });
@@ -63,7 +66,7 @@ export function useLibrarySync(opts: {
       const answer = await api.librarySync(cfg, sent);
       if (!answer) return;
       const after = read();
-      const done = apply(after, store.loadShared(), sent, answer, presentRef.current, device, Date.now());
+      const done = apply(after, after.shared, sent, answer, presentRef.current, device, Date.now());
       save(after, done);
       // Servidor novo ou restaurado de um backup: ele não tem o que este aparelho já tinha enviado.
       if (pull && toSend(stage(done.local, done.shared, presentRef.current, device, Date.now())).length) again.current ??= "push";
@@ -87,5 +90,10 @@ export function useLibrarySync(opts: {
     return () => window.clearTimeout(t);
   }, [favs, collections, plays, run]);
 
-  return useMemo(() => (store.loadServer().url ? allPlays(plays, shared, store.deviceId(), present) : plays), [plays, shared, present]);
+  // Somar de novo e dar no mesmo não redesenha nada: volta o objeto da vez passada.
+  const last = useRef(plays);
+  return useMemo(() => {
+    const next = store.loadServer().url ? allPlays(plays, shared, store.deviceId(), present) : plays;
+    return samePlays(last.current, next) ? last.current : (last.current = next);
+  }, [plays, shared, present]);
 }

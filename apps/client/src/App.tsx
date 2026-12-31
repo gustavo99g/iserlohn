@@ -23,8 +23,9 @@ import { useCloud } from "./useCloud";
 import { useLibrarySync } from "./useLibrarySync";
 import { useScraper } from "./useScraper";
 import { useWishlist } from "./useWishlist";
-import { COLS, Entry, FAVS, Filter, Shelf, TILE_W, decadeOf, emuOf, genreOf, letterOf, passes, titleOf, uniq } from "./entries";
+import { COLS, Entry, FAVS, Filter, Shelf, TILE_W, byTitle, decadeOf, emuOf, genreOf, letterOf, passes, titleOf, uniq, withSystem } from "./entries";
 import { Games } from "./GamesScreen";
+import { reuse } from "./reuse";
 import { Screensaver } from "./Screensaver";
 import { Systems } from "./SystemsScreen";
 import { FolderForm, Message, Stage } from "./ui";
@@ -91,15 +92,19 @@ export default function App() {
   const [history, setHistory] = useState<null | { title: string; game: api.GameRef }>(null);
   const libraryRef = useRef(library);
   libraryRef.current = library;
+  /** Jogo com a arte trocada, para seguir quando a leitura nova chegar (ver `refreshGame`). */
+  const follow = useRef<{ path: string; before: api.SystemGames[] | null } | null>(null);
 
   const plays = useLibrarySync({ library, online: !!server.url && !cloudOff && active, favs, collections, plays: ownPlays, onFavs: setFavs, onCollections: setCollections });
 
   useEffect(() => store.saveNav(nav), [nav]);
   useEffect(() => store.savePrefs(prefs), [prefs]);
 
+  const toastTimer = useRef(0);
   const flash = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((t) => (t === msg ? "" : t)), 3500);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 3500);
   };
   const sound = (s: Sound) => prefs.sounds && playSound(s);
   const cfg = server.url ? store.syncCfg(prefs) : null;
@@ -163,12 +168,14 @@ export default function App() {
     // A primeira pasta é obrigatória; as outras, se falharem (cartão fora), só ficam de fora.
     Promise.all(dirs.map((d, i) => api.scanLibrary(d, folders.mediaDir, specs).catch((e) => (i === 0 ? Promise.reject(e) : []))))
       .then((libs) => {
-        const lib = libs[0].map((sg) => ({ ...sg, games: [...sg.games, ...libs.slice(1).flatMap((l) => l.find((x) => x.id === sg.id)?.games ?? [])] }));
+        const read = libs[0].map((sg) => ({ ...sg, games: [...sg.games, ...libs.slice(1).flatMap((l) => l.find((x) => x.id === sg.id)?.games ?? [])] }));
+        // Quase sempre nada mudou desde a última leitura: aí a tela e o cache ficam como estão.
+        const lib = reuse(libraryRef.current, read, follow.current?.path);
         const at = Date.now();
         setError("");
         setLibrary(lib);
         setLastScan(at);
-        store.saveLibraryCache({ romsDir: folders.romsDir, mediaDir: folders.mediaDir, at, library: lib });
+        store.saveLibraryCache({ romsDir: folders.romsDir, mediaDir: folders.mediaDir, at, library: lib }, lib === libraryRef.current);
       })
       .catch((e) => setError(String(e)))
       .finally(() => setScanning(false));
@@ -252,35 +259,38 @@ export default function App() {
     };
   }, []);
 
+  // A ordem de A a Z só muda com a biblioteca. Favoritar, filtrar ou jogar não ordena tudo de novo.
+  const sorted = useMemo(() => new Map((library ?? []).map((sg) => [sg.id, sg.games.map((g) => withSystem(g, sg.id)).sort(byTitle)])), [library]);
+  /** O tempo de jogo só muda as prateleiras quando a ordem depende dele. */
+  const orderPlays = prefs.sort === "az" ? null : plays;
   const shelves = useMemo<Shelf[]>(() => {
     if (!library) return [];
-    const order = (games: Entry[]) => {
-      const az = [...games].sort((a, b) => titleOf(a).localeCompare(titleOf(b), "pt-BR", { sensitivity: "base" }));
-      if (prefs.sort === "played") return az.sort((a, b) => (plays[b.path]?.totalMs ?? 0) - (plays[a.path]?.totalMs ?? 0));
-      if (prefs.sort === "recent") return az.sort((a, b) => (plays[b.path]?.lastAt ?? 0) - (plays[a.path]?.lastAt ?? 0));
-      return az;
+    // Recebe os jogos já de A a Z.
+    const order = (az: Entry[]) => {
+      if (!orderPlays) return az;
+      const by = prefs.sort === "played" ? "totalMs" : "lastAt";
+      return [...az].sort((a, b) => (orderPlays[b.path]?.[by] ?? 0) - (orderPlays[a.path]?.[by] ?? 0));
     };
     const list: Shelf[] = [];
     const favorites: Entry[] = [];
     const make = (id: string, name: string, subtitle: string, all: Entry[], def?: SystemDef): Shelf => {
-      const sorted = order(all);
-      return { id, name, subtitle, def, all: sorted, games: sorted.filter((g) => passes(g, filters[id])) };
+      const ordered = order(all);
+      return { id, name, subtitle, def, all: ordered, games: ordered.filter((g) => passes(g, filters[id])) };
     };
     for (const sg of library) {
       const def = systemById(sg.id);
       if (!def) continue;
-      const games = sg.games.map((g) => ({ ...g, system: sg.id })).filter((g) => prefs.showHidden || !hidden.has(g.path));
+      const games = (sorted.get(sg.id) ?? []).filter((g) => prefs.showHidden || !hidden.has(g.path));
       if (games.length === 0 && !prefs.showEmpty) continue;
       favorites.push(...games.filter((g) => favs.has(g.path)));
       list.push(make(def.id, def.name, `${def.maker} · ${def.year}`, games, def));
     }
-    if (favorites.length) list.unshift(make(FAVS, "Favoritos", "Os jogos que você marcou", favorites));
+    if (favorites.length) list.unshift(make(FAVS, "Favoritos", "Os jogos que você marcou", favorites.sort(byTitle)));
     return list;
-  }, [library, plays, favs, hidden, filters, prefs.sort, prefs.showHidden, prefs.showEmpty]);
+  }, [library, sorted, orderPlays, favs, hidden, filters, prefs.sort, prefs.showHidden, prefs.showEmpty]);
 
   // Depois do scrape ou da troca de capa, o nome pode mudar e o jogo mudar de lugar na ordem:
   // segue o jogo pelo caminho para os Detalhes continuarem nele, já com o nome e as artes novas.
-  const follow = useRef<{ path: string; before: api.SystemGames[] | null } | null>(null);
   useEffect(() => {
     // Só depois que a varredura nova chegar (a biblioteca mudou).
     if (!follow.current || !library || library === follow.current.before) return;
@@ -288,7 +298,8 @@ export default function App() {
     follow.current = null;
     const i = shelves.find((s) => s.id === nav.system)?.games.findIndex((g) => g.path === path) ?? -1;
     if (i >= 0 && i !== nav.game) setNav((n) => ({ ...n, game: i }));
-    const fresh = library.flatMap((sg) => sg.games.map((g) => ({ ...g, system: sg.id }))).find((g) => g.path === path);
+    const sg = library.find((x) => x.games.some((g) => g.path === path));
+    const fresh = sg && withSystem(sg.games.find((g) => g.path === path)!, sg.id);
     if (fresh) setCollGame((c) => (c && c.path === path ? { ...c, ...fresh } : c));
   }, [library, shelves, nav.system, nav.game]);
   /** Imagens trocadas no mesmo caminho: muda a URL para a tela não mostrar a antiga do cache. */
@@ -528,9 +539,11 @@ export default function App() {
 
   // Coleções: todos os jogos (menos os escondidos) e as ações das suas coleções.
   const entries = useMemo<Entry[]>(
-    () => (library ?? []).flatMap((sg) => sg.games.map((g) => ({ ...g, system: sg.id }))).filter((g) => systemById(g.system) && (prefs.showHidden || !hidden.has(g.path))),
+    () => (library ?? []).flatMap((sg) => sg.games.map((g) => withSystem(g, sg.id))).filter((g) => systemById(g.system) && (prefs.showHidden || !hidden.has(g.path))),
     [library, hidden, prefs.showHidden],
   );
+  const collId = coll?.id;
+  const collOpen = useMemo(() => (collId ? collectionGames(collId, entries, plays, collections) : []), [collId, entries, plays, collections]);
   const putCollections = (next: store.Collection[]) => {
     store.saveCollections(next);
     setCollections(next);
@@ -786,7 +799,7 @@ export default function App() {
   }
 
   if (settings && emuScreen) {
-    const byPath = new Map((library ?? []).flatMap((sg) => sg.games.map((g) => [g.path, { ...g, system: sg.id }] as const)));
+    const byPath = new Map((library ?? []).flatMap((sg) => sg.games.map((g) => [g.path, withSystem(g, sg.id)] as const)));
     const exceptions: Record<string, { title: string; option: string }[]> = {};
     for (const [path, option] of Object.entries(prefs.gameEmulators)) {
       const g = byPath.get(path);
@@ -827,11 +840,11 @@ export default function App() {
 
   if (settings && reviewing) {
     const items = store.loadScrapeReview();
-    const byPath = new Map((library ?? []).flatMap((sg) => sg.games.map((g) => [g.path, { ...g, system: sg.id }] as const)));
+    const byPath = new Map((library ?? []).flatMap((sg) => sg.games.map((g) => [g.path, withSystem(g, sg.id)] as const)));
     const list = Object.entries(items)
       .map(([path, it]) => ({ g: byPath.get(path), ...it }))
       .filter((x): x is ReviewEntry<Entry> => !!x.g)
-      .sort((a, b) => titleOf(a.g).localeCompare(titleOf(b.g), "pt-BR"));
+      .sort((a, b) => byTitle(a.g, b.g));
     return (
       <Stage>
         <Review
@@ -1052,7 +1065,6 @@ export default function App() {
     const open = coll.id;
     const mine = collections.find((c) => c.id === open);
     const name = open === RECENT ? "Jogados recentemente" : open === ALL ? "Todos os jogos" : (mine?.name ?? "");
-    const games = open ? collectionGames(open, entries, plays, collections) : [];
     const def = collGame ? systemById(collGame.system) : undefined;
     return (
       <Stage>
@@ -1071,7 +1083,7 @@ export default function App() {
           <CollectionView
             name={name}
             editable={!!mine}
-            games={games}
+            games={collOpen}
             plays={plays}
             paused={!!(picker || naming || collMenu || collGame || emuPick)}
             sound={sound}

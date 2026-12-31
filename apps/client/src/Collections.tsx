@@ -1,21 +1,20 @@
 // Coleções no visual do protótipo: "12. Coleções" (artboard Colecoes) e "12b. Coleção aberta"
 // (ColecaoAberta), mais o menu do Start (o mesmo menu do cabeçalho do protótipo, com o que já existe).
-// Até o sync da 0.5, "no aparelho" e "sincronizada" viram o equivalente local.
 // A tela de escolher jogos não tem artboard: usa as peças do Guia de estilo e do Primeiro uso.
-import { useEffect, useRef, useState } from "react";
-import * as api from "./api";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import * as store from "./store";
-import { SYSTEMS, displayTitle, systemById } from "./systems";
+import { byTitle, titleOf } from "./entries";
+import type { Entry } from "./entries";
+import { SYSTEMS, systemById } from "./systems";
 import { Thumb } from "./Thumb";
 import { Action, useInput } from "./useInput";
+import { useWindow } from "./useWindow";
 import type { Sound } from "./sound";
 
-export type Entry = api.Game & { system: string };
 export const RECENT = "auto:recent";
 export const ALL = "auto:all";
 const RECENT_DAYS = 30;
 
-const titleOf = (g: api.Game) => g.meta?.name ?? displayTitle(g.stem);
 const hours = (ms: number) => `${Math.round(ms / 3600000)} h`;
 const Key = ({ b, primary }: { b: string; primary?: boolean }) => <span className={`key round${primary ? " primary" : ""}`}>{b}</span>;
 const Back = ({ onClick, label }: { onClick: () => void; label: string }) => (
@@ -236,7 +235,7 @@ export function CollectionsHome({
 
         <div className="colls-head mine">
           <h2>Suas coleções</h2>
-          <span>Guardadas neste aparelho até o sync da 0.5</span>
+          <span>{store.loadServer().url ? "Iguais em todos os seus aparelhos" : "Guardadas neste aparelho"}</span>
         </div>
         <div className="mine-grid" ref={listRef}>
           {collections.map((c, n) => {
@@ -295,6 +294,22 @@ const SORTS: [Sort, string][] = [
   ["time", "Mais jogados"],
 ];
 
+const CollTile = memo(function CollTile({ game: g, n, on, play: p, onPick }: { game: Entry; n: number; on: boolean; play?: store.PlayRecord; onPick: (n: number) => void }) {
+  const def = systemById(g.system);
+  return (
+    <button type="button" className={`coll-tile${on ? " on" : ""}`} onClick={() => onPick(n)} aria-label={titleOf(g)}>
+      <span className="coll-cover">
+        {on && <span className="isl-corners" aria-hidden="true" />}
+        {g.media.cover ? <Thumb path={g.media.cover} width={240} alt="" /> : <span className="tile-name">{titleOf(g)}</span>}
+      </span>
+      <span className="coll-name">{titleOf(g)}</span>
+      <span className="coll-meta">
+        {def?.short ?? g.system} · {p && p.totalMs >= 3600000 ? hours(p.totalMs) : p ? store.formatPlaytime(p.totalMs) : "novo"}
+      </span>
+    </button>
+  );
+});
+
 /** Tela 12b: os jogos de uma coleção em grade. */
 export function CollectionView({
   name,
@@ -321,17 +336,17 @@ export function CollectionView({
 }) {
   const [sort, setSort] = useState<Sort>("recent");
   const [f, setF] = useState(0);
-  const gridRef = useRef<HTMLDivElement>(null);
-  const list = [...games];
-  if (sort === "name") list.sort((a, b) => titleOf(a).localeCompare(titleOf(b), "pt-BR", { sensitivity: "base" }));
-  else if (sort === "time") list.sort((a, b) => (plays[b.path]?.totalMs ?? 0) - (plays[a.path]?.totalMs ?? 0));
-  else list.sort((a, b) => (plays[b.path]?.lastAt ?? 0) - (plays[a.path]?.lastAt ?? 0));
+  const list = useMemo(() => {
+    if (sort === "name") return [...games].sort(byTitle);
+    const by = sort === "time" ? "totalMs" : "lastAt";
+    return [...games].sort((a, b) => (plays[b.path]?.[by] ?? 0) - (plays[a.path]?.[by] ?? 0));
+  }, [games, plays, sort]);
   const i = Math.min(f, Math.max(0, list.length - 1));
-  const s = stats(games, plays);
-
-  useEffect(() => {
-    gridRef.current?.children[i]?.scrollIntoView({ block: "nearest" });
-  }, [i, sort]);
+  const s = useMemo(() => stats(games, plays), [games, plays]);
+  const win = useWindow({ count: list.length, cols: 6, gap: 24, index: i, list: sort });
+  const pick = useRef((_: number) => {});
+  pick.current = (n) => (n === i ? onGame(list[n]) : setF(n));
+  const [onPick] = useState(() => (n: number) => pick.current(n));
 
   useInput((a: Action) => {
     if (paused) return;
@@ -396,7 +411,7 @@ export function CollectionView({
         </span>
         <span className="coll-sync">
           <span className="dot" />
-          {editable ? "Guardada neste aparelho" : "Montada pelo Iserlohn"}
+          {!editable ? "Montada pelo Iserlohn" : store.loadServer().url ? "Sincronizada" : "Guardada neste aparelho"}
         </span>
         <div className="coll-sorts" role="group" aria-label="Ordenar">
           {SORTS.map(([id, label]) => (
@@ -422,24 +437,11 @@ export function CollectionView({
           <p>{editable ? "Aperte X para escolher os jogos desta coleção." : "Os jogos aparecem aqui sozinhos, conforme você joga."}</p>
         </div>
       ) : (
-        <section className="coll-grid-wrap" aria-label="Jogos da coleção">
-          <div className="coll-grid" ref={gridRef}>
-            {list.map((g, n) => {
-              const p = plays[g.path];
-              const def = systemById(g.system);
-              return (
-                <button key={g.path} type="button" className={`coll-tile${n === i ? " on" : ""}`} onClick={() => (n === i ? onGame(g) : setF(n))} aria-label={titleOf(g)}>
-                  <span className="coll-cover">
-                    {n === i && <span className="isl-corners" aria-hidden="true" />}
-                    {g.media.cover ? <Thumb path={g.media.cover} width={240} alt="" /> : <span className="tile-name">{titleOf(g)}</span>}
-                  </span>
-                  <span className="coll-name">{titleOf(g)}</span>
-                  <span className="coll-meta">
-                    {def?.short ?? g.system} · {p && p.totalMs >= 3600000 ? hours(p.totalMs) : p ? store.formatPlaytime(p.totalMs) : "novo"}
-                  </span>
-                </button>
-              );
-            })}
+        <section className="coll-grid-wrap" aria-label="Jogos da coleção" ref={win.scroller} onScroll={win.onScroll}>
+          <div className="coll-grid" ref={win.grid} style={win.style}>
+            {list.slice(win.from, win.to).map((g, k) => (
+              <CollTile key={g.path} game={g} n={win.from + k} on={win.from + k === i} play={plays[g.path]} onPick={onPick} />
+            ))}
           </div>
         </section>
       )}
@@ -479,16 +481,15 @@ export function CollectionView({
  * ▲▼ anda, A marca ou desmarca, B termina.
  */
 export function GamePicker({ name, entries, selected, onToggle, onClose, sound }: { name: string; entries: Entry[]; selected: Set<string>; onToggle: (g: Entry) => void; onClose: () => void; sound: (s: Sound) => void }) {
-  const systems = SYSTEMS.filter((s) => entries.some((g) => g.system === s.id));
+  const systems = useMemo(() => {
+    const has = new Set(entries.map((g) => g.system));
+    return SYSTEMS.filter((s) => has.has(s.id));
+  }, [entries]);
   const [sys, setSys] = useState(0);
   const [i, setI] = useState(0);
-  const listRef = useRef<HTMLDivElement>(null);
   const cur = systems[Math.min(sys, systems.length - 1)];
-  const games = entries.filter((g) => g.system === cur?.id).sort((a, b) => titleOf(a).localeCompare(titleOf(b), "pt-BR", { sensitivity: "base" }));
-
-  useEffect(() => {
-    listRef.current?.children[i]?.scrollIntoView({ block: "nearest" });
-  }, [i, sys]);
+  const games = useMemo(() => entries.filter((g) => g.system === cur?.id).sort(byTitle), [entries, cur?.id]);
+  const win = useWindow({ count: games.length, cols: 1, gap: 10, index: i, list: cur?.id ?? "" });
 
   useInput((a: Action) => {
     if (a === "up" || a === "down") {
@@ -521,8 +522,10 @@ export function GamePicker({ name, entries, selected, onToggle, onClose, sound }
           {selected.size} {selected.size === 1 ? "jogo marcado" : "jogos marcados"}
         </span>
       </header>
-      <div className="picker-list" ref={listRef}>
-        {games.map((g, n) => {
+      <div className="picker-list" ref={win.scroller} onScroll={win.onScroll}>
+        <div className="picker-rows" ref={win.grid} style={win.style}>
+        {games.slice(win.from, win.to).map((g, k) => {
+          const n = win.from + k;
           const on = selected.has(g.path);
           return (
             <button key={g.path} type="button" role="checkbox" aria-checked={on} className={`setup-folder${on ? " checked" : ""}${n === i ? " on" : ""}`} onClick={() => (setI(n), onToggle(g))}>
@@ -540,6 +543,7 @@ export function GamePicker({ name, entries, selected, onToggle, onClose, sound }
             </button>
           );
         })}
+        </div>
       </div>
       <footer className="hints">
         <span className="hint">

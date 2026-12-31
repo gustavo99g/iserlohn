@@ -8,6 +8,7 @@ import * as api from "./api";
 import type * as store from "./store";
 import { systemById } from "./systems";
 import { AskState, SOURCES, ScrapeDialog, ScrapeKeys, ScrapeResults } from "./Details";
+import { Thumb } from "./Thumb";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
 
@@ -130,7 +131,7 @@ export function Review<G extends api.Game & { system: string }>({
                     setAsking(x.g);
                   }}
                 >
-                  {x.g.media.cover ? <img src={api.fileUrl(x.g.media.cover)} alt="" loading="lazy" /> : <span className="scrape-nothumb" aria-hidden="true" />}
+                  {x.g.media.cover ? <Thumb path={x.g.media.cover} width={160} alt="" /> : <span className="scrape-nothumb" aria-hidden="true" />}
                   <span className="scrape-row-text">
                     <span className="n">{titleOf(x.g)}</span>
                     <span className="m">{[def?.short, x.note].filter(Boolean).join(" · ")}</span>

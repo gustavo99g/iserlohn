@@ -196,7 +196,7 @@ export function Setup({
         {step === 0 && (
           <div className="setup-block">
             <h1>Dê um nome a este aparelho</h1>
-            <p>Ele aparece no fim de cada sessão e, quando o sync chegar, nos saves e no histórico, para você saber onde jogou por último.</p>
+            <p>Ele aparece no fim de cada sessão, nos saves e no histórico, para você saber onde jogou por último.</p>
             <label className="setup-field">
               Nome
               <input ref={nameRef} className={`setup-input name${ring("name")}`} value={name} onChange={(e) => setName(e.target.value)} onFocus={() => setPos({ r: 0, c: 0 })} />

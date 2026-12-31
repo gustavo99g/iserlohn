@@ -14,8 +14,29 @@ export const COLS = 5;
 export const TILE_W = 320;
 export const PANEL_W = 640;
 
+const titles = new WeakMap<api.Game, string>();
 /** Nome do jogo: o do gamelist do ES-DE, se houver; senão, o nome do arquivo limpo. */
-export const titleOf = (g: api.Game) => g.meta?.name ?? displayTitle(g.stem);
+export const titleOf = (g: api.Game) => {
+  let t = titles.get(g);
+  if (t === undefined) titles.set(g, (t = g.meta?.name ?? displayTitle(g.stem)));
+  return t;
+};
+
+// Um comparador só para o app todo: `localeCompare` com idioma monta um a cada comparação, e ordenar
+// milhares de jogos com ele levava quase um segundo no aparelho.
+const collator = new Intl.Collator("pt-BR", { sensitivity: "base" });
+const exact = new Intl.Collator("pt-BR");
+export const byText = exact.compare;
+export const byTitle = (a: api.Game, b: api.Game) => collator.compare(titleOf(a), titleOf(b));
+
+const tagged = new WeakMap<api.Game, Entry>();
+/** O jogo com o sistema junto. O mesmo jogo devolve sempre o mesmo objeto, para a tela não refazer o que não mudou. */
+export const withSystem = (g: api.Game, system: string): Entry => {
+  let e = tagged.get(g);
+  if (!e) tagged.set(g, (e = { ...g, system }));
+  return e;
+};
+
 /** O emulador que abre o jogo e os nomes que o Rust usa para achar os saves dele. */
 export const emuOf = (g: api.Game, l: Launcher) => ({
   id: l.kind === "app" ? l.app.id : "retroarch",
@@ -29,7 +50,7 @@ export const genreOf = (g: api.Game) => g.meta?.genre?.split(/[/,]/)[0].trim() |
 /** "1995" -> "1990" (anos 90). */
 export const decadeOf = (g: api.Game) => (g.meta?.year && /^\d{4}/.test(g.meta.year) ? `${g.meta.year.slice(0, 3)}0` : undefined);
 export const passes = (g: api.Game, f?: Filter) => !f || ((!f.genre || genreOf(g) === f.genre) && (!f.decade || decadeOf(g) === f.decade));
-export const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+export const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort(byText);
 
 /** Letra para o pulo por letra: sem acento, números viram "#". */
 export const letterOf = (g: api.Game) => {

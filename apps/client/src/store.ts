@@ -170,8 +170,15 @@ export const savePrefs = (p: Prefs) => write("lib:prefs", p);
 
 /** A última leitura da biblioteca, para o app abrir sem esperar o cartão SD. */
 export type LibraryCache<T> = { romsDir: string; mediaDir: string; at: number; library: T };
-export const loadLibraryCache = <T,>() => read<LibraryCache<T> | null>(CACHE_KEY, null);
-export const saveLibraryCache = <T,>(c: LibraryCache<T>) => write(CACHE_KEY, c);
+export const loadLibraryCache = <T,>() => {
+  const c = read<LibraryCache<T> | null>(CACHE_KEY, null);
+  return c && { ...c, at: Math.max(c.at, read("lib:scanned-at", 0)) };
+};
+/** `same`: nada mudou desde a última vez, então só a hora é gravada (o resto passa de 1 MB). */
+export const saveLibraryCache = <T,>(c: LibraryCache<T>, same = false) => {
+  write("lib:scanned-at", c.at);
+  if (!same || localStorage.getItem(CACHE_KEY) === null) write(CACHE_KEY, c);
+};
 
 /** Credenciais do scraper. Ficam só neste aparelho, nunca no código. */
 export type ScraperKeys = {

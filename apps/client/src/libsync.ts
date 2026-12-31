@@ -47,7 +47,9 @@ function pathsByKey(paths: Record<string, string>, present: Set<string>) {
   const gone = new Map<string, string[]>();
   for (const [path, key] of Object.entries(paths)) {
     const m = present.has(path) ? live : gone;
-    m.set(key, [...(m.get(key) ?? []), path]);
+    const list = m.get(key);
+    if (list) list.push(path);
+    else m.set(key, [path]);
   }
   return new Map([...gone, ...live]);
 }
@@ -67,10 +69,20 @@ export function learn(local: Local, shared: Shared, found: Record<string, string
   const fresh = Object.keys(found).filter((p) => !(p in shared.paths));
   if (!fresh.length) return { local, shared };
   const next = { ...shared, paths: { ...shared.paths, ...found } };
-  const byKey = pathsByKey(next.paths, present);
-  const keys = new Set(fresh.map((p) => found[p]));
   let favs = local.favs;
   let collections = local.collections;
+  // Só importam os jogos de que o servidor já disse algo. Na primeira leitura todos os jogos são
+  // novos, e passar por cada um com cada coleção levava segundos.
+  const named = new Set<string>();
+  for (const id of [...Object.keys(next.mirror), ...Object.keys(next.dirty)]) if (id.startsWith("fav:")) named.add(id.slice(4));
+  for (const c of collections) {
+    const item = asColl(effective(next, `coll:${c.id}`));
+    if (item && !item.deleted) for (const k of item.games) named.add(k);
+    for (const p of c.games) if (next.paths[p]) named.add(next.paths[p]);
+  }
+  const keys = new Set(fresh.map((p) => found[p]).filter((k) => named.has(k)));
+  if (!keys.size) return { local, shared: next };
+  const byKey = pathsByKey(next.paths, present);
   for (const key of keys) {
     const fav = effective(next, `fav:${key}`) as { on: boolean } | undefined;
     if (fav) favs = setGame(favs, next, key, fav.on, byKey);
@@ -123,6 +135,9 @@ export function stage(local: Local, shared: Shared, present: Set<string>, device
   const mine = ownPlays(local.plays, shared);
   const id = `plays:${device}`;
   if (Object.keys(mine).length && !same(mine, shared.mirror[id]?.item)) put(id, mine);
+  // Nada novo desde a última conferida: o mesmo objeto, para ninguém gravar nem redesenhar à toa.
+  const ids = Object.keys(dirty);
+  if (ids.length === Object.keys(shared.dirty).length && ids.every((x) => dirty[x] === shared.dirty[x])) return shared;
   return { ...shared, dirty };
 }
 
@@ -152,8 +167,16 @@ export function apply(local: Local, before: Shared, sent: Item[], answer: Item[]
   const shared = stage(local, { ...before, mirror: agreed, dirty: {} }, present, device, now);
   const dirty = shared.dirty;
   const mirror: Shared["mirror"] = {};
-  for (const a of answer) mirror[a.id] = { item: a.item, at: a.at_ms };
-  const next: Shared = { ...shared, mirror, dirty };
+  let changed = answer.length !== Object.keys(before.mirror).length;
+  for (const a of answer) {
+    const old = before.mirror[a.id];
+    const kept = old && old.at === a.at_ms && same(old.item, a.item);
+    mirror[a.id] = kept ? old : { item: a.item, at: a.at_ms };
+    changed ||= !kept;
+  }
+  // Sem novidade nenhuma, volta o que já estava guardado.
+  const idle = !changed && !Object.keys(dirty).length && !Object.keys(before.dirty).length;
+  const next: Shared = idle ? before : { ...shared, mirror, dirty };
   const byKey = pathsByKey(next.paths, present);
 
   let favs = local.favs;
@@ -197,4 +220,11 @@ export function allPlays(own: Plays, shared: Shared, device: string, present: Se
     if (p) out[path] = p;
   }
   return out;
+}
+
+/** Os mesmos jogos com os mesmos números. */
+export function samePlays(a: Plays, b: Plays) {
+  if (a === b) return true;
+  const keys = Object.keys(b);
+  return keys.length === Object.keys(a).length && keys.every((k) => !!a[k] && a[k].totalMs === b[k].totalMs && a[k].lastAt === b[k].lastAt && a[k].sessions === b[k].sessions);
 }

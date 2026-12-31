@@ -111,6 +111,8 @@ const changed: Record<string, number> = {};
 export const fileChanged = (path: string) => {
   changed[path] = Date.now();
 };
+/** Muda quando o arquivo é trocado: quem guarda algo pelo caminho junta isto na chave. */
+export const fileVersion = (path: string) => changed[path] ?? 0;
 export const fileUrl = (path?: string) => (path ? convertFileSrc(path) + (changed[path] ? `?v=${changed[path]}` : "") : undefined);
 
 export type ScrapeRequest = {
