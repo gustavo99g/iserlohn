@@ -449,7 +449,8 @@ fn from_dat(system: &str, key: &str, d: &DatGroup) -> CatalogGame {
 fn merge(system: &str, igdb: Option<&[serde_json::Value]>, dats: &HashMap<String, DatGroup>) -> Vec<CatalogGame> {
     let mut games: Vec<CatalogGame> = match igdb {
         Some(list) => {
-            let mut seen = std::collections::HashSet::new();
+            // Chave do nome -> posição na lista.
+            let mut seen: HashMap<String, usize> = HashMap::new();
             list.iter()
                 .filter_map(|g| {
                     let key = title_key(g["name"].as_str()?);
@@ -460,13 +461,14 @@ fn merge(system: &str, igdb: Option<&[serde_json::Value]>, dats: &HashMap<String
                 // O IGDB às vezes tem o mesmo jogo duas vezes (port ou remaster com outro id):
                 // fica o original (o que saiu antes nesta plataforma), e no empate o mais avaliado.
                 .fold(Vec::<CatalogGame>::new(), |mut acc, g| {
-                    if seen.insert(g.key.clone()) {
-                        acc.push(g);
-                    } else if let Some(prev) = acc.iter_mut().find(|p| p.key == g.key) {
+                    if let Some(prev) = seen.get(&g.key).map(|&i| &mut acc[i]) {
                         let when = |x: &CatalogGame| x.released_ms.unwrap_or(i64::MAX);
                         if (when(&g), std::cmp::Reverse(g.rating_count)) < (when(prev), std::cmp::Reverse(prev.rating_count)) {
                             *prev = g;
                         }
+                    } else {
+                        seen.insert(g.key.clone(), acc.len());
+                        acc.push(g);
                     }
                     acc
                 })
@@ -493,12 +495,12 @@ pub async fn catalog(app: tauri::AppHandle, system: String, igdb: Option<IgdbLog
     let path = cache_path(&dir, &system);
     let cached: Option<Catalog> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let has_igdb = igdb.as_ref().is_some_and(|l| !l.client_id.is_empty() && !l.client_secret.is_empty());
-    if let Some(c) = &cached {
+    if let Some(c) = cached.as_ref() {
         let fresh = now_ms().saturating_sub(c.built_at_ms) < MAX_AGE_MS;
         // Um catálogo só de DAT é refeito quando a chave do IGDB aparece.
         let upgrade = (has_igdb && c.source == "dat") || c.version < VERSION;
         if fresh && !upgrade && !refresh.unwrap_or(false) {
-            return Ok(c.clone());
+            return Ok(cached.expect("conferido acima"));
         }
     }
     let built = build(&system, igdb.filter(|_| has_igdb)).await;
@@ -509,7 +511,7 @@ pub async fn catalog(app: tauri::AppHandle, system: String, igdb: Option<IgdbLog
         }
         Ok(c) if !c.games.is_empty() => {
             std::fs::create_dir_all(path.parent().expect("tem pasta")).map_err(|e| e.to_string())?;
-            let _ = std::fs::write(&path, serde_json::to_vec(&c).map_err(|e| e.to_string())?);
+            let _ = crate::sync::write_safe(&path, &serde_json::to_vec(&c).map_err(|e| e.to_string())?);
             Ok(c)
         }
         Ok(c) => cached.ok_or_else(|| c.notes.first().cloned().unwrap_or_else(|| "Nenhum jogo achado para este sistema".into())),

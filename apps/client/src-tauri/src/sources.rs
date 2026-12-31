@@ -103,7 +103,7 @@ async fn ra_games(
         serde_json::from_slice(&bytes).map_err(|e| format!("RetroAchievements: {e}"))?;
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(&file, &bytes);
+        let _ = crate::sync::write_safe(&file, &bytes);
     }
     Ok(list)
 }

@@ -202,22 +202,24 @@ fn media_index(dir: &Path) -> HashMap<String, String> {
 }
 
 fn index_with(dir: &Path, exts: &[&str]) -> HashMap<String, String> {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return HashMap::new();
-    };
-    rd.filter_map(|e| e.ok())
-        .filter_map(|e| {
-            let p = e.path();
-            let ext = p.extension()?.to_str()?.to_lowercase();
-            if !exts.contains(&ext.as_str()) {
-                return None;
-            }
-            Some((
-                p.file_stem()?.to_string_lossy().into_owned(),
-                p.to_string_lossy().into_owned(),
-            ))
-        })
-        .collect()
+    index_and_dirs(dir, exts).0
+}
+
+/// O mesmo mapa e os nomes das subpastas (em minúsculas), numa leitura só.
+fn index_and_dirs(dir: &Path, exts: &[&str]) -> (HashMap<String, String>, HashSet<String>) {
+    let (mut files, mut dirs) = (HashMap::new(), HashSet::new());
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        // O tipo vem da listagem: não abre arquivo por arquivo no cartão.
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            dirs.insert(e.file_name().to_string_lossy().to_lowercase());
+        }
+        let known = p.extension().is_some_and(|x| exts.contains(&x.to_string_lossy().to_lowercase().as_str()));
+        if let (true, Some(stem)) = (known, p.file_stem()) {
+            files.insert(stem.to_string_lossy().into_owned(), p.to_string_lossy().into_owned());
+        }
+    }
+    (files, dirs)
 }
 
 /// Até onde procurar jogos dentro da pasta do sistema (`psx/RPG/Jogo (USA)/Jogo (USA).cue`).
@@ -414,8 +416,12 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
     let odir = own.map(|o| o.join(&spec.id));
     // O ES-DE repete nas artes as subpastas das ROMs (`covers/RPG/Jogo.png`).
     let esde = |sub: &str, exts: &[&str]| {
-        let mut idx = index_with(&mdir.join(sub), exts);
-        for d in &subdirs {
+        let (mut idx, inside) = index_and_dirs(&mdir.join(sub), exts);
+        // Só as subpastas que existem mesmo nas artes: com um jogo por pasta, tentar abrir todas em
+        // cada tipo de arte eram milhares de idas ao cartão. (O Android não diferencia maiúsculas.)
+        for d in subdirs.iter().filter(|d| {
+            d.components().next().is_some_and(|c| inside.contains(&c.as_os_str().to_string_lossy().to_lowercase()))
+        }) {
             for (stem, path) in index_with(&mdir.join(sub).join(d), exts) {
                 idx.entry(stem).or_insert(path);
             }
@@ -450,6 +456,10 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
             (*label, esde(dir, exts))
         })
         .collect();
+
+    // Os jogos que têm pasta de extras: sem isto, uma ida ao cartão por jogo, quase sempre à toa.
+    let extras_dir = mdir.join("extras");
+    let with_extras = index_and_dirs(&extras_dir, &[]).1;
 
     let mut games: Vec<Game> = Vec::new();
     // Discos soltos do mesmo jogo: nome sem o "(Disc N)" -> posição em `games` e número de cada disco.
@@ -496,7 +506,13 @@ fn scan_system(roms: &Path, media: &Path, own: Option<&Path>, spec: &SystemSpec)
                         label: label.to_string(),
                     })
                 })
-                .chain(custom_extras(&mdir.join("extras").join(&stem)))
+                .chain(
+                    with_extras
+                        .contains(&stem.to_lowercase())
+                        .then(|| custom_extras(&extras_dir.join(&stem)))
+                        .into_iter()
+                        .flatten(),
+                )
                 .collect(),
         };
         let meta = match (
@@ -548,6 +564,8 @@ fn pick_meta<'a>(idx: &'a HashMap<String, Meta>, stem: &str, file_stem: &str) ->
     idx.get(stem).or_else(|| idx.get(file_stem))
 }
 
+const SCAN_THREADS: usize = 4;
+
 /// Varre cada sistema pedido. Pastas que não existem voltam com a lista vazia.
 pub fn scan(
     roms_dir: &str,
@@ -560,10 +578,19 @@ pub fn scan(
         return Err(format!("não achei a pasta de ROMs {roms_dir}"));
     }
     let media = Path::new(media_dir);
-    Ok(systems
-        .iter()
-        .map(|s| scan_system(roms, media, own_media, s))
-        .collect())
+    // Quase todo o tempo é espera pelo cartão: quatro sistemas por vez, na ordem pedida.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let slots: Vec<std::sync::OnceLock<SystemGames>> = systems.iter().map(|_| Default::default()).collect();
+    std::thread::scope(|t| {
+        for _ in 0..SCAN_THREADS.min(systems.len()) {
+            t.spawn(|| {
+                while let Some((i, s)) = systems.iter().enumerate().nth(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let _ = slots[i].set(scan_system(roms, media, own_media, s));
+                }
+            });
+        }
+    });
+    slots.into_iter().map(|s| s.into_inner().ok_or_else(|| "a leitura parou no meio".to_string())).collect()
 }
 
 #[cfg(test)]

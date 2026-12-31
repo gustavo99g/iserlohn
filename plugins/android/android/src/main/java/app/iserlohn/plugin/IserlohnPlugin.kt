@@ -29,6 +29,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import kotlin.concurrent.thread
 
 // Os nomes dos campos batem com o JSON que vem do Rust (camelCase).
 @InvokeArg
@@ -460,8 +461,20 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     // Todos os apps com ícone na gaveta que não vêm de fábrica, em ordem alfabética.
+    // Fora da thread da tela: ler o nome de cada app abre o pacote dele, e isto roda toda vez que o
+    // Iserlohn volta para a frente.
     @Command
     fun listInstalledApps(invoke: Invoke) {
+        thread {
+            try {
+                invoke.resolve(installedApps())
+            } catch (e: Exception) {
+                invoke.reject("não li os apps instalados: ${e.message}")
+            }
+        }
+    }
+
+    private fun installedApps(): JSObject {
         val pm = activity.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         @Suppress("DEPRECATION")
@@ -469,12 +482,13 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
             .map { it.activityInfo.applicationInfo }
             .filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 }
             .distinctBy { it.packageName }
-            .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
+            .map { it to pm.getApplicationLabel(it).toString() }
+            .sortedBy { (_, label) -> label.lowercase() }
         val list = JSArray()
-        for (app in apps) {
+        for ((app, label) in apps) {
             val item = JSObject()
             item.put("packageName", app.packageName)
-            item.put("name", pm.getApplicationLabel(app).toString())
+            item.put("name", label)
             val version = try {
                 pm.getPackageInfo(app.packageName, 0).versionName ?: ""
             } catch (e: PackageManager.NameNotFoundException) {
@@ -485,7 +499,7 @@ class IserlohnPlugin(private val activity: Activity) : Plugin(activity) {
         }
         val ret = JSObject()
         ret.put("emulators", list)
-        invoke.resolve(ret)
+        return ret
     }
 
     @Command

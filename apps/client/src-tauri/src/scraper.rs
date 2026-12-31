@@ -187,12 +187,26 @@ fn save(dir: &Path, system: &str, kind: &str, stem: &str, bytes: &[u8]) -> Resul
         .join(system)
         .join(kind_dir(kind).ok_or("tipo de arte desconhecido")?);
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    for old in ["png", "jpg", "webp"] {
+    // Primeiro a nova, inteira; só depois saem as antigas. Sem espaço, a arte que havia continua.
+    let path = folder.join(format!("{stem}.{ext}"));
+    crate::sync::write_safe(&path, bytes).map_err(|e| e.to_string())?;
+    for old in ["png", "jpg", "webp"].into_iter().filter(|o| *o != ext) {
         let _ = std::fs::remove_file(folder.join(format!("{stem}.{old}")));
     }
-    let path = folder.join(format!("{stem}.{ext}"));
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+/// Um cliente só para todas as fontes: num "Baixar as artes" de milhares de jogos, cada pedido
+/// aproveita a conexão do anterior em vez de abrir outra.
+pub(crate) fn client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .user_agent("Iserlohn")
+            .build()
+            .unwrap_or_default()
+    });
+    &CLIENT
 }
 
 async fn get_bytes(client: &reqwest::Client, url: &str) -> Result<Option<Vec<u8>>, String> {
@@ -222,7 +236,7 @@ fn save_meta(dir: &Path, system: &str, stem: &str, meta: &Meta) -> Result<(), St
     let folder = dir.join(system).join("meta");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let json = serde_json::to_vec_pretty(meta).map_err(|e| e.to_string())?;
-    std::fs::write(folder.join(format!("{stem}.json")), json).map_err(|e| e.to_string())
+    crate::sync::write_safe(&folder.join(format!("{stem}.json")), &json).map_err(|e| e.to_string())
 }
 
 const SGDB: &str = "https://www.steamgriddb.com/api/v2";
@@ -291,20 +305,7 @@ async fn steamgriddb(
 
 /// Baixa as artes que faltam de um jogo. Cada fonte só é consultada para o que ainda falta.
 pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("Iserlohn")
-        .build()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            return ScrapeResult {
-                errors: vec![e.to_string()],
-                missed: req.want.clone(),
-                ..Default::default()
-            };
-        }
-    };
+    let client = client();
     let mut result = ScrapeResult::default();
     let mut want: Vec<String> = req
         .want
@@ -339,7 +340,7 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
         let name = req.query().unwrap_or(&req.stem);
         let pick = req.pick_of("retroachievements").map(|p| p.id.as_str());
         match crate::sources::retroachievements(
-            &client,
+            client,
             &req.ra_key,
             &req.system,
             Path::new(&req.rom_path),
@@ -361,7 +362,7 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
                     if !want.contains(&kind) {
                         continue;
                     }
-                    match get_bytes(&client, &url).await {
+                    match get_bytes(client, &url).await {
                         Ok(Some(b)) => take(&kind, "RetroAchievements", &b, &mut want, &mut result),
                         Ok(None) => {}
                         Err(e) => result.errors.push(format!("RetroAchievements: {e}")),
@@ -393,7 +394,7 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
                     encode(sys),
                     encode(name)
                 );
-                match get_bytes(&client, &url).await {
+                match get_bytes(client, &url).await {
                     Ok(Some(b)) => {
                         take(kind, "libretro", &b, &mut want, &mut result);
                         break;
@@ -423,7 +424,7 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
             let found = match req.pick_of("igdb") {
                 Some(p) => Ok(Some(p.clone())),
                 None => crate::sources::igdb_search(
-                    &client,
+                    client,
                     login,
                     &req.system,
                     req.query().unwrap_or(&req.title),
@@ -443,7 +444,7 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
                         if !want.contains(&kind) {
                             continue;
                         }
-                        match get_bytes(&client, &url).await {
+                        match get_bytes(client, &url).await {
                             Ok(Some(b)) => take(&kind, "IGDB", &b, &mut want, &mut result),
                             Ok(None) => {}
                             Err(e) => result.errors.push(format!("IGDB: {e}")),
@@ -473,13 +474,13 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
             .as_ref()
             .filter(|p| p.source == "steamgriddb")
             .map(|p| p.id.as_str());
-        match steamgriddb(&client, title, pick, &req.steamgriddb_key, &rest).await {
+        match steamgriddb(client, title, pick, &req.steamgriddb_key, &rest).await {
             Ok((name, urls)) => {
                 if let Some(n) = name.filter(|n| doubtful(n, &req.title) && !urls.is_empty()) {
                     result.unsure.push(format!("SteamGridDB: {n}"));
                 }
                 for (kind, url) in urls {
-                    match get_bytes(&client, &url).await {
+                    match get_bytes(client, &url).await {
                         Ok(Some(b)) => take(&kind, "SteamGridDB", &b, &mut want, &mut result),
                         Ok(None) => {}
                         Err(e) => result.errors.push(format!("SteamGridDB: {e}")),
@@ -507,21 +508,11 @@ pub async fn scrape(dir: &Path, req: ScrapeRequest) -> ScrapeResult {
 /// RetroAchievements, IGDB e SteamGridDB, nessa ordem, até uma delas achar algo.
 pub async fn search(req: ScrapeRequest) -> SearchResult {
     let mut out = SearchResult::default();
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("Iserlohn")
-        .build()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            out.errors.push(e.to_string());
-            return out;
-        }
-    };
+    let client = client();
     let query = req.query().unwrap_or(&req.title).to_string();
 
     if out.candidates.is_empty() && !req.ra_key.is_empty() && req.uses("retroachievements") {
-        match crate::sources::ra_search(&client, &req.ra_key, &req.system, &query, &req.cache).await
+        match crate::sources::ra_search(client, &req.ra_key, &req.system, &query, &req.cache).await
         {
             Ok(c) => out.candidates = c,
             Err(e) => out.errors.push(e),
@@ -530,14 +521,14 @@ pub async fn search(req: ScrapeRequest) -> SearchResult {
 
     if out.candidates.is_empty() && req.uses("igdb")
         && let Some(login) = req.igdb_login() {
-            match crate::sources::igdb_search(&client, login, &req.system, &query).await {
+            match crate::sources::igdb_search(client, login, &req.system, &query).await {
                 Ok(c) => out.candidates = c,
                 Err(e) => out.errors.push(e),
             }
         }
 
     if out.candidates.is_empty() && !req.steamgriddb_key.is_empty() && req.uses("steamgriddb") {
-        match steamgriddb_search(&client, &query, &req.steamgriddb_key).await {
+        match steamgriddb_search(client, &query, &req.steamgriddb_key).await {
             Ok(games) => {
                 for (i, g) in games.iter().take(10).enumerate() {
                     let Some(id) = g["id"].as_u64() else { continue };
@@ -601,23 +592,13 @@ pub struct CoverOptions {
 /// As capas que as fontes têm para o jogo, para escolher numa grade. Não baixa nada.
 pub async fn cover_options(req: ScrapeRequest) -> CoverOptions {
     let mut res = CoverOptions::default();
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("Iserlohn")
-        .build()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            res.errors.push(e.to_string());
-            return res;
-        }
-    };
+    let client = client();
     let title = req.query().unwrap_or(&req.title).to_string();
 
     if !req.ra_key.is_empty() {
         let name = req.query().unwrap_or(&req.stem);
         match crate::sources::retroachievements(
-            &client,
+            client,
             &req.ra_key,
             &req.system,
             Path::new(&req.rom_path),
@@ -678,7 +659,7 @@ pub async fn cover_options(req: ScrapeRequest) -> CoverOptions {
     }
 
     if let Some(login) = req.igdb_login() {
-        match crate::sources::igdb_search(&client, login, &req.system, &title).await {
+        match crate::sources::igdb_search(client, login, &req.system, &title).await {
             Ok(found) => {
                 for c in found.into_iter().take(4) {
                     if let Some((_, url)) = c.medias.iter().find(|(k, _)| k == "cover") {
@@ -697,7 +678,7 @@ pub async fn cover_options(req: ScrapeRequest) -> CoverOptions {
     }
 
     if !req.steamgriddb_key.is_empty() {
-        match steamgriddb_search(&client, &title, &req.steamgriddb_key).await {
+        match steamgriddb_search(client, &title, &req.steamgriddb_key).await {
             Ok(games) => {
                 if let Some(g) = games.first().filter(|g| g["id"].as_u64().is_some()) {
                     let name = g["name"].as_str().unwrap_or("SteamGridDB").to_string();
@@ -742,12 +723,7 @@ pub async fn set_cover(
     url: &str,
     name: Option<&str>,
 ) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .user_agent("Iserlohn")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let bytes = get_bytes(&client, url)
+    let bytes = get_bytes(client(), url)
         .await?
         .ok_or("a capa não está mais lá")?;
     let path = save(dir, system, "cover", stem, &bytes)?;
