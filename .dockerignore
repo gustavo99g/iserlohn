@@ -6,3 +6,4 @@ apps/client/src-tauri/gen
 data
 .git
 rclone
+.env

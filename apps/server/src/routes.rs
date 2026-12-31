@@ -23,12 +23,15 @@ pub fn router(state: AppState) -> Router {
         .route("/games/{game_id}/saves/latest", get(latest_save))
         .route("/games/{game_id}/saves/{hash}/file", get(download_save))
         .route("/games/{game_id}/saves/{hash}/restore", post(restore_save))
+        .route("/library", get(library).put(library_put))
+        .route("/backup", get(backup_status))
         .route("/wishlist", get(wishlist))
         .route("/wishlist/{id}", put(wish_add).delete(wish_remove))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_token));
 
     Router::new()
         .route("/health", get(health))
+        .route("/health/db", get(health_db))
         .merge(protected)
         .layer(DefaultBodyLimit::max(MAX_UPLOAD))
         .with_state(state)
@@ -36,6 +39,12 @@ pub fn router(state: AppState) -> Router {
 
 async fn health() -> &'static str {
     "ok"
+}
+
+/// Para a verificação de saúde do contêiner: o servidor responde e fala com o banco.
+async fn health_db(State(state): State<AppState>) -> Result<&'static str, AppError> {
+    sqlx::query("SELECT 1").execute(&state.db).await?;
+    Ok("ok")
 }
 
 /// Exige `Authorization: Bearer <API_TOKEN>` quando o servidor tem um token configurado.
@@ -169,7 +178,7 @@ where
 {
     let row: Option<SaveRow> = sqlx::query_as(&format!(
         "{SELECT_SAVE} WHERE s.game_id = $1 AND s.kind = $2 AND s.slot = $3
-         ORDER BY s.created_at DESC, s.id DESC LIMIT 1"
+         ORDER BY s.id DESC LIMIT 1"
     ))
     .bind(game_id)
     .bind(kind)
@@ -209,7 +218,7 @@ async fn latest_save(
 async fn all_latest(State(state): State<AppState>) -> Result<Json<Vec<SaveVersion>>, AppError> {
     let rows: Vec<SaveRow> = sqlx::query_as(&format!(
         "SELECT DISTINCT ON (s.game_id, s.kind, s.slot) {}
-         ORDER BY s.game_id, s.kind, s.slot, s.created_at DESC, s.id DESC",
+         ORDER BY s.game_id, s.kind, s.slot, s.id DESC",
         SELECT_SAVE.trim_start_matches("SELECT ")
     ))
     .fetch_all(&state.db)
@@ -234,7 +243,7 @@ async fn list_saves(
     }
     let rows: Vec<SaveRow> = sqlx::query_as(&format!(
         "{SELECT_SAVE} WHERE s.game_id = $1 AND ($2::TEXT IS NULL OR s.kind = $2)
-         ORDER BY s.created_at DESC, s.id DESC"
+         ORDER BY s.id DESC"
     ))
     .bind(&game_id)
     .bind(&p.kind)
@@ -313,7 +322,7 @@ async fn upload_save(
     // Grava o arquivo em data/saves/<jogo>/<hash>.
     let dir = state.data_dir.join("saves").join(&game_id);
     tokio::fs::create_dir_all(&dir).await?;
-    tokio::fs::write(dir.join(&hash), &body).await?;
+    write_file(&dir, &hash, &body).await?;
 
     let parent = if params.kind == "save" {
         base_hash
@@ -343,6 +352,20 @@ async fn upload_save(
 
     tracing::info!(game_id, hash, kind = params.kind, device = params.device, "save recebido");
     Ok(Json(row))
+}
+
+/// Grava num arquivo temporário, espera chegar ao disco e só então troca. Uma queda no meio não
+/// deixa um save cortado com o nome (o hash) de um inteiro.
+async fn write_file(dir: &std::path::Path, hash: &str, body: &[u8]) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let tmp = dir.join(format!("{hash}.tmp"));
+    let mut f = tokio::fs::File::create(&tmp).await?;
+    f.write_all(body).await?;
+    f.sync_all().await?;
+    drop(f);
+    tokio::fs::rename(&tmp, dir.join(hash)).await?;
+    // O nome novo também precisa chegar ao disco.
+    tokio::fs::File::open(dir).await?.sync_all().await
 }
 
 async fn upsert_game(
@@ -422,7 +445,7 @@ async fn prune(
     let removed: Vec<(String,)> = sqlx::query_as(
         "DELETE FROM saves WHERE id IN (
            SELECT id FROM saves WHERE game_id = $1 AND kind = $2 AND slot = $3
-           ORDER BY created_at DESC, id DESC OFFSET $4)
+           ORDER BY id DESC OFFSET $4)
          RETURNING hash",
     )
     .bind(game_id)
@@ -434,22 +457,37 @@ async fn prune(
     Ok(removed.into_iter().map(|(h,)| h).collect())
 }
 
-/// Apaga do disco os arquivos que nenhuma linha do jogo usa mais.
+/// Apaga do disco os arquivos que nenhuma linha do jogo usa mais. Com a trava do jogo: um envio do
+/// mesmo arquivo ao mesmo tempo espera, em vez de perder o arquivo que acabou de gravar.
 async fn remove_orphans(state: &AppState, game_id: &str, hashes: Vec<String>) {
+    if hashes.is_empty() {
+        return;
+    }
+    if let Err(e) = remove_orphans_locked(state, game_id, hashes).await {
+        tracing::warn!(game_id, "não limpei os saves antigos: {e}");
+    }
+}
+
+async fn remove_orphans_locked(state: &AppState, game_id: &str, hashes: Vec<String>) -> Result<(), sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(game_id)
+        .execute(&mut *tx)
+        .await?;
     for hash in hashes {
-        let used: Result<(bool,), _> =
-            sqlx::query_as("SELECT EXISTS(SELECT 1 FROM saves WHERE game_id = $1 AND hash = $2)")
-                .bind(game_id)
-                .bind(&hash)
-                .fetch_one(&state.db)
-                .await;
-        if let Ok((false,)) = used {
+        let (used,): (bool,) = sqlx::query_as("SELECT EXISTS(SELECT 1 FROM saves WHERE game_id = $1 AND hash = $2)")
+            .bind(game_id)
+            .bind(&hash)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !used {
             let path = state.data_dir.join("saves").join(game_id).join(&hash);
             if let Err(e) = tokio::fs::remove_file(&path).await {
                 tracing::warn!(?path, "não apaguei o save antigo: {e}");
             }
         }
     }
+    tx.commit().await
 }
 
 #[derive(Deserialize)]
@@ -473,7 +511,7 @@ async fn restore_save(
         .await?;
     let old: Option<SaveRow> = sqlx::query_as(&format!(
         "{SELECT_SAVE} WHERE s.game_id = $1 AND s.hash = $2 AND s.kind = 'save'
-         ORDER BY s.created_at DESC LIMIT 1"
+         ORDER BY s.id DESC LIMIT 1"
     ))
     .bind(&game_id)
     .bind(&hash)
@@ -526,13 +564,76 @@ async fn download_save(
     }
 }
 
+// ---------------------------------------------------------------- favoritos, coleções e tempo de jogo
+
+#[derive(sqlx::FromRow, serde::Serialize, Deserialize)]
+struct LibraryItem {
+    id: String,
+    item: serde_json::Value,
+    /// Quando o aparelho mudou o item (ms desde 1970).
+    at_ms: i64,
+}
+
+async fn all_library(db: &sqlx::PgPool) -> Result<Json<Vec<LibraryItem>>, AppError> {
+    let rows = sqlx::query_as("SELECT id, item, at_ms FROM library_items ORDER BY id").fetch_all(db).await?;
+    Ok(Json(rows))
+}
+
+async fn library(State(state): State<AppState>) -> Result<Json<Vec<LibraryItem>>, AppError> {
+    all_library(&state.db).await
+}
+
+/// Recebe os itens que mudaram no aparelho e devolve a lista toda. Em cada item ganha a mudança
+/// mais nova; uma hora no futuro (relógio adiantado) vira agora, senão ela ganharia para sempre.
+async fn library_put(
+    State(state): State<AppState>,
+    Query(p): Query<WishParams>,
+    Json(items): Json<Vec<LibraryItem>>,
+) -> Result<Json<Vec<LibraryItem>>, AppError> {
+    let now = Utc::now().timestamp_millis();
+    let mut tx = state.db.begin().await?;
+    for i in items {
+        let known = ["fav:", "coll:", "plays:"].iter().any(|k| i.id.starts_with(k));
+        if !known {
+            return Err(AppError::BadRequest("tipo de item desconhecido"));
+        }
+        check_wish_id(&i.id)?;
+        sqlx::query(
+            "INSERT INTO library_items (id, item, at_ms, device) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (id) DO UPDATE SET item = EXCLUDED.item, at_ms = EXCLUDED.at_ms, device = EXCLUDED.device
+             WHERE library_items.at_ms <= EXCLUDED.at_ms",
+        )
+        .bind(&i.id)
+        .bind(&i.item)
+        .bind(i.at_ms.min(now))
+        .bind(&p.device)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    all_library(&state.db).await
+}
+
+// ---------------------------------------------------------------- backup
+
+/// O último backup, do jeito que o `backup.sh` anotou em `data/backup/`: quando deu certo pela
+/// última vez e quando falhou. Os campos ficam nulos se ele nunca rodou.
+async fn backup_status(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let read = async |name: &str| {
+        let text = tokio::fs::read_to_string(state.data_dir.join("backup").join(name)).await.ok()?;
+        text.trim().parse::<i64>().ok().map(|secs| secs * 1000)
+    };
+    Json(serde_json::json!({ "ok_ms": read("ok").await, "failed_ms": read("falhou").await }))
+}
+
 // ---------------------------------------------------------------- lista de desejos
 
-/// Ids do catálogo, como `snes:1234` ou `psx:chrono-cross`.
+/// Ids do catálogo, como `snes:1234`, `psx:chronocross` ou, sem IGDB, `snes:ōkami` (o id vem do
+/// nome, que pode ter letras de qualquer alfabeto).
 fn check_wish_id(id: &str) -> Result<(), AppError> {
     let ok = !id.is_empty()
         && id.len() <= 200
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_' | '.'));
+        && id.chars().all(|c| c.is_alphanumeric() || matches!(c, ':' | '-' | '_' | '.'));
     if ok { Ok(()) } else { Err(AppError::BadRequest("id inválido")) }
 }
 
@@ -585,4 +686,18 @@ async fn wish_remove(State(state): State<AppState>, Path(id): Path<String>) -> R
     check_wish_id(&id)?;
     sqlx::query("DELETE FROM wishlist WHERE id = $1").bind(&id).execute(&state.db).await?;
     Ok("ok")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_da_lista_de_desejos() {
+        assert!(check_wish_id("snes:1234").is_ok());
+        assert!(check_wish_id("snes:ōkami").is_ok());
+        assert!(check_wish_id("gb:ポケット").is_ok());
+        assert!(check_wish_id("").is_err());
+        assert!(check_wish_id("snes:../x").is_err());
+    }
 }

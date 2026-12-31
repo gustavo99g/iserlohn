@@ -235,8 +235,8 @@ export function Explore({
   loading: string[];
   owned: (g: Game) => Owned | undefined;
   wished: Set<string>;
-  /** "ok", "off" (servidor fora) ou "none" (sem servidor). */
-  syncState: "ok" | "off" | "none";
+  /** "ok", "off" (servidor fora), "token" (recusado) ou "none" (sem servidor). */
+  syncState: "ok" | "off" | "token" | "none";
   paused: boolean;
   menuOpen: boolean;
   onMenu: () => void;
@@ -326,7 +326,7 @@ export function Explore({
         <div className="top-right">
           <span className={`sync-pill ${syncState}`} title="Saves">
             <span className="dot" />
-            {syncState === "ok" ? "Sync ok" : syncState === "off" ? "Servidor fora" : "Só neste aparelho"}
+            {syncState === "ok" ? "Sync ok" : syncState === "off" ? "Servidor fora" : syncState === "token" ? "Token errado" : "Só neste aparelho"}
           </span>
           <button type="button" className="sq solid" onClick={onSearch} aria-label="Buscar">
             <SearchIcon />

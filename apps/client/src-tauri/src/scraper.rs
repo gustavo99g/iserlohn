@@ -528,14 +528,13 @@ pub async fn search(req: ScrapeRequest) -> SearchResult {
         }
     }
 
-    if out.candidates.is_empty() && req.uses("igdb") {
-        if let Some(login) = req.igdb_login() {
+    if out.candidates.is_empty() && req.uses("igdb")
+        && let Some(login) = req.igdb_login() {
             match crate::sources::igdb_search(&client, login, &req.system, &query).await {
                 Ok(c) => out.candidates = c,
                 Err(e) => out.errors.push(e),
             }
         }
-    }
 
     if out.candidates.is_empty() && !req.steamgriddb_key.is_empty() && req.uses("steamgriddb") {
         match steamgriddb_search(&client, &query, &req.steamgriddb_key).await {

@@ -1,0 +1,120 @@
+# Testes a cada pull request (e na main). Não usa segredos nem publica nada: o APK de teste
+# continua saindo só do android-apk.yml.
+name: Testes
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust e servidor
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: teste
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Bibliotecas do Tauri no Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev
+      # O Tauri confere a pasta do site na compilação.
+      - run: mkdir -p apps/client/dist
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo build --locked -p iserlohn-server
+      - name: Testes, com um servidor de verdade para o sync
+        env:
+          DATABASE_URL: postgres://postgres:teste@127.0.0.1:5432/postgres
+          API_TOKEN: token-de-teste
+          DATA_DIR: /tmp/iserlohn-data
+          BIND: 127.0.0.1:8097
+          ISERLOHN_TEST_SERVER: http://127.0.0.1:8097
+          ISERLOHN_TEST_TOKEN: token-de-teste
+        run: |
+          target/debug/iserlohn-server &
+          for _ in $(seq 30); do target/debug/iserlohn-server health 2>/dev/null && break; sleep 1; done
+          cargo test --locked --workspace
+
+  app:
+    name: Telas e scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter iserlohn-client test
+      - run: pnpm --filter iserlohn-client build
+      - run: sh apps/backup/backup.test.sh
+
+  docker:
+    name: Contêineres da VPS
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: teste
+      API_TOKEN: token-de-teste-com-mais-de-24-letras
+    steps:
+      - uses: actions/checkout@v5
+      # Uma pasta de dados do root, como as que a 0.5 deixou na VPS.
+      - run: sudo mkdir -p data/saves/snes-antigo && sudo touch data/saves/snes-antigo/abc
+      - run: docker compose --profile backup build
+      - run: docker compose up -d --wait || { docker compose logs; exit 1; }
+      - name: Guarda um save sem ser root
+        run: |
+          curl -fsS -H "Authorization: Bearer $API_TOKEN" --data-binary "save" \
+            "http://127.0.0.1:8099/games/snes-teste/saves?title=Teste&system=snes&file_name=teste.srm&kind=save&device=ci&emulator=retroarch"
+          test "$(sudo stat -c %u data/saves/snes-teste)" = 10001
+          test "$(sudo stat -c %u data/saves/snes-antigo/abc)" = 10001
+          curl -fsS -H "Authorization: Bearer $API_TOKEN" http://127.0.0.1:8099/backup
+
+  android:
+    name: App Android compila
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      - name: Gerar o projeto Android e compilar (sem publicar)
+        working-directory: apps/client
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          pnpm tauri android init --ci
+          pnpm tauri android build --debug --apk --target aarch64 --ci

@@ -7,6 +7,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Extensões de save in-game que o RetroArch costuma gravar.
 const SAVE_EXTENSIONS: &[&str] = &["srm", "sav"];
 
+/// Outros arquivos de save que alguns núcleos gravam ao lado do `.srm` ou no lugar dele: relógio do
+/// Game Boy (`rtc`), memória do Sega CD (`brm`), do Saturn e do cartucho dele (`bkr`, `bcr`,
+/// `bup`), cartões do PS1 (`mcr`) e EEPROM, SRAM e flash soltas.
+pub const EXTRA_EXTENSIONS: &[&str] = &["rtc", "brm", "bkr", "bcr", "bup", "mcr", "eep", "sra", "fla"];
+
+/// Os arquivos extras que vale procurar no servidor mesmo quando o aparelho ainda não tem.
+pub fn expected_extras(system: &str) -> &'static [&'static str] {
+    match system {
+        "gb" | "gbc" => &["rtc"],
+        "segacd" => &["brm"],
+        "saturn" => &["bkr", "bcr"],
+        _ => &[],
+    }
+}
+
 /// Um save encontrado no disco.
 #[derive(Debug, Clone, Serialize)]
 pub struct FoundSave {
@@ -20,24 +35,111 @@ pub struct FoundSave {
 /// Procura o save de uma ROM nas pastas dadas e uma subpasta abaixo de cada uma.
 /// Retorna do mais novo para o mais antigo.
 pub fn find_saves(rom: &Path, dirs: &[PathBuf]) -> Vec<FoundSave> {
+    find_with_ext(rom, dirs, SAVE_EXTENSIONS)
+}
+
+/// Os saves extras do jogo (`EXTRA_EXTENSIONS`), o mais novo de cada extensão.
+pub fn find_extra_saves(rom: &Path, dirs: &[PathBuf]) -> Vec<(&'static str, FoundSave)> {
+    EXTRA_EXTENSIONS
+        .iter()
+        .filter_map(|ext| Some((*ext, find_with_ext(rom, dirs, &[ext]).into_iter().next()?)))
+        .collect()
+}
+
+fn find_with_ext(rom: &Path, dirs: &[PathBuf], exts: &[&str]) -> Vec<FoundSave> {
     let Some(stem) = rom.file_stem().and_then(|s| s.to_str()) else {
         return Vec::new();
     };
 
     let mut found = Vec::new();
     for dir in dirs {
-        scan_dir(dir, stem, &mut found);
+        scan_dir_with(dir, stem, |p, s| is_save_of(p, s, exts), &mut found);
         // Um nível abaixo: saves/<core>/
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
                 if entry.path().is_dir() {
-                    scan_dir(&entry.path(), stem, &mut found);
+                    scan_dir_with(&entry.path(), stem, |p, s| is_save_of(p, s, exts), &mut found);
                 }
             }
         }
     }
     found.sort_by_key(|s| std::cmp::Reverse(s.modified_ms));
     found
+}
+
+/// Em que pasta o RetroArch deste aparelho guarda os arquivos do sistema da ROM, vista pelos dos
+/// outros jogos: ao lado das ROMs, ou, com "ordenar por núcleo" ou "por pasta" ligado, eles ficam em `saves/<núcleo>/`
+/// ou `saves/<sistema>/`. Olha `root` e um nível abaixo, e vale a pasta do arquivo mais novo.
+/// `is_kind` diz se a extensão conta (saves ou states).
+pub fn folder_in_use(rom: &Path, root: &Path, is_kind: impl Fn(&str) -> bool) -> Option<PathBuf> {
+    let stems: std::collections::HashSet<String> = fs::read_dir(rom.parent()?)
+        .ok()?
+        .flatten()
+        .filter_map(|e| Some(e.path().file_stem()?.to_string_lossy().into_owned()))
+        .collect();
+    let mut best: Option<(SystemTime, PathBuf)> = None;
+    let mut look = |dir: &Path| {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            // "Jogo.srm" ou "Jogo.state.auto": o nome do jogo é o que vem antes da extensão.
+            let ours = name
+                .match_indices('.')
+                .any(|(i, _)| is_kind(&name[i + 1..]) && stems.contains(&name[..i]));
+            if !ours {
+                continue;
+            }
+            if let Ok(at) = e.metadata().and_then(|m| m.modified())
+                && best.as_ref().is_none_or(|(b, _)| at > *b)
+            {
+                best = Some((at, dir.to_path_buf()));
+            }
+        }
+    };
+    // Ao lado da ROM (saves "na pasta do conteúdo") e na pasta do RetroArch.
+    look(rom.parent()?);
+    look(root);
+    for e in fs::read_dir(root).into_iter().flatten().flatten() {
+        if e.path().is_dir() {
+            look(&e.path());
+        }
+    }
+    best.map(|(_, dir)| dir)
+}
+
+/// Onde o `retroarch.cfg` manda gravar os saves (`save`) ou os states (`savestate`) da ROM.
+/// `core` é o nome do núcleo como o RetroArch mostra, usado na pasta quando a ordenação por
+/// núcleo está ligada; sem ele, e com ela ligada, não dá para saber.
+pub fn folder_from_cfg(cfg: &str, kind: &str, rom: &Path, root: &Path, core: Option<&str>) -> Option<PathBuf> {
+    let get = |key: &str| {
+        cfg.lines().find_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            (k.trim() == key).then(|| v.trim().trim_matches('"').to_string())
+        })
+    };
+    let on = |key: String| get(&key).as_deref() == Some("true");
+    let parent = rom.parent()?;
+    let (dir_key, plural) = if kind == "save" {
+        ("savefile_directory", "savefiles")
+    } else {
+        ("savestate_directory", "savestates")
+    };
+    let dir = get(dir_key);
+    let mut out = if on(format!("{plural}_in_content_dir")) {
+        parent.to_path_buf()
+    } else {
+        match dir.as_deref() {
+            Some("default") => parent.to_path_buf(),
+            Some(d) if d.starts_with('/') => PathBuf::from(d),
+            _ => root.to_path_buf(),
+        }
+    };
+    if on(format!("sort_{plural}_by_content_enable")) {
+        out.push(parent.file_name()?);
+    }
+    if on(format!("sort_{plural}_enable")) {
+        out.push(core?);
+    }
+    Some(out)
 }
 
 /// Procura os save states da ROM (`<jogo>.state`, `<jogo>.state1`..., `<jogo>.state.auto`)
@@ -75,14 +177,10 @@ fn is_state_of(path: &Path, stem: &str) -> bool {
     rest.is_empty() || rest == ".auto" || rest.chars().all(|c| c.is_ascii_digit())
 }
 
-fn scan_dir(dir: &Path, stem: &str, found: &mut Vec<FoundSave>) {
-    scan_dir_with(dir, stem, is_save_of, found)
-}
-
 fn scan_dir_with(
     dir: &Path,
     stem: &str,
-    matches: fn(&Path, &str) -> bool,
+    matches: impl Fn(&Path, &str) -> bool,
     found: &mut Vec<FoundSave>,
 ) {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -104,12 +202,12 @@ fn scan_dir_with(
     }
 }
 
-fn is_save_of(path: &Path, stem: &str) -> bool {
+fn is_save_of(path: &Path, stem: &str, exts: &[&str]) -> bool {
     let same_stem = path.file_stem().and_then(|s| s.to_str()) == Some(stem);
     let ext_ok = path
         .extension()
         .and_then(|e| e.to_str())
-        .map(|e| SAVE_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+        .map(|e| exts.contains(&e.to_lowercase().as_str()))
         .unwrap_or(false);
     same_stem && ext_ok
 }
@@ -260,8 +358,9 @@ pub fn find_ppsspp(
                 continue;
             }
             let folder = e.file_name().to_string_lossy().into_owned();
-            if folder.len() >= 9 && !ids.contains(&folder[..9].to_string()) {
-                ids.push(folder[..9].to_string());
+            // `get`: um nome fora do ASCII pode não ter um caractere terminando no byte 9.
+            if let Some(id) = folder.get(..9).filter(|id| !ids.iter().any(|x| x == id)) {
+                ids.push(id.to_string());
             }
             let (mut size, mut modified) = (0, 0);
             for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -592,45 +691,51 @@ fn to_ms(t: SystemTime) -> u64 {
         .unwrap_or(0)
 }
 
+/// Um PARAM.SFO mínimo com os campos de texto dados, para os testes.
+fn sfo_bytes(fields: &[(&str, &str)]) -> Vec<u8> {
+    let mut keys = Vec::new();
+    let mut data = Vec::new();
+    let mut entries = Vec::new();
+    for (k, v) in fields {
+        let ko = keys.len() as u16;
+        keys.extend_from_slice(k.as_bytes());
+        keys.push(0);
+        let d = data.len() as u32;
+        let mut val = v.as_bytes().to_vec();
+        val.push(0);
+        let len = val.len() as u32;
+        data.extend_from_slice(&val);
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        entries.extend_from_slice(&ko.to_le_bytes());
+        entries.extend_from_slice(&0x0204u16.to_le_bytes());
+        entries.extend_from_slice(&len.to_le_bytes());
+        entries.extend_from_slice(&len.to_le_bytes());
+        entries.extend_from_slice(&d.to_le_bytes());
+    }
+    let key_off = 20 + entries.len() as u32;
+    let data_off = key_off + keys.len() as u32;
+    let mut out = b"\0PSF".to_vec();
+    out.extend_from_slice(&0x0101u32.to_le_bytes());
+    out.extend_from_slice(&key_off.to_le_bytes());
+    out.extend_from_slice(&data_off.to_le_bytes());
+    out.extend_from_slice(&(fields.len() as u32).to_le_bytes());
+    out.extend(entries);
+    out.extend(keys);
+    out.extend(data);
+    out
+}
+
+/// PARAM.SFO só com o título do jogo, para os testes de quem usa este crate.
+#[doc(hidden)]
+pub fn tiny_sfo(title: &str) -> Vec<u8> {
+    sfo_bytes(&[("TITLE", title)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Um PARAM.SFO mínimo com os campos de texto dados.
-    fn sfo(fields: &[(&str, &str)]) -> Vec<u8> {
-        let mut keys = Vec::new();
-        let mut data = Vec::new();
-        let mut entries = Vec::new();
-        for (k, v) in fields {
-            let ko = keys.len() as u16;
-            keys.extend_from_slice(k.as_bytes());
-            keys.push(0);
-            let d = data.len() as u32;
-            let mut val = v.as_bytes().to_vec();
-            val.push(0);
-            let len = val.len() as u32;
-            data.extend_from_slice(&val);
-            while data.len() % 4 != 0 {
-                data.push(0);
-            }
-            entries.extend_from_slice(&ko.to_le_bytes());
-            entries.extend_from_slice(&0x0204u16.to_le_bytes());
-            entries.extend_from_slice(&len.to_le_bytes());
-            entries.extend_from_slice(&len.to_le_bytes());
-            entries.extend_from_slice(&d.to_le_bytes());
-        }
-        let key_off = 20 + entries.len() as u32;
-        let data_off = key_off + keys.len() as u32;
-        let mut out = b"\0PSF".to_vec();
-        out.extend_from_slice(&0x0101u32.to_le_bytes());
-        out.extend_from_slice(&key_off.to_le_bytes());
-        out.extend_from_slice(&data_off.to_le_bytes());
-        out.extend_from_slice(&(fields.len() as u32).to_le_bytes());
-        out.extend(entries);
-        out.extend(keys);
-        out.extend(data);
-        out
-    }
 
     #[test]
     fn acha_saves_e_states_do_ppsspp_pelo_titulo() {
@@ -640,7 +745,7 @@ mod tests {
         fs::create_dir_all(&save).unwrap();
         fs::write(
             save.join("PARAM.SFO"),
-            sfo(&[
+            sfo_bytes(&[
                 ("TITLE", "Crisis Core: Final Fantasy VII"),
                 ("SAVEDATA_TITLE", "Capítulo 3"),
             ]),
@@ -649,7 +754,7 @@ mod tests {
         fs::write(save.join("DATA.BIN"), b"x").unwrap();
         let other = psp.join("SAVEDATA/ULUS10041DATA00");
         fs::create_dir_all(&other).unwrap();
-        fs::write(other.join("PARAM.SFO"), sfo(&[("TITLE", "Outro Jogo")])).unwrap();
+        fs::write(other.join("PARAM.SFO"), sfo_bytes(&[("TITLE", "Outro Jogo")])).unwrap();
         let st = psp.join("PPSSPP_STATE");
         fs::create_dir_all(&st).unwrap();
         fs::write(st.join("ULUS10336_1.00_0.ppst"), b"s").unwrap();
@@ -663,6 +768,16 @@ mod tests {
         assert!(states[0].path.ends_with("ULUS10336_1.00_0.ppst"));
         assert!(labels.iter().any(|(_, l)| l == "Capítulo 3"));
         assert!(labels.iter().any(|(_, l)| l == "Slot 1"));
+    }
+
+    #[test]
+    fn pasta_do_psp_com_nome_fora_do_ascii() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = dir.path().join("SAVEDATA/Aセーブデータ");
+        fs::create_dir_all(&save).unwrap();
+        fs::write(save.join("PARAM.SFO"), tiny_sfo("Jogo")).unwrap();
+        let (saves, _, _) = find_ppsspp(&["Jogo".into()], &[dir.path().to_path_buf()]);
+        assert_eq!(saves.len(), 1);
     }
 
     #[test]
@@ -786,6 +901,42 @@ mod tests {
     }
 
     #[test]
+    fn pasta_que_o_retroarch_usa() {
+        let dir = tempfile::tempdir().unwrap();
+        let (roms, root) = (dir.path().join("snes"), dir.path().join("saves"));
+        fs::create_dir_all(&roms).unwrap();
+        fs::create_dir_all(root.join("Snes9x")).unwrap();
+        for g in ["A.sfc", "Novo.sfc"] {
+            fs::write(roms.join(g), b"r").unwrap();
+        }
+        let rom = roms.join("Novo.sfc");
+        let is_save = |e: &str| e == "srm";
+        assert_eq!(folder_in_use(&rom, &root, is_save), None);
+        fs::write(root.join("Outro sistema.srm"), b"x").unwrap();
+        fs::write(root.join("Snes9x/A.srm"), b"x").unwrap();
+        assert_eq!(folder_in_use(&rom, &root, is_save), Some(root.join("Snes9x")));
+
+        let cfg = "savefile_directory = \"/x/saves\"\nsort_savefiles_enable = \"true\"\nsort_savefiles_by_content_enable = \"true\"\nsavestates_in_content_dir = \"true\"\n";
+        assert_eq!(folder_from_cfg(cfg, "save", &rom, &root, Some("Snes9x")), Some(PathBuf::from("/x/saves/snes/Snes9x")));
+        assert_eq!(folder_from_cfg(cfg, "save", &rom, &root, None), None);
+        assert_eq!(folder_from_cfg(cfg, "savestate", &rom, &root, None), Some(roms.clone()));
+        assert_eq!(folder_from_cfg("", "save", &rom, &root, None), Some(root));
+    }
+
+    #[test]
+    fn saves_extras_do_retroarch() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("Jogo.srm"), b"s").unwrap();
+        fs::write(dir.path().join("Jogo.rtc"), b"r").unwrap();
+        fs::write(dir.path().join("Outro.rtc"), b"r").unwrap();
+        let rom = PathBuf::from("/roms/gb/Jogo.gb");
+        let extras = find_extra_saves(&rom, &[dir.path().to_path_buf()]);
+        assert_eq!(extras.len(), 1);
+        assert_eq!(extras[0].0, "rtc");
+        assert_eq!(find_saves(&rom, &[dir.path().to_path_buf()]).len(), 1);
+    }
+
+    #[test]
     fn acha_os_save_states_e_ignora_miniaturas() {
         let dir = tempfile::tempdir().unwrap();
         let states = dir.path().join("states");
@@ -833,7 +984,7 @@ mod tests {
             "Final Fantasy VII (USA)".to_string(),
             "Final Fantasy VII (USA) (Disc 1)".to_string(),
         ];
-        let mut got: Vec<String> = find_memcards(&names, &[cards.clone()])
+        let mut got: Vec<String> = find_memcards(&names, std::slice::from_ref(&cards))
             .iter()
             .map(|s| s.path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
