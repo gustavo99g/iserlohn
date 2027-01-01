@@ -588,9 +588,11 @@ async fn library(State(state): State<AppState>) -> Result<Json<Vec<LibraryItem>>
 async fn library_put(
     State(state): State<AppState>,
     Query(p): Query<WishParams>,
-    Json(items): Json<Vec<LibraryItem>>,
+    Json(mut items): Json<Vec<LibraryItem>>,
 ) -> Result<Json<Vec<LibraryItem>>, AppError> {
     let now = Utc::now().timestamp_millis();
+    // Sempre na mesma ordem: dois aparelhos mandando os mesmos itens trocados travariam um ao outro.
+    items.sort_by(|a, b| a.id.cmp(&b.id));
     let mut tx = state.db.begin().await?;
     for i in items {
         let known = ["fav:", "coll:", "plays:"].iter().any(|k| i.id.starts_with(k));

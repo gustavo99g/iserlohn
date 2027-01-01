@@ -609,7 +609,8 @@ html, body, #root { height: 100%; }
 .coll-meta { font: 13px var(--mono); color: var(--muted); }
 
 .picker-count { margin-left: auto; font: 13px var(--mono); color: var(--amber); letter-spacing: 0.08em; text-transform: uppercase; }
-.picker-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 22px 40px 16px 40px; display: flex; flex-direction: column; gap: 10px; }
+.picker-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 22px 40px 16px 40px; }
+.picker-rows { display: flex; flex-direction: column; gap: 10px; }
 .picker-list::-webkit-scrollbar { display: none; }
 .name-editor { width: 560px; z-index: 25; }
 .name-editor .setup-input { width: 100%; }

@@ -138,10 +138,14 @@ export function Details({
   })();
   useEffect(() => {
     setFiles(null);
+    let dead = false;
     api
       .gameSaves(game.path, emuId, [title, game.stem, ...(game.discs ?? []).map((d) => d.split("/").pop() ?? d)], store.serialsOf(game.path), undefined, game.discs ?? undefined)
-      .then(setFiles)
-      .catch(() => setFiles({ saves: [], states: [] }));
+      .then((f) => !dead && setFiles(f))
+      .catch(() => !dead && setFiles({ saves: [], states: [] }));
+    return () => {
+      dead = true;
+    };
   }, [game.path, game.stem, game.discs, emuId, title]);
 
   useEffect(() => {

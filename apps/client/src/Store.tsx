@@ -2,8 +2,9 @@
 // desejos" (ListaDesejos), "1c. Jogo do catálogo" (JogoCatalogo) e "7. Busca no catálogo" (Busca).
 // O catálogo de cada plataforma vem do IGDB e dos DATs do libretro (catalog.rs). Nada é baixado:
 // o jogo que você não tem vai para a lista de desejos, e o que você tem abre para jogar.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
+import { byText } from "./entries";
 import { SYSTEMS, systemById } from "./systems";
 import { Action, useInput } from "./useInput";
 import type { Sound } from "./sound";
@@ -13,8 +14,11 @@ type Game = api.CatalogGame;
 
 // ---------------------------------------------------------------- nomes
 
-/** Mesma chave do Rust (`title_key`): sem parênteses, acentos, pontuação e o "The" do começo. */
-export function titleKey(name: string) {
+/** O nome sem o que vem entre parênteses ou colchetes. */
+function bare(name: string) {
+  const s = name.replace(/\([^()[\]]*\)|\[[^()[\]]*\]/g, "");
+  if (!/[()[\]]/.test(s)) return s;
+  // Aninhados ou sem par: conta um por um, como o Rust.
   let depth = 0;
   let base = "";
   for (const c of name) {
@@ -22,9 +26,22 @@ export function titleKey(name: string) {
     else if (c === ")" || c === "]") depth = Math.max(0, depth - 1);
     else if (depth === 0) base += c;
   }
-  let t = base.split(/\s+/).filter(Boolean).join(" ").toLowerCase().split(", the").join("").split("&").join(" and ");
+  return base;
+}
+
+/** Mesma chave do Rust (`title_key`): sem parênteses, acentos, pontuação e o "The" do começo. */
+export function titleKey(name: string) {
+  let t = bare(name).split(/\s+/).filter(Boolean).join(" ").toLowerCase().split(", the").join("").split("&").join(" and ");
   if (t.startsWith("the ")) t = t.slice(4);
-  return t.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+  return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+const nameKeys = new WeakMap<Game, string[]>();
+/** As chaves de todos os nomes do jogo, feitas uma vez só: a busca passa por elas a cada letra. */
+function keysOf(g: Game) {
+  let k = nameKeys.get(g);
+  if (!k) nameKeys.set(g, (k = [...new Set([g.key, ...[...new Set(g.names.map((n) => bare(n).trim()))].map(titleKey)])]));
+  return k;
 }
 
 /** Jogo da biblioteca que o índice de posse devolve: o suficiente para abrir e jogar. */
@@ -51,7 +68,11 @@ export function ownedIndex(library: { id: string; games: { path: string; stem: s
 export const ownedOf = (idx: Map<string, Map<string, Owned>>, g: Game): Owned | undefined => {
   const m = idx.get(g.system);
   if (!m) return undefined;
-  return m.get(g.key) ?? g.names.map((n) => m.get(titleKey(n))).find(Boolean);
+  for (const k of keysOf(g)) {
+    const own = m.get(k);
+    if (own) return own;
+  }
+  return undefined;
 };
 
 /**
@@ -167,11 +188,12 @@ export function buildShelves({
 
   if (last) {
     const lk = titleKey(last.title);
-    const src = all.find((g) => g.system === last.system && (g.key === lk || g.names.some((n) => titleKey(n) === lk)));
+    const src = all.find((g) => g.system === last.system && keysOf(g).includes(lk));
     if (src && (src.genres.length || src.developer)) {
       const score = (g: Game) => (src.developer && g.developer === src.developer ? 2 : 0) + g.genres.filter((x) => src.genres.includes(x)).length;
+      const noRatings = !all.some((x) => x.rating !== null);
       const picks = all
-        .filter((g) => g.id !== src.id && score(g) >= 2 && !owned(g) && (rated(g, 5) || !all.some((x) => x.rating !== null)))
+        .filter((g) => g.id !== src.id && score(g) >= 2 && !owned(g) && (rated(g, 5) || noRatings))
         .sort((a, b) => score(b) - score(a) || byRating(a, b))
         .slice(0, 14);
       if (picks.length >= 3) shelves.push({ id: "because", title: `Porque você jogou ${src.title}`, sub: src.developer ? "Mesma equipe, mesmo gênero" : "Mesmo gênero", games: picks });
@@ -710,19 +732,20 @@ export function Search({
     () => (system ? (catalogs[system]?.games ?? []) : dedupe(Object.values(catalogs).flatMap((c) => c.games), owned)),
     [catalogs, system, owned],
   );
-  const genres = useMemo(() => ["", ...[...new Set(pool.flatMap((g) => g.genres))].sort((a, b) => a.localeCompare(b, "pt-BR"))], [pool]);
-  const qk = titleKey(q);
+  const genres = useMemo(() => ["", ...[...new Set(pool.flatMap((g) => g.genres))].sort(byText)], [pool]);
+  // O campo mostra a letra na hora; a lista vem logo atrás, sem segurar a digitação.
+  const qk = titleKey(useDeferredValue(q));
   const results = useMemo(() => {
     const list = pool.filter(
       (g) =>
-        (!qk || g.key.includes(qk) || g.names.some((n) => titleKey(n).includes(qk))) &&
+        (!qk || keysOf(g).some((k) => k.includes(qk))) &&
         (!genre || g.genres.includes(genre)) &&
         (decade === DECADES[0] || decadeOf(g.year) === decade) &&
         (region === REGIONS[0] || g.regions.includes(region)) &&
         (!mine || owned(g)),
     );
     const starts = (g: Game) => (qk && g.key.startsWith(qk) ? 0 : 1);
-    return list.sort((a, b) => starts(a) - starts(b) || (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title, "pt-BR"));
+    return list.sort((a, b) => starts(a) - starts(b) || (b.rating ?? -1) - (a.rating ?? -1) || byText(a.title, b.title));
   }, [pool, qk, genre, decade, region, mine, owned]);
   const shown = results.slice(0, SHOWN);
   const g = Math.min(gi, Math.max(0, shown.length - 1));
@@ -811,8 +834,9 @@ export function Search({
     }
   });
 
-  const waiting = system ? loading.includes(system) || !catalogs[system] : Object.keys(catalogs).length === 0;
-  const mineCount = results.filter((x) => owned(x)).length;
+  const none = system ? !catalogs[system] : Object.keys(catalogs).length === 0;
+  const waiting = none && (system ? loading.includes(system) : loading.length > 0);
+  const mineCount = useMemo(() => results.filter((x) => owned(x)).length, [results, owned]);
   const label = waiting
     ? `Montando o catálogo ${system ? `do ${nameOf(system)}` : ""}…`
     : `${results.length} ${results.length === 1 ? "jogo" : "jogos"}${q ? ` para “${q}”` : ""} ${system ? `no ${nameOf(system)}` : "nos catálogos carregados"} · ${mineCount} na sua biblioteca${results.length > SHOWN ? ` · mostrando os ${SHOWN} primeiros` : ""}`;
@@ -869,7 +893,9 @@ export function Search({
 
       <section className="search-results">
         <span className="search-count">{label}</span>
-        {!waiting && results.length === 0 ? (
+        {!waiting && none ? (
+          <div className="search-empty">Não deu para montar o catálogo agora. Confira a rede e escolha a plataforma de novo.</div>
+        ) : !waiting && results.length === 0 ? (
           <div className="search-empty">Nenhum jogo com esses filtros. Tente limpar algum.</div>
         ) : (
           <div className="search-grid" ref={gridRef}>

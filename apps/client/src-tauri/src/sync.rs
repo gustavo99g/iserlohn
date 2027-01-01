@@ -146,7 +146,7 @@ fn set_base(app: &Path, key: &str, hash: &str) -> CmdResult<()> {
 
 /// Grava num arquivo ao lado, espera chegar ao disco e só então troca: se a bateria acabar no
 /// meio, fica o arquivo antigo inteiro, nunca um pela metade.
-fn write_safe(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_safe(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut name = dest.file_name().unwrap_or_default().to_os_string();
     name.push(".iserlohn-tmp");
@@ -448,7 +448,7 @@ fn state_target_dir(game: &GameRef) -> Option<PathBuf> {
 // ---------------------------------------------------------------- HTTP
 
 /// Um cliente só, para reaproveitar a conexão entre os pedidos.
-fn client() -> &'static reqwest::Client {
+pub(crate) fn client() -> &'static reqwest::Client {
     static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(4))
@@ -461,7 +461,7 @@ fn client() -> &'static reqwest::Client {
 
 /// Prazo para enviar ou baixar `size` bytes: 30 s e mais o tempo a 50 KB/s, para um cartão de PS2
 /// passar numa internet lenta.
-fn transfer_time(size: u64) -> Duration {
+pub(crate) fn transfer_time(size: u64) -> Duration {
     Duration::from_secs(30 + size / 50_000)
 }
 
@@ -992,7 +992,7 @@ pub async fn sync_overview(cfg: ServerCfg) -> CmdResult<Option<Vec<SaveVersion>>
 }
 
 /// Os ids de vários jogos de uma vez (sistema e caminho da ROM), para os favoritos e as coleções.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn game_keys(games: Vec<(String, String)>) -> Vec<String> {
     games.into_iter().map(|(system, path)| game_key(system, path)).collect()
 }

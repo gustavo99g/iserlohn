@@ -20,7 +20,7 @@ pub(crate) fn authed(req: reqwest::RequestBuilder, token: &str) -> reqwest::Requ
 #[tauri::command]
 pub async fn ping_server(server: String, token: String) -> CmdResult<String> {
     let url = format!("{}/auth/check", server.trim_end_matches('/'));
-    let resp = authed(reqwest::Client::new().get(&url), &token)
+    let resp = authed(crate::sync::client().get(&url), &token)
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -73,7 +73,7 @@ pub(crate) fn retroarch_cfg() -> Option<String> {
 }
 
 /// Procura o save da ROM nas pastas padrão e nas que vierem em `extra_dirs`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn find_saves(rom_path: String, extra_dirs: Vec<String>) -> Vec<FoundSave> {
     let rom = PathBuf::from(&rom_path);
     let mut dirs = default_save_dirs(&rom);
@@ -330,8 +330,9 @@ pub async fn upload_save(
         query.push(("base_hash", base));
     }
 
-    let resp = authed(reqwest::Client::new().post(&url), &token)
+    let resp = authed(crate::sync::client().post(&url), &token)
         .query(&query)
+        .timeout(crate::sync::transfer_time(bytes.len() as u64))
         .body(bytes)
         .send()
         .await
@@ -398,7 +399,7 @@ pub struct DirEntry {
 }
 
 /// Lista uma pasta (até 500 itens). Serve para conferir se o Android deixa ler o caminho.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_dir(path: String) -> CmdResult<Vec<DirEntry>> {
     let rd = std::fs::read_dir(&path).map_err(|e| format!("não li {path}: {e}"))?;
     let mut out: Vec<DirEntry> = rd
@@ -430,7 +431,7 @@ pub struct SystemFolder {
 }
 
 /// Varre a pasta de ROMs (por exemplo `/storage/XXXX-XXXX/games`) e conta os jogos de cada sistema.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_roms(root: String) -> CmdResult<Vec<SystemFolder>> {
     let roms = Path::new(&root);
     let rd = std::fs::read_dir(roms).map_err(|e| format!("não li {}: {e}", roms.display()))?;
@@ -557,13 +558,8 @@ pub async fn ra_progress(
     if key.is_empty() {
         return Ok(None);
     }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .user_agent("Iserlohn")
-        .build()
-        .map_err(|e| e.to_string())?;
     crate::sources::ra_progress(
-        &client,
+        crate::scraper::client(),
         &key,
         user.trim(),
         &system,
@@ -631,7 +627,7 @@ fn cache_dir(app: &tauri::AppHandle) -> CmdResult<PathBuf> {
 }
 
 /// Apaga as artes baixadas pelo scraper (as do ES-DE ficam).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_scraped(app: tauri::AppHandle) -> CmdResult<()> {
     let dir = own_media_dir(&app)?;
     match std::fs::remove_dir_all(&dir) {
@@ -722,7 +718,10 @@ fn make_thumb(path: &str, width: u32, blur: bool, dir: &Path) -> CmdResult<Thumb
             image::Rgb([mix(p[0], 18), mix(p[1], 27), mix(p[2], 38)]),
         );
     }
-    let tmp = dir.join(format!("{key}.tmp"));
+    // Um nome por pedido: a grade e o preparo por trás podem pedir a mesma miniatura juntos.
+    static TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!("{key}-{n}.tmp"));
     let mut file = std::io::BufWriter::new(std::fs::File::create(&tmp).map_err(|e| e.to_string())?);
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 85)
         .encode_image(&rgb)

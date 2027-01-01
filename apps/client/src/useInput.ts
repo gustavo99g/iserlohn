@@ -7,6 +7,7 @@ const PAD: Record<number, Action> = {
   0: "a", 1: "b", 2: "x", 3: "y", 4: "l1", 5: "r1", 6: "l2", 7: "r2", 8: "select", 9: "start",
   12: "up", 13: "down", 14: "left", 15: "right",
 };
+const BUTTONS = Object.entries(PAD).map(([i, a]) => [Number(i), a] as const);
 const KEYS: Record<string, Action> = {
   ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
   Enter: "a", " ": "a", Escape: "b", Backspace: "b",
@@ -53,8 +54,8 @@ export function useInput(handler: (a: Action) => void) {
     // configurações) só contam depois de soltos. Sem isso, a tela nova lê o mesmo aperto e fecha.
     for (const pad of navigator.getGamepads?.() ?? []) {
       if (!pad) continue;
-      for (const i of Object.keys(PAD)) {
-        if (pad.buttons[Number(i)]?.pressed) held[pad.index * 100 + Number(i)] = Infinity;
+      for (const [i] of BUTTONS) {
+        if (pad.buttons[i]?.pressed) held[pad.index * 100 + i] = Infinity;
       }
     }
     let frame = 0;
@@ -62,9 +63,9 @@ export function useInput(handler: (a: Action) => void) {
       const now = performance.now();
       for (const pad of navigator.getGamepads?.() ?? []) {
         if (!pad) continue;
-        for (const [i, a] of Object.entries(PAD)) {
-          const b = pad.buttons[Number(i)];
-          const key = pad.index * 100 + Number(i);
+        for (const [i, a] of BUTTONS) {
+          const b = pad.buttons[i];
+          const key = pad.index * 100 + i;
           if (b?.pressed) {
             if (held[key] === undefined) {
               held[key] = now + REPEAT_DELAY;

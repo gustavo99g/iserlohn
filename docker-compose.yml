@@ -4,6 +4,14 @@
 # O servidor atende só em 127.0.0.1:${SERVER_PORT} (padrão 8099), nunca direto na internet.
 # Numa VPS que já tem um proxy (nginx, Caddy, Traefik) nas portas 80 e 443, aponte um domínio
 # dele para esse endereço e não suba o perfil "https".
+
+# Sem isto o log de cada contêiner cresce para sempre no disco da VPS.
+x-log: &log
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:17
@@ -18,6 +26,7 @@ services:
       interval: 5s
       retries: 10
     restart: unless-stopped
+    logging: *log
 
   server:
     build:
@@ -40,6 +49,7 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    logging: *log
 
   caddy:
     image: caddy:2
@@ -53,6 +63,7 @@ services:
     depends_on:
       - server
     restart: unless-stopped
+    logging: *log
 
   backup:
     build:
@@ -77,6 +88,7 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    logging: *log
 
 volumes:
   pgdata:

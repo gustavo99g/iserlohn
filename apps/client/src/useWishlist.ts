@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "./api";
 import * as store from "./store";
+import { mergeWishes } from "./wishes";
 
 export function useWishlist(opts: {
   library: api.SystemGames[] | null;
@@ -21,20 +22,27 @@ export function useWishlist(opts: {
     try {
       const ops = store.loadWishOps();
       const local = store.loadWishlist();
+      // Lê a fila de novo a cada baixa: a pessoa pode ter mudado a lista enquanto o servidor respondia.
+      const done = (id: string, op: "add" | "remove") => {
+        const now = store.loadWishOps();
+        if (now[id] !== op) return;
+        delete now[id];
+        store.saveWishOps(now);
+      };
       for (const [id, op] of Object.entries(ops)) {
         const item = local.find((w) => w.game.id === id)?.game ?? null;
-        if (op === "add" && !item) {
-          delete ops[id];
-          continue;
+        if (op === "remove" || item) {
+          if (!(await api.wishlistSet(c, id, op === "add" ? item : null))) return;
         }
-        if (!(await api.wishlistSet(c, id, op === "add" ? item : null))) return;
-        delete ops[id];
-        store.saveWishOps(ops);
+        done(id, op);
       }
       const remote = await api.wishlistGet(c);
       if (!remote) return;
-      const merged: store.Wish[] = remote.map((w) => ({ game: w.item, addedAt: w.added_at ? Date.parse(w.added_at) : Date.now() }));
-      merged.sort((a, b) => b.addedAt - a.addedAt);
+      const merged = mergeWishes(
+        remote.map((w) => ({ game: w.item, addedAt: w.added_at ? Date.parse(w.added_at) : Date.now() })),
+        store.loadWishlist(),
+        store.loadWishOps(),
+      );
       store.saveWishlist(merged);
       setWishes(merged);
     } catch {

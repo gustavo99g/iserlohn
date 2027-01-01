@@ -102,6 +102,8 @@ export function Settings({
     // Só quando o servidor muda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [server.url, server.token]);
+  const [clearing, setClearing] = useState(false);
+  useEffect(() => setClearing(false), [sec, zone, row]);
   const rowsRef = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<store.Prefs>) => onPrefs({ ...prefs, ...patch });
 
@@ -150,7 +152,9 @@ export function Settings({
             ? "Enviando…"
             : pending.titles.length
               ? `${pending.titles.length} ${pending.titles.length === 1 ? "jogo" : "jogos"} de sessões sem rede: ${pending.titles.slice(0, 3).join(", ")}${pending.titles.length > 3 ? "…" : ""}. Vão sozinhos quando o servidor voltar`
-              : "Nenhum · tudo o que você jogou já está no servidor",
+              : server.url
+                ? "Nenhum · tudo o que você jogou já está no servidor"
+                : "Nenhum · sem servidor, os saves ficam só neste aparelho",
           button: pending.sending ? "Enviando" : "Enviar agora",
           act: () => !pending.sending && pending.titles.length > 0 && server.url && pending.onSend(),
         },
@@ -238,7 +242,17 @@ export function Settings({
           act: () => setEditing("keys"),
         },
         { kind: "info", label: "Sem chave nenhuma", desc: "Usa as capas do libretro, que batem com ROMs no padrão No-Intro e Redump" },
-        { kind: "action", label: "Apagar as artes baixadas", desc: "As mídias do ES-DE continuam", button: "Apagar", act: onClearScraped },
+        {
+          kind: "action",
+          label: "Apagar as artes baixadas",
+          desc: clearing ? "Aperte de novo para apagar capas, fanarts, logos e descrições que o app baixou" : "As mídias do ES-DE continuam",
+          button: clearing ? "Confirmar" : "Apagar",
+          act: () => {
+            // Baixar tudo de novo leva horas: um toque só não apaga.
+            if (clearing) onClearScraped();
+            setClearing(!clearing);
+          },
+        },
       ],
     },
     {

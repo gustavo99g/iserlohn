@@ -1,22 +1,40 @@
 // Grade de jogos e painel do jogo selecionado (artboard 2b).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import { Backdrop } from "./Backdrop";
-import { Filter, PANEL_W, Shelf, TILE_W, titleOf } from "./entries";
+import { COLS, Entry, Filter, PANEL_W, Shelf, TILE_W, titleOf } from "./entries";
 import { Sound } from "./sound";
 import * as store from "./store";
 import { launcherFor, launcherLabel, systemById, tagsOf } from "./systems";
 import { EmptySystem } from "./States";
 import { Thumb } from "./Thumb";
+import { useWindow } from "./useWindow";
 import { Chevron, Corners, Hint, Star } from "./ui";
 
 /** Proporção das capas de cada sistema, medida nas próprias capas (caminho -> largura/altura). */
 const coverRatios = new Map<string, Map<string, number>>();
+/** Capas medidas por sistema: com esta amostra a proporção já não muda. */
+const RATIO_SAMPLE = 40;
 
 function medianRatio(system: string) {
   const all = [...(coverRatios.get(system)?.values() ?? [])].sort((a, b) => a - b);
   return all.length >= 3 ? all[Math.floor(all.length / 2)] : undefined;
 }
+
+/** Uma capa da grade. Só é refeita quando algo dela muda: andar no direcional mexe em duas, não em todas. */
+const Tile = memo(function Tile({ game: x, i, on, fav, hidden, ratio, onPick, onSize }: { game: Entry; i: number; on: boolean; fav: boolean; hidden: boolean; ratio: number; onPick: (i: number) => void; onSize: (path: string, t: api.Thumb) => void }) {
+  return (
+    <button type="button" className={`tile${on ? " on" : ""}${hidden ? " hidden-game" : ""}`} style={{ aspectRatio: String(ratio) }} onClick={() => onPick(i)} aria-label={titleOf(x)} aria-pressed={on}>
+      {on && <Corners />}
+      {x.media.cover ? <Thumb path={x.media.cover} width={TILE_W} alt="" onSize={(t) => onSize(x.path, t)} /> : <span className="tile-name">{titleOf(x)}</span>}
+      {fav && (
+        <span className="tile-fav">
+          <Star size={12} />
+        </span>
+      )}
+    </button>
+  );
+});
 
 export function Games({
   shelf,
@@ -60,11 +78,6 @@ export function Games({
   offline?: { pending: number; wrongToken: boolean };
 }) {
   const g = shelf.games[index];
-  const gridRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    gridRef.current?.children[index]?.scrollIntoView({ block: "nearest" });
-  }, [index, shelf.id]);
-
   // Proporção das capas: a medida nas capas deste sistema; até lá, a do cadastro do sistema.
   const ratioKey = shelf.id;
   const fallbackRatio = shelf.def?.coverRatio ?? 0.75;
@@ -75,12 +88,17 @@ export function Games({
       if (!t.width || !t.height) return;
       let m = coverRatios.get(ratioKey);
       if (!m) coverRatios.set(ratioKey, (m = new Map()));
+      if (m.size >= RATIO_SAMPLE) return;
       m.set(path, t.width / t.height);
       const med = medianRatio(ratioKey);
       if (med) setRatio((prev) => (Math.abs(prev - med) > 0.03 ? med : prev));
     },
     [ratioKey],
   );
+  const win = useWindow({ count: shelf.games.length, cols: COLS, gap: 20, index, list: shelf.id, size: ratio });
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  const pickTile = useCallback((i: number) => pick.current(i), []);
 
   const header = (
     <header className="topbar games-top">
@@ -218,22 +236,11 @@ export function Games({
           </div>
         </aside>
 
-        <section className="grid-wrap" aria-label="Jogos">
-          <div className="grid" ref={gridRef}>
-            {shelf.games.map((x, i) => {
-              const on = i === index;
-              return (
-                <button key={x.path} type="button" className={`tile${on ? " on" : ""}${hidden.has(x.path) ? " hidden-game" : ""}`} style={{ aspectRatio: String(ratio) }} onClick={() => onPick(i)} aria-label={titleOf(x)} aria-pressed={on}>
-                  {on && <Corners />}
-                  {x.media.cover ? <Thumb path={x.media.cover} width={TILE_W} alt="" onSize={(t) => onSize(x.path, t)} /> : <span className="tile-name">{titleOf(x)}</span>}
-                  {favs.has(x.path) && (
-                    <span className="tile-fav">
-                      <Star size={12} />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+        <section className="grid-wrap" aria-label="Jogos" ref={win.scroller} onScroll={win.onScroll}>
+          <div className="grid" ref={win.grid} style={win.style}>
+            {shelf.games.slice(win.from, win.to).map((x, k) => (
+              <Tile key={x.path} game={x} i={win.from + k} on={win.from + k === index} fav={favs.has(x.path)} hidden={hidden.has(x.path)} ratio={ratio} onPick={pickTile} onSize={onSize} />
+            ))}
           </div>
         </section>
       </div>
